@@ -5,7 +5,7 @@ node_modules
 #ignore graphify-out folder
 backend/graphify-out/
 **/graphify-out/
-
+/tests
 # environment
 .env
 .env.*
@@ -28,3 +28,5 @@ dist
 
 # demo aislado (fuera de git, flujo API_SPEC)
 /demo/
+# Reportes locales de pruebas SIAT (contienen identificadores fiscales).
+/tests/artifacts/

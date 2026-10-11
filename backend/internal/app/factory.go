@@ -134,9 +134,6 @@ func validateConfig(cfg appconfig.Config) error {
 		if err := cfg.ValidateAuth(); err != nil {
 			return err
 		}
-		if cfg.BackendSecret == "" {
-			return fmt.Errorf("BACKEND_SECRET es obligatorio")
-		}
 	}
 	if err := cfg.ValidateInvoiceEmail(); err != nil {
 		return err

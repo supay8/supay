@@ -31,8 +31,7 @@ type Config struct {
 	SiatSandbox bool
 
 	// SiatInfra contiene solo parámetros de infraestructura compartida.
-	SiatInfra     SiatInfraConfig
-	BackendSecret string
+	SiatInfra SiatInfraConfig
 	// APIKey se conserva para compatibilidad de configuración. Las API keys de
 	// tenants se generan y validan contra la tabla api_keys.
 	APIKey string
@@ -185,7 +184,6 @@ func Load() Config {
 			baseURL = "https://pilotosiatservicios.impuestos.gob.bo/v2"
 		}
 	}
-	BackendSecret := strings.TrimSpace(os.Getenv("BACKEND_SECRET"))
 	// Infra compartida: sin validar credenciales por empresa
 	modalidad := parseInt(getEnv("SIAT_MODALIDAD", "1"), siat.ModalidadElectronica)
 	if modalidad != siat.ModalidadElectronica && modalidad != siat.ModalidadComputarizada {
@@ -360,7 +358,6 @@ func Load() Config {
 		StoragePresignTTL:    storagePresignTTL,
 		StoragePublicURL:     strings.TrimSpace(os.Getenv("STORAGE_PUBLIC_URL")),
 		R2:                   r2Cfg,
-		BackendSecret:        BackendSecret,
 		AllowCustomIssueDate: allowCustomIssueDate,
 		Maintenance:          maintenance,
 		Queue:                queue,

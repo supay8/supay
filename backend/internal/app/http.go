@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"net/http"
 	"time"
 
@@ -18,7 +17,6 @@ import (
 	siatModule "github.com/brandsrx/supay/internal/delivery/http/modules/siat"
 	"github.com/brandsrx/supay/internal/repository/postgres"
 	"github.com/brandsrx/supay/internal/storage"
-	"github.com/brandsrx/supay/internal/usecase"
 )
 
 type httpApplication struct {
@@ -50,10 +48,9 @@ func configureRouter(c *App) {
 	}
 
 	deliveryHttp.SetVerifyAPIKey(postgres.VerifyKey)
-	companyCreateHandler := c.companyCreateHandler()
 	c.authOptions.SignedDownload = c.signedDownloadHandler()
 
-	c.router = deliveryHttp.NewRouter(c.cfg, c.modules, c.apiKeyRepo, companyCreateHandler, c.authOptions)
+	c.router = deliveryHttp.NewRouter(c.cfg, c.modules, c.apiKeyRepo, c.authOptions)
 }
 func configureHTTP(c *App) {
 	configureRouter(c)
@@ -75,21 +72,4 @@ func (c *App) signedDownloadHandler() http.HandlerFunc {
 		return deliveryHttp.SignedLocalDownload(local)
 	}
 	return nil
-}
-
-func (c *App) companyCreateHandler() http.HandlerFunc {
-	uc := c.apiKeyUsecase
-	return func(w http.ResponseWriter, r *http.Request) {
-		var req usecase.BootstrapCompanyRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			deliveryHttp.RespondValidation(w, "payload JSON inválido")
-			return
-		}
-		resp, err := uc.BootstrapCompany(req)
-		if err != nil {
-			deliveryHttp.RespondError(w, err)
-			return
-		}
-		deliveryHttp.WriteJSON(w, http.StatusCreated, resp)
-	}
 }

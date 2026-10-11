@@ -30,7 +30,7 @@ func hermeticDatabase(t *testing.T) *gorm.DB {
 	return db
 }
 func selfHostedConfig(t *testing.T) config.Config {
-	return config.Config{RunMode: config.RunModeWeb, Port: "8080", JWTSecret: strings.Repeat("s", 32), JWTIssuer: "test", JWTAccessTTL: time.Hour, BackendSecret: "test-backend", StorageDriver: "local", StoragePath: t.TempDir(), StorageSigningSecret: strings.Repeat("s", 32), StoragePresignTTL: time.Minute, SiatSandbox: true}
+	return config.Config{RunMode: config.RunModeWeb, Port: "8080", JWTSecret: strings.Repeat("s", 32), JWTIssuer: "test", JWTAccessTTL: time.Hour, StorageDriver: "local", StoragePath: t.TempDir(), StorageSigningSecret: strings.Repeat("s", 32), StoragePresignTTL: time.Minute, SiatSandbox: true}
 }
 func TestSelfHostedFactoryComposesWithoutExternalCalls(t *testing.T) {
 	application, err := NewSelfHostedApp(selfHostedConfig(t), WithDatabase(hermeticDatabase(t)))

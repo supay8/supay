@@ -102,9 +102,7 @@ func registerAuthRoutes(r chi.Router, auth AuthOptions) {
 // NewRouter construye el router de Chi con todas las rutas de la API.
 // lookup resuelve API keys a tenants. Si lookup es nil la API queda abierta
 // (útil para tests de handlers aislados).
-// companyCreateHandler es el handler interno para POST /internal/companies
-// (bootstrap protegido por X-Backend-Token).
-func NewRouter(cfg config.Config, modules []modules.Module, lookup ApiKeyLookup, companyCreateHandler http.HandlerFunc, authOptions ...AuthOptions) http.Handler {
+func NewRouter(cfg config.Config, modules []modules.Module, lookup ApiKeyLookup, authOptions ...AuthOptions) http.Handler {
 	if lookup == nil && !allowsMissingTenantLookup(cfg) {
 		panic("tenant API key lookup no configurado fuera de un entorno de test")
 	}
@@ -133,7 +131,7 @@ func NewRouter(cfg config.Config, modules []modules.Module, lookup ApiKeyLookup,
 	corsMiddleware := cors.New(cors.Options{
 		AllowedOrigins:   allowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "X-Requested-With", "X-API-Key", "X-Backend-Token", "X-Company-ID"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "X-Requested-With", "X-API-Key", "X-Company-ID"},
 		AllowCredentials: true,
 		MaxAge:           300,
 	})
@@ -146,13 +144,6 @@ func NewRouter(cfg config.Config, modules []modules.Module, lookup ApiKeyLookup,
 	}
 	r.Method(http.MethodGet, "/metrics", metrics.Handler())
 	registerAuthRoutes(r, auth)
-
-	// POST /internal/companies es el bootstrap interno con rate-limit por IP.
-	r.Group(func(r chi.Router) {
-		r.Use(InternalBootstrapMiddleware(cfg.BackendSecret))
-		r.With(RateLimitIP(10, 60, 5*time.Minute)).Post("/internal/companies", companyCreateHandler)
-
-	})
 
 	// Las rutas sin versión se conservan durante la transición. /v1 es el
 	// contrato público estable y permite que cada módulo adapte su payload.
@@ -167,10 +158,6 @@ func NewRouter(cfg config.Config, modules []modules.Module, lookup ApiKeyLookup,
 		v1.Get("/health", healthHandler)
 		v1.Method(http.MethodGet, "/metrics", metrics.Handler())
 		registerAuthRoutes(v1, auth)
-		v1.Group(func(internal chi.Router) {
-			internal.Use(InternalBootstrapMiddleware(cfg.BackendSecret))
-			internal.With(RateLimitIP(10, 60, 5*time.Minute)).Post("/internal/companies", companyCreateHandler)
-		})
 		registerTenantRoutes(v1, modules, lookup, auth, true)
 	})
 

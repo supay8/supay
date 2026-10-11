@@ -15,7 +15,7 @@ func NewModule(uc *usecase.PointOfSaleUsecase) *Module {
 	return &Module{h: newHandler(uc)}
 }
 
-func (m *Module) PathPrefix() string { return "/point-of-sales" }
+func (m *Module) PathPrefix() string { return "/pos" }
 
 func (m *Module) RegisterRoutes(r chi.Router) {
 	r.Post("/", m.h.create)

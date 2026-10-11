@@ -1,7 +1,6 @@
 package http
 
 import (
-	"crypto/subtle"
 	"net/http"
 	"strings"
 	"sync"
@@ -26,22 +25,6 @@ type AccessTokenVerifier interface {
 
 type CompanyMembershipLookup interface {
 	HasCompanyAccess(userID, companyID string) (bool, error)
-}
-
-func InternalBootstrapMiddleware(secret string) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			token := r.Header.Get("X-Backend-Token")
-			match := strings.TrimSpace(secret) != "" && subtle.ConstantTimeCompare([]byte(token), []byte(secret)) == 1
-
-			if !match {
-				http.Error(w, "Unauthorized internal request", http.StatusUnauthorized)
-				return
-			}
-
-			next.ServeHTTP(w, r)
-		})
-	}
 }
 
 // TenantMiddleware autentica la petición por X-API-Key e inyecta el company_id

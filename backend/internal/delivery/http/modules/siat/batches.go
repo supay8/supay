@@ -9,7 +9,7 @@ import (
 )
 
 type batchSubmissionRequest struct {
-	InvoiceIDs invoiceSelection `json:"invoice_ids"`
+	InvoiceIDs invoiceSelection `json:"invoiceIds"`
 }
 
 type invoiceSelection []string
@@ -41,19 +41,19 @@ func (ids *invoiceSelection) UnmarshalJSON(data []byte) error {
 type batchCompanyResponse struct {
 	ID           string `json:"id"`
 	Nit          string `json:"nit"`
-	BusinessName string `json:"business_name"`
+	BusinessName string `json:"businessName"`
 }
 
 type batchPointOfSaleResponse struct {
 	ID               string `json:"id"`
-	CodigoSucursal   int    `json:"codigo_sucursal"`
-	CodigoPuntoVenta int    `json:"codigo_punto_venta"`
+	CodigoSucursal   int    `json:"codigoSucursal"`
+	CodigoPuntoVenta int    `json:"codigoPuntoVenta"`
 	Description      string `json:"description"`
 }
 
 type batchResponse struct {
 	Company     *batchCompanyResponse      `json:"company"`
-	PointOfSale *batchPointOfSaleResponse  `json:"point_of_sale"`
+	PointOfSale *batchPointOfSaleResponse  `json:"pos"`
 	Response    *ports.FiscalPackageResult `json:"response"`
 	Batches     []usecase.BatchResultado   `json:"batches"`
 }

@@ -13,7 +13,6 @@ func TestRouterUsesConfiguredCORSOrigins(t *testing.T) {
 		config.Config{DeploymentMode: "test", CORSAllowedOrigins: []string{"https://app.supay.test"}},
 		nil,
 		nil,
-		func(http.ResponseWriter, *http.Request) {},
 	)
 
 	request := httptest.NewRequest(http.MethodOptions, "/v1/health", nil)
@@ -32,7 +31,6 @@ func TestRouterDoesNotReflectUnknownCORSOrigin(t *testing.T) {
 		config.Config{DeploymentMode: "test", CORSAllowedOrigins: []string{"https://app.supay.test"}},
 		nil,
 		nil,
-		func(http.ResponseWriter, *http.Request) {},
 	)
 
 	request := httptest.NewRequest(http.MethodOptions, "/v1/health", nil)

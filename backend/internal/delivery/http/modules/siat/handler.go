@@ -55,7 +55,7 @@ func newHandler(siatUC siatService, pdfService pdfGenerator) *handler {
 type siatCuisResponse struct {
 	Success       bool   `json:"success"`
 	Cuis          string `json:"cuis"`
-	FechaVigencia string `json:"fecha_vigencia"`
+	FechaVigencia string `json:"fechaVigencia"`
 }
 
 func (h *handler) solicitarCUIS(w http.ResponseWriter, r *http.Request) {
@@ -66,7 +66,7 @@ func (h *handler) solicitarCUIS(w http.ResponseWriter, r *http.Request) {
 	if !h.decodeBody(w, r, &struct{}{}) {
 		return
 	}
-	res, err := h.siatUC.SolicitarCUIS(r.Context(), companyID, chi.URLParam(r, "pointOfSaleId"))
+	res, err := h.siatUC.SolicitarCUIS(r.Context(), companyID, chi.URLParam(r, "posId"))
 	if err != nil {
 		log.Println(err)
 		deliveryHttp.RespondError(w, err)
@@ -87,7 +87,7 @@ func (h *handler) solicitarCUFD(w http.ResponseWriter, r *http.Request) {
 	if !h.decodeBody(w, r, &struct{}{}) {
 		return
 	}
-	res, err := h.siatUC.SolicitarCUFD(r.Context(), companyID, chi.URLParam(r, "pointOfSaleId"))
+	res, err := h.siatUC.SolicitarCUFD(r.Context(), companyID, chi.URLParam(r, "posId"))
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return
@@ -111,7 +111,7 @@ func (h *handler) registrarEventoSignificativo(w http.ResponseWriter, r *http.Re
 	if !h.decodeBody(w, r, &body) {
 		return
 	}
-	res, err := h.siatUC.RegistrarEventoSignificativo(r.Context(), companyID, chi.URLParam(r, "pointOfSaleId"), body)
+	res, err := h.siatUC.RegistrarEventoSignificativo(r.Context(), companyID, chi.URLParam(r, "posId"), body)
 	if err != nil {
 		log.Println(err)
 		deliveryHttp.RespondError(w, err)
@@ -133,7 +133,7 @@ func (h *handler) enviarPaquete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := h.siatUC.EnviarPaquete(r.Context(), companyID, chi.URLParam(r, "pointOfSaleId"), usecase.PaqueteInput{FacturaIDs: body.InvoiceIDs})
+	res, err := h.siatUC.EnviarPaquete(r.Context(), companyID, chi.URLParam(r, "posId"), usecase.PaqueteInput{FacturaIDs: body.InvoiceIDs})
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return
@@ -172,7 +172,7 @@ func (h *handler) enviarMasiva(w http.ResponseWriter, r *http.Request) {
 	if !h.decodeBody(w, r, &body) {
 		return
 	}
-	res, err := h.siatUC.EnviarMasiva(r.Context(), companyID, chi.URLParam(r, "pointOfSaleId"), usecase.MasivaInput{FacturaIDs: body.InvoiceIDs})
+	res, err := h.siatUC.EnviarMasiva(r.Context(), companyID, chi.URLParam(r, "posId"), usecase.MasivaInput{FacturaIDs: body.InvoiceIDs})
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return
@@ -211,7 +211,7 @@ func (h *handler) enviarCompras(w http.ResponseWriter, r *http.Request) {
 	if !h.decodeBody(w, r, &body) {
 		return
 	}
-	res, err := h.siatUC.EnviarCompras(r.Context(), companyID, chi.URLParam(r, "pointOfSaleId"), body)
+	res, err := h.siatUC.EnviarCompras(r.Context(), companyID, chi.URLParam(r, "posId"), body)
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return
@@ -232,7 +232,7 @@ func (h *handler) firmarFactura(w http.ResponseWriter, r *http.Request) {
 	if !h.decodeBody(w, r, &body) {
 		return
 	}
-	res, err := h.siatUC.FirmarFactura(r.Context(), companyID, chi.URLParam(r, "pointOfSaleId"), body)
+	res, err := h.siatUC.FirmarFactura(r.Context(), companyID, chi.URLParam(r, "posId"), body)
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return
@@ -245,7 +245,7 @@ func (h *handler) firmarFactura(w http.ResponseWriter, r *http.Request) {
 }
 
 type setupRequest struct {
-	PointOfSaleID string `json:"point_of_sale_id"`
+	PointOfSaleID string `json:"posId"`
 }
 
 // setup orquesta el alta de un punto de venta en una llamada: CUIS (lazy),
@@ -259,16 +259,16 @@ func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
 	if !h.decodeBody(w, r, &body) {
 		return
 	}
-	posID := chi.URLParam(r, "pointOfSaleId")
+	posID := chi.URLParam(r, "posId")
 	if posID != "" && body.PointOfSaleID != "" && posID != body.PointOfSaleID {
-		deliveryHttp.RespondValidation(w, "point_of_sale_id no coincide con la ruta")
+		deliveryHttp.RespondValidation(w, "posId no coincide con la ruta")
 		return
 	}
 	if posID == "" {
 		posID = body.PointOfSaleID
 	}
 	if posID == "" {
-		deliveryHttp.RespondValidation(w, "point_of_sale_id es obligatorio")
+		deliveryHttp.RespondValidation(w, "posId es obligatorio")
 		return
 	}
 	res, err := h.siatUC.Setup(r.Context(), companyID, posID)
@@ -284,7 +284,7 @@ func (h *handler) sincronizar(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	posID := chi.URLParam(r, "pointOfSaleId")
+	posID := chi.URLParam(r, "posId")
 	if !h.decodeBody(w, r, &struct{}{}) {
 		return
 	}
@@ -339,7 +339,7 @@ func (h *handler) catalogReadiness(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	readiness, err := h.siatUC.CatalogReadiness(companyID, r.URL.Query().Get("point_of_sale_id"))
+	readiness, err := h.siatUC.CatalogReadiness(companyID, r.URL.Query().Get("posId"))
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return
@@ -371,13 +371,13 @@ func (h *handler) emitirDocumentoAjuste(w http.ResponseWriter, r *http.Request) 
 	slog.Warn("uso de endpoint deprecado documento-ajuste",
 		"path", r.URL.Path,
 		"company_id", companyID,
-		"point_of_sale_id", chi.URLParam(r, "pointOfSaleId"),
+		"posId", chi.URLParam(r, "posId"),
 	)
 	var body usecase.DocumentoAjusteInput
 	if !h.decodeBody(w, r, &body) {
 		return
 	}
-	res, err := h.siatUC.EmitirDocumentoAjuste(r.Context(), companyID, chi.URLParam(r, "pointOfSaleId"), body)
+	res, err := h.siatUC.EmitirDocumentoAjuste(r.Context(), companyID, chi.URLParam(r, "posId"), body)
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return
@@ -397,7 +397,8 @@ func authenticatedCompany(w http.ResponseWriter, r *http.Request) (string, bool)
 		deliveryHttp.WriteErrorBody(w, http.StatusUnauthorized, deliveryHttp.CodeUnauthorized, "no autorizado: falta company_id en contexto")
 		return "", false
 	}
-	legacyIDs := append([]string{chi.URLParam(r, "companyId")}, r.URL.Query()["company_id"]...)
+	legacyIDs := append([]string{chi.URLParam(r, "companyId")}, r.URL.Query()["companyId"]...)
+	legacyIDs = append(legacyIDs, r.URL.Query()["company_id"]...)
 	for _, requestedID := range legacyIDs {
 		if requestedID != "" && requestedID != companyID {
 			deliveryHttp.WriteErrorBody(w, http.StatusForbidden, "FORBIDDEN", "la empresa solicitada no coincide con el tenant autenticado")

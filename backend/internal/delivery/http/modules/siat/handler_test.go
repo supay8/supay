@@ -236,8 +236,8 @@ func TestSetupValidaBody(t *testing.T) {
 	}{
 		{"sin body", ""},
 		{"body vacío json", "{}"},
-		{"solo company_id", `{"company_id":"c1"}`},
-		{"company_id no permitido", `{"company_id":"comp-1","point_of_sale_id":"p1"}`},
+		{"solo company_id", `{"companyId":"c1"}`},
+		{"company_id no permitido", `{"companyId":"comp-1","posId":"p1"}`},
 	}
 	for _, tc := range casos {
 		t.Run(tc.name, func(t *testing.T) {
@@ -269,7 +269,7 @@ func TestSetupExitoso(t *testing.T) {
 	h := newHandler(svc, nil)
 	r := newTestRouter(h)
 
-	body := `{"point_of_sale_id":"pos-1"}`
+	body := `{"posId":"pos-1"}`
 	req := httptest.NewRequest(http.MethodPost, "/setup", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -311,7 +311,7 @@ func TestSolicitarCUIS(t *testing.T) {
 	var resp struct {
 		Success       bool   `json:"success"`
 		Cuis          string `json:"cuis"`
-		FechaVigencia string `json:"fecha_vigencia"`
+		FechaVigencia string `json:"fechaVigencia"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("JSON inválido: %v", err)
@@ -386,7 +386,7 @@ func TestRegistrarEventoSignificativo(t *testing.T) {
 	h := newHandler(svc, nil)
 	r := newTestRouter(h)
 
-	body := `{"codigo_motivo_evento":1,"descripcion":"Falla energía"}`
+	body := `{"codigoMotivoEvento":1,"descripcion":"Falla energía"}`
 	req := httptest.NewRequest(http.MethodPost, "/siat/evento-significativo/pos-1", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -427,7 +427,7 @@ func TestEnviarPaquete(t *testing.T) {
 	h := newHandler(svc, nil)
 	r := newTestRouter(h)
 
-	body := `{"invoice_ids":["inv-1"]}`
+	body := `{"invoiceIds":["inv-1"]}`
 	req := httptest.NewRequest(http.MethodPost, "/siat/paquete/pos-1", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -442,8 +442,8 @@ func TestEnviarPaquete(t *testing.T) {
 	if responseObjectID(resp, "company") != "comp-1" {
 		t.Errorf("company=%v", resp["company"])
 	}
-	if responseObjectID(resp, "point_of_sale") != "pos-1" {
-		t.Errorf("point_of_sale=%v", resp["point_of_sale"])
+	if responseObjectID(resp, "pos") != "pos-1" {
+		t.Errorf("pos=%v", resp["pos"])
 	}
 }
 
@@ -506,7 +506,7 @@ func TestEnviarMasiva(t *testing.T) {
 	h := newHandler(svc, nil)
 	r := newTestRouter(h)
 
-	body := `{"invoice_ids":["inv-1"]}`
+	body := `{"invoiceIds":["inv-1"]}`
 	req := httptest.NewRequest(http.MethodPost, "/siat/masiva/pos-1", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -750,7 +750,7 @@ func TestCatalogReadiness(t *testing.T) {
 	h := newHandler(svc, nil)
 	r := newTestRouter(h)
 
-	req := httptest.NewRequest(http.MethodGet, "/catalogs/readiness?point_of_sale_id=pos-1", nil)
+	req := httptest.NewRequest(http.MethodGet, "/catalogs/readiness?posId=pos-1", nil)
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 
@@ -800,7 +800,7 @@ func TestGetCatalogAll(t *testing.T) {
 			if companyID != "comp-1" {
 				t.Fatalf("tenant=%q, se esperaba comp-1 desde contexto", companyID)
 			}
-			return map[string]any{"tipoMoneda": []any{map[string]any{"codigo": 1}}, "actividades": []any{map[string]any{"codigo_caeb": "123"}}}, nil
+			return map[string]any{"tipoMoneda": []any{map[string]any{"codigo": 1}}, "actividades": []any{map[string]any{"codigoCaeb": "123"}}}, nil
 		},
 	}
 	h := newHandler(svc, nil)
@@ -878,13 +878,13 @@ func TestSiatRequiresAuthenticatedTenant(t *testing.T) {
 		{http.MethodPost, "/siat/compras/pos-1", "{}"},
 		{http.MethodPost, "/siat/documento-ajuste/pos-1", "{}"},
 		{http.MethodPost, "/siat/setup/pos-1", ""},
-		{http.MethodPost, "/setup", `{"company_id":"comp-1","point_of_sale_id":"pos-1"}`},
+		{http.MethodPost, "/setup", `{"companyId":"comp-1","posId":"pos-1"}`},
 		{http.MethodPost, "/siat/masiva/comp-1/pos-1", "{}"},
 		{http.MethodGet, "/siat/catalogs", ""},
 		{http.MethodGet, "/catalogs/comp-1", ""},
-		{http.MethodGet, "/catalogs/products?company_id=comp-1", ""},
-		{http.MethodGet, "/catalogs/activites-document-sectors?company_id=comp-1", ""},
-		{http.MethodGet, "/catalogs/readiness?company_id=comp-1", ""},
+		{http.MethodGet, "/catalogs/products?companyId=comp-1", ""},
+		{http.MethodGet, "/catalogs/activites-document-sectors?companyId=comp-1", ""},
+		{http.MethodGet, "/catalogs/readiness?companyId=comp-1", ""},
 	}
 	r := chi.NewRouter()
 	NewModule(nil, nil).RegisterRoutes(r)
@@ -915,10 +915,10 @@ func TestSiatRejectsForeignTenantAliases(t *testing.T) {
 		{http.MethodPost, "/siat/documento-ajuste/other-company/pos-1"},
 		{http.MethodGet, "/catalogs/other-company"},
 		{http.MethodGet, "/catalogs/other-company/tipoMoneda"},
-		{http.MethodGet, "/catalogs/products?company_id=other-company"},
-		{http.MethodGet, "/catalogs/activites-document-sectors?company_id=other-company"},
-		{http.MethodGet, "/catalogs/readiness?company_id=other-company"},
-		{http.MethodGet, "/catalogs/products?company_id=comp-1&company_id=other-company"},
+		{http.MethodGet, "/catalogs/products?companyId=other-company"},
+		{http.MethodGet, "/catalogs/activites-document-sectors?companyId=other-company"},
+		{http.MethodGet, "/catalogs/readiness?companyId=other-company"},
+		{http.MethodGet, "/catalogs/products?companyId=comp-1&companyId=other-company"},
 	}
 	r := newTestRouter(newHandler(nil, nil))
 	for _, tc := range cases {
@@ -934,7 +934,7 @@ func TestSiatRejectsForeignTenantAliases(t *testing.T) {
 
 func TestSiatBatchSubmissionContract(t *testing.T) {
 	for _, operation := range []string{"masiva", "paquete"} {
-		for _, body := range []string{"", "{}", `{"invoice_ids":["inv-1","inv-2"]}`} {
+		for _, body := range []string{"", "{}", `{"invoiceIds":["inv-1","inv-2"]}`} {
 			t.Run(operation+"/"+body, func(t *testing.T) {
 				calls := 0
 				check := func(companyID, posID string, ids []string) (*usecase.PaqueteResultado, error) {
@@ -942,12 +942,12 @@ func TestSiatBatchSubmissionContract(t *testing.T) {
 					if companyID != "comp-1" || posID != "pos-1" {
 						t.Fatalf("tenant=%q pos=%q", companyID, posID)
 					}
-					if strings.Contains(body, "invoice_ids") {
+					if strings.Contains(body, "invoiceIds") {
 						if len(ids) != 2 || ids[0] != "inv-1" || ids[1] != "inv-2" {
-							t.Fatalf("invoice_ids=%v", ids)
+							t.Fatalf("invoiceIds=%v", ids)
 						}
 					} else if len(ids) != 0 {
-						t.Fatalf("invoice_ids=%v para selección automática", ids)
+						t.Fatalf("invoiceIds=%v para selección automática", ids)
 					}
 					return &usecase.PaqueteResultado{Batches: []usecase.BatchResultado{{BatchID: "batch-1", InvoiceIDs: []string{"inv-1"}}}}, nil
 				}
@@ -967,8 +967,8 @@ func TestSiatBatchSubmissionContract(t *testing.T) {
 				}
 				var result struct {
 					Batches []struct {
-						BatchID    string   `json:"batch_id"`
-						InvoiceIDs []string `json:"invoice_ids"`
+						BatchID    string   `json:"batchId"`
+						InvoiceIDs []string `json:"invoiceIds"`
 					} `json:"batches"`
 				}
 				if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
@@ -1012,12 +1012,12 @@ func TestSiatRejectsInvalidBatchPayloads(t *testing.T) {
 		"/siat/masiva/batch-1/validate", "/siat/paquete/batch-1/validate",
 	}
 	bodies := []string{
-		`{"invoice_ids":null}`, `{"invoice_ids":[null]}`, `{"invoice_ids":["inv-1",null]}`,
-		`{"invoice_ids":"inv-1"}`, `{"invoice_ids":[1]}`, `{"invoice_ids":{}}`,
-		`{"invoice_ids":["inv-1"],"invoice_ids":null}`, `{"invoice_ids":["inv-1"],"invoice_ids":[]}`,
-		`{"invoice_ids":[],"invoice_ids":["inv-1"]}`, `{"invoice_ids":["inv-1"],"INVOICE_IDS":[]}`,
-		`{"company_id":"other-company"}`, `{"archivo":"<xml/>"}`, `{"codigoDocumentoSector":1}`,
-		`{"codigo_recepcion":"receipt-1"}`, `{"batch_id":"other-batch"}`, `{"factura_ids":["inv-1"]}`,
+		`{"invoiceIds":null}`, `{"invoiceIds":[null]}`, `{"invoiceIds":["inv-1",null]}`,
+		`{"invoiceIds":"inv-1"}`, `{"invoiceIds":[1]}`, `{"invoiceIds":{}}`,
+		`{"invoiceIds":["inv-1"],"invoiceIds":null}`, `{"invoiceIds":["inv-1"],"invoiceIds":[]}`,
+		`{"invoiceIds":[],"invoiceIds":["inv-1"]}`, `{"invoiceIds":["inv-1"],"INVOICE_IDS":[]}`,
+		`{"companyId":"other-company"}`, `{"archivo":"<xml/>"}`, `{"codigoDocumentoSector":1}`,
+		`{"codigo_recepcion":"receipt-1"}`, `{"batchId":"other-batch"}`, `{"factura_ids":["inv-1"]}`,
 		`{"facturas":[{"xml":"<xml/>"}]}`, `{"unknown":true}`, `null`, `[]`, `""`, `{`, `{} {}`, `{} null`, `{} invalid`,
 	}
 	r := newTestRouter(newHandler(nil, nil))
@@ -1034,7 +1034,7 @@ func TestSiatRejectsInvalidBatchPayloads(t *testing.T) {
 	}
 	for _, path := range paths[2:] {
 		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"invoice_ids":["inv-1"]}`)))
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"invoiceIds":["inv-1"]}`)))
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("validación %s permite invoice_ids: status=%d", path, rec.Code)
 		}
@@ -1061,7 +1061,7 @@ func TestSetupUsesTenantAndRoutePointOfSale(t *testing.T) {
 	if calls != 2 {
 		t.Fatalf("calls=%d", calls)
 	}
-	for _, body := range []string{`{"company_id":"other-company"}`, `{"point_of_sale_id":"other-pos"}`} {
+	for _, body := range []string{`{"companyId":"other-company"}`, `{"posId":"other-pos"}`} {
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/siat/setup/pos-1", strings.NewReader(body)))
 		if rec.Code != http.StatusBadRequest || calls != 2 {
@@ -1086,9 +1086,9 @@ func TestSiatAcceptsMatchingTenantAliases(t *testing.T) {
 		{http.MethodPost, "/siat/documento-ajuste/comp-1/pos-1"},
 		{http.MethodGet, "/catalogs/comp-1"},
 		{http.MethodGet, "/catalogs/comp-1/tipoMoneda"},
-		{http.MethodGet, "/catalogs/products?company_id=comp-1"},
-		{http.MethodGet, "/catalogs/activites-document-sectors?company_id=comp-1"},
-		{http.MethodGet, "/catalogs/readiness?company_id=comp-1"},
+		{http.MethodGet, "/catalogs/products?companyId=comp-1"},
+		{http.MethodGet, "/catalogs/activites-document-sectors?companyId=comp-1"},
+		{http.MethodGet, "/catalogs/readiness?companyId=comp-1"},
 	}
 	r := newTestRouter(newHandler(&mockSiatService{}, nil))
 	for _, tc := range cases {

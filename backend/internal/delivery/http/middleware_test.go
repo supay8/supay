@@ -13,8 +13,8 @@ import (
 )
 
 type fakeApiKeyLookup struct {
-	key *models.ApiKey
-	err error
+	key   *models.ApiKey
+	err   error
 	calls int
 }
 
@@ -120,40 +120,6 @@ func TestExtractKeyPrefix(t *testing.T) {
 // errRecordNotFound simula un error de registro no encontrado sin importar gorm.
 func errRecordNotFound() error { return http.ErrNoLocation }
 
-func TestInternalBootstrapMiddleware(t *testing.T) {
-	called := false
-	handler := InternalBootstrapMiddleware("backend-secret")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		called = true
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	denied := httptest.NewRecorder()
-	handler.ServeHTTP(denied, httptest.NewRequest(http.MethodPost, "/internal/companies", nil))
-	if denied.Code != http.StatusUnauthorized || called {
-		t.Fatalf("solicitud sin token: status=%d called=%v", denied.Code, called)
-	}
-
-	allowed := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/internal/companies", nil)
-	req.Header.Set("X-Backend-Token", "backend-secret")
-	handler.ServeHTTP(allowed, req)
-	if allowed.Code != http.StatusNoContent || !called {
-		t.Fatalf("solicitud autenticada: status=%d called=%v", allowed.Code, called)
-	}
-}
-
-func TestInternalBootstrapMiddlewareRechazaSecretoVacio(t *testing.T) {
-	called := false
-	handler := InternalBootstrapMiddleware("")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		called = true
-	}))
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/internal/companies", nil))
-	if recorder.Code != http.StatusUnauthorized || called {
-		t.Fatalf("status=%d called=%v", recorder.Code, called)
-	}
-}
-
 func TestLimitBodyRejectsOversizedPayload(t *testing.T) {
 	handler := LimitBody(4)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, err := io.ReadAll(r.Body)
@@ -215,9 +181,9 @@ func TestTokenBucketRefillsAndHelpers(t *testing.T) {
 		t.Fatal("SetVerifyAPIKey no instaló el verificador")
 	}
 	cases := []struct {
-		raw    string
+		raw      string
 		fallback int
-		want   int
+		want     int
 	}{
 		{"12", 99, 12},
 		{"-1", 8, 8},

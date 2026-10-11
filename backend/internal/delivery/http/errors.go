@@ -43,7 +43,7 @@ type errorBody struct {
 	Field       string        `json:"field,omitempty"`
 	Suggestions []string      `json:"sugerencias,omitempty"`
 	Action      string        `json:"accion,omitempty"`
-	InvoiceID   string        `json:"invoice_id,omitempty"`
+	InvoiceID   string        `json:"invoiceId,omitempty"`
 	Details     []errorDetail `json:"details,omitempty"`
 }
 
@@ -128,7 +128,7 @@ func enrichError(status int, body errorBody) errorBody {
 	case CodeValidation:
 		body.Suggestions = []string{
 			"Revise el tipo, formato y valor del campo indicado.",
-			"Use POST /v1/invoices/preview para validar una factura antes de emitirla.",
+			"Revise los campos indicados antes de volver a emitir la factura.",
 		}
 		body.Action = "Corrija el payload y vuelva a enviar la solicitud."
 	case CodeUnauthorized:
@@ -180,25 +180,25 @@ func inferErrorField(message string) string {
 		terms []string
 	}{
 		{"X-API-Key", []string{"x-api-key", "api key"}},
-		{"point_of_sale_id", []string{"point_of_sale", "punto de venta"}},
-		{"customer.document_number", []string{"document_number", "número de documento", "documento del cliente"}},
-		{"customer.name", []string{"customer.name", "client_name", "nombre del cliente"}},
-		{"reference_invoice_id", []string{"reference_invoice_id", "referencia_factura_id", "factura referenciada", "factura original"}},
+		{"posId", []string{"posId", "point_of_sale", "punto de venta"}},
+		{"customer.documentNumber", []string{"documentNumber", "document_number", "número de documento", "documento del cliente"}},
+		{"customer.name", []string{"customer.name", "clientName", "nombre del cliente"}},
+		{"referenceInvoiceId", []string{"referenceInvoiceId", "reference_invoice_id", "referenciaFacturaId", "factura referenciada", "factura original"}},
 		{"layout", []string{"layout"}},
 		{"payment", []string{"payment"}},
 		{"items[].data", []string{"datos_sector_detalle"}},
-		{"data", []string{"datos_sector", "data."}},
+		{"data", []string{"datosSector", "datos_sector", "data."}},
 		{"items[].sku", []string{"sku", "producto del ítem"}},
 		{"items[].quantity", []string{"quantity", "cantidad"}},
 		{"items[].price", []string{"price", "precio"}},
 		{"items[].discount", []string{"discount", "descuento"}},
-		{"invoice_type", []string{"invoice_type", "tipo de factura"}},
+		{"invoiceType", []string{"invoiceType", "invoice_type", "tipo de factura"}},
 		{"sector", []string{"documento sector", "sector"}},
 		{"nit", []string{"nit"}},
 	}
 	for _, candidate := range fields {
 		for _, term := range candidate.terms {
-			if strings.Contains(message, term) {
+			if strings.Contains(message, strings.ToLower(term)) {
 				return candidate.field
 			}
 		}

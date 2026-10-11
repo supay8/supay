@@ -14,8 +14,8 @@ import (
 type invoiceCustomerDTO struct {
 	ID             string  `json:"id"`
 	Name           string  `json:"name"`
-	DocumentType   string  `json:"document_type"`
-	DocumentNumber string  `json:"document_number"`
+	DocumentType   string  `json:"documentType"`
+	DocumentNumber string  `json:"documentNumber"`
 	Complement     *string `json:"complement,omitempty"`
 }
 
@@ -24,61 +24,61 @@ type invoiceItemDTO struct {
 	ID                string          `json:"id"`
 	Code              string          `json:"code"`
 	Description       string          `json:"description"`
-	CodigoActividad   *string         `json:"codigo_actividad,omitempty"`
-	CodigoProductoSin *string         `json:"codigo_producto_sin,omitempty"`
-	UnitCode          *int            `json:"unit_code,omitempty"`
+	CodigoActividad   *string         `json:"codigoActividad,omitempty"`
+	CodigoProductoSin *string         `json:"codigoProductoSin,omitempty"`
+	UnitCode          *int            `json:"unitCode,omitempty"`
 	Quantity          float64         `json:"quantity"`
-	UnitPrice         float64         `json:"unit_price"`
+	UnitPrice         float64         `json:"unitPrice"`
 	Discount          float64         `json:"discount"`
 	Subtotal          float64         `json:"subtotal"`
-	SectorData        json.RawMessage `json:"sector_data,omitempty"`
+	SectorData        json.RawMessage `json:"sectorData,omitempty"`
 }
 
 // invoiceDTO es la respuesta pública por defecto de los endpoints de facturas.
 // Omite campos pesados (XML, entidades completas) a menos que se pidan con
-// ?include=xml,company,point_of_sale,cufd,customer,archivo.
+// ?include=xml,company,pos,cufd,customer,archivo.
 type invoiceDTO struct {
 	ID                    string                `json:"id"`
-	CompanyId             string                `json:"company_id"`
-	CustomerId            string                `json:"customer_id"`
-	PointOfSaleId         string                `json:"point_of_sale_id"`
-	CufdId                string                `json:"cufd_id,omitempty"`
-	ContingencyEventId    *string               `json:"contingency_event_id,omitempty"`
-	AjustaFacturaId       *string               `json:"ajusta_factura_id,omitempty"`
-	InvoiceNumber         int                   `json:"invoice_number"`
+	CompanyId             string                `json:"companyId"`
+	CustomerId            string                `json:"customerId"`
+	PointOfSaleId         string                `json:"posId"`
+	CufdId                string                `json:"cufdId,omitempty"`
+	ContingencyEventId    *string               `json:"contingencyEventId,omitempty"`
+	AjustaFacturaId       *string               `json:"ajustaFacturaId,omitempty"`
+	InvoiceNumber         int                   `json:"invoiceNumber"`
 	Status                domain.InvoiceStatus  `json:"status"`
 	Cuf                   *string               `json:"cuf,omitempty"`
 	Subtotal              float64               `json:"subtotal"`
 	Discount              float64               `json:"discount"`
 	Total                 float64               `json:"total"`
-	CodigoMetodoPago      int                   `json:"codigo_metodo_pago"`
-	CodigoMoneda          int                   `json:"codigo_moneda"`
-	TipoCambio            float64               `json:"tipo_cambio"`
-	CodigoDocumentoSector int                   `json:"codigo_documento_sector"`
-	CodigoTipoFactura     int                   `json:"codigo_tipo_factura"`
+	CodigoMetodoPago      int                   `json:"codigoMetodoPago"`
+	CodigoMoneda          int                   `json:"codigoMoneda"`
+	TipoCambio            float64               `json:"tipoCambio"`
+	CodigoDocumentoSector int                   `json:"codigoDocumentoSector"`
+	CodigoTipoFactura     int                   `json:"codigoTipoFactura"`
 	Layout                string                `json:"layout,omitempty"`
 	Modalidad             int                   `json:"modalidad"`
-	NombreEstudiante      *string               `json:"nombre_estudiante,omitempty"`
-	PeriodoFacturado      *string               `json:"periodo_facturado,omitempty"`
-	SectorData            json.RawMessage       `json:"sector_data,omitempty"`
-	EmissionType          string                `json:"emission_type"`
-	IssueDate             time.Time             `json:"issue_date"`
-	MotivoAnulacion       *int                  `json:"motivo_anulacion,omitempty"`
-	FechaAnulacion        *time.Time            `json:"fecha_anulacion,omitempty"`
-	SiatReceptionCode     *string               `json:"siat_reception_code,omitempty"`
-	SiatMensajes          []ports.FiscalMessage `json:"siat_mensajes,omitempty"`
+	NombreEstudiante      *string               `json:"nombreEstudiante,omitempty"`
+	PeriodoFacturado      *string               `json:"periodoFacturado,omitempty"`
+	SectorData            json.RawMessage       `json:"sectorData,omitempty"`
+	EmissionType          string                `json:"emissionType"`
+	IssueDate             time.Time             `json:"issueDate"`
+	MotivoAnulacion       *int                  `json:"motivoAnulacion,omitempty"`
+	FechaAnulacion        *time.Time            `json:"fechaAnulacion,omitempty"`
+	SiatReceptionCode     *string               `json:"siatReceptionCode,omitempty"`
+	SiatMensajes          []ports.FiscalMessage `json:"siatMensajes,omitempty"`
 	Customer              *invoiceCustomerDTO   `json:"customer"`
 	Items                 []invoiceItemDTO      `json:"items"`
-	CreatedAt             time.Time             `json:"created_at"`
+	CreatedAt             time.Time             `json:"createdAt"`
 
 	// Campos opt-in por ?include=
 	Company     *domain.Company     `json:"company,omitempty"`
-	PointOfSale *domain.PointOfSale `json:"point_of_sale,omitempty"`
-	CufdRecord  *domain.Cufd        `json:"cufd_record,omitempty"`
+	PointOfSale *domain.PointOfSale `json:"pos,omitempty"`
+	CufdRecord  *domain.Cufd        `json:"cufdRecord,omitempty"`
 	Xml         *string             `json:"xml,omitempty"`
-	XmlHash     *string             `json:"xml_hash,omitempty"`
+	XmlHash     *string             `json:"xmlHash,omitempty"`
 	Archivo     string              `json:"archivo,omitempty"`
-	HashArchivo string              `json:"hash_archivo,omitempty"`
+	HashArchivo string              `json:"hashArchivo,omitempty"`
 }
 
 // parseIncludes convierte "xml,company" en un set de includes.
@@ -94,7 +94,7 @@ func parseIncludes(raw string) map[string]bool {
 			includes["xml"] = true
 			includes["archivo"] = true
 			includes["company"] = true
-			includes["point_of_sale"] = true
+			includes["pos"] = true
 			includes["cufd"] = true
 		}
 	}
@@ -180,7 +180,7 @@ func toInvoiceDTO(inv *domain.Invoice, includes map[string]bool) invoiceDTO {
 	if includes["company"] {
 		dto.Company = &inv.Company
 	}
-	if includes["point_of_sale"] {
+	if includes["pos"] {
 		dto.PointOfSale = &inv.PointOfSale
 	}
 	if includes["cufd"] {
@@ -212,26 +212,26 @@ type sectorDTO struct {
 	Codigo             int    `json:"codigo"`
 	Nombre             string `json:"nombre"`
 	Estado             string `json:"estado"`
-	TipoDocumento      int    `json:"tipo_documento"`
+	TipoDocumento      int    `json:"tipoDocumento"`
 	Operacion          string `json:"operacion"`
 	Fachada            string `json:"fachada"`
 	Layout             string `json:"layout,omitempty"`
 	Modalidades        []int  `json:"modalidades,omitempty"`
 	Soportado          bool   `json:"soportado"`
-	TieneBuilder       bool   `json:"tiene_builder"`
-	EmisionIndividual  bool   `json:"emision_individual"`
-	EmisionMasiva      bool   `json:"emision_masiva"`
-	RequiereArchivo    bool   `json:"requiere_archivo"`
-	ConDetalle         bool   `json:"con_detalle"`
-	DetalleUnico       bool   `json:"detalle_unico"`
-	MontoSujetoIvaCero bool   `json:"monto_sujeto_iva_cero"`
-	Ajuste             bool   `json:"es_ajuste"`
+	TieneBuilder       bool   `json:"tieneBuilder"`
+	EmisionIndividual  bool   `json:"emisionIndividual"`
+	EmisionMasiva      bool   `json:"emisionMasiva"`
+	RequiereArchivo    bool   `json:"requiereArchivo"`
+	ConDetalle         bool   `json:"conDetalle"`
+	DetalleUnico       bool   `json:"detalleUnico"`
+	MontoSujetoIvaCero bool   `json:"montoSujetoIvaCero"`
+	Ajuste             bool   `json:"esAjuste"`
 	// Habilitado indica si la empresa (company_id) puede emitir el sector
 	// según su catálogo sincronizado actividadesDocumentoSector. nil cuando
 	// la consulta no filtra por empresa.
 	Habilitado    *bool            `json:"habilitado,omitempty"`
-	Campos        []sectorCampoDTO `json:"campos_datos_sector"`
-	CamposDetalle []sectorCampoDTO `json:"campos_datos_sector_detalle,omitempty"`
+	Campos        []sectorCampoDTO `json:"camposDatosSector"`
+	CamposDetalle []sectorCampoDTO `json:"camposDatosSectorDetalle,omitempty"`
 }
 
 func estadoSectorBeta(soportado bool) string {

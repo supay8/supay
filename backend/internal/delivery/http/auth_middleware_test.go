@@ -62,7 +62,7 @@ func TestTenantAccessMiddlewareInfersCompanyFromPathForAPIKeyManagement(t *testi
 	handler := TenantAccessMiddleware(nil, fakeTokenVerifier{userID: "user-1"}, fakeMembershipLookup{allowed: true})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		companyID, ok := CompanyIDFromContext(r.Context())
 		if !ok || companyID != "company-1" {
-			t.Fatalf("company_id=%q ok=%t", companyID, ok)
+			t.Fatalf("companyId=%q ok=%t", companyID, ok)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))

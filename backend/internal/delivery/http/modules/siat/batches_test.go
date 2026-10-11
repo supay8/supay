@@ -37,7 +37,7 @@ func TestSiatBatchExplicitEmptySelectionIsNotAutomatic(t *testing.T) {
 				},
 			}
 			rec := httptest.NewRecorder()
-			newTestRouter(newHandler(svc, nil)).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/siat/"+operation+"/pos-1", strings.NewReader(`{"invoice_ids":[]}`)))
+			newTestRouter(newHandler(svc, nil)).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/siat/"+operation+"/pos-1", strings.NewReader(`{"invoiceIds":[]}`)))
 			if rec.Code != http.StatusOK || calls != 1 {
 				t.Fatalf("status=%d calls=%d body=%s", rec.Code, calls, rec.Body.String())
 			}
@@ -86,17 +86,17 @@ func TestSiatBatchResponseLimitsCompanyAndPointOfSaleData(t *testing.T) {
 			}
 			var response struct {
 				Company     map[string]any            `json:"company"`
-				PointOfSale map[string]any            `json:"point_of_sale"`
+				PointOfSale map[string]any            `json:"pos"`
 				Response    ports.FiscalPackageResult `json:"response"`
 				Batches     []usecase.BatchResultado  `json:"batches"`
 			}
 			if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
 				t.Fatal(err)
 			}
-			if len(response.Company) != 3 || response.Company["id"] != "comp-1" || response.Company["nit"] != "123456789" || response.Company["business_name"] != "Emisor" {
+			if len(response.Company) != 3 || response.Company["id"] != "comp-1" || response.Company["nit"] != "123456789" || response.Company["businessName"] != "Emisor" {
 				t.Fatalf("datos de empresa inesperados: %v", response.Company)
 			}
-			if len(response.PointOfSale) != 4 || response.PointOfSale["id"] != "pos-1" || response.PointOfSale["codigo_sucursal"] != float64(2) || response.PointOfSale["codigo_punto_venta"] != float64(3) || response.PointOfSale["description"] != "Sucursal" {
+			if len(response.PointOfSale) != 4 || response.PointOfSale["id"] != "pos-1" || response.PointOfSale["codigoSucursal"] != float64(2) || response.PointOfSale["codigoPuntoVenta"] != float64(3) || response.PointOfSale["description"] != "Sucursal" {
 				t.Fatalf("datos de punto de venta inesperados: %v", response.PointOfSale)
 			}
 			if strings.Contains(rec.Body.String(), "private-") {
@@ -152,19 +152,30 @@ func TestSiatBatchesMountedWithTenantAuthentication(t *testing.T) {
 		},
 		validarMasivaFunc: validate, validarPaqueteFunc: validate,
 	}
-	router := deliveryHttp.NewRouter(config.Config{}, []modules.Module{NewModule(svc, nil)}, batchRouteKeyLookup{}, func(http.ResponseWriter, *http.Request) {})
+	router := deliveryHttp.NewRouter(config.Config{}, []modules.Module{NewModule(svc, nil)}, batchRouteKeyLookup{})
 	for _, prefix := range []string{"", "/v1"} {
 		for _, operation := range []string{"masiva", "paquete"} {
 			for _, suffix := range []string{"/pos-1", "/comp-1/pos-1", "/batch-1/validate"} {
-				path := prefix + "/siat/" + operation + suffix
+				if prefix == "/v1" && suffix == "/comp-1/pos-1" {
+					continue
+				}
+				publicOperation := operation
+				if prefix == "/v1" {
+					if operation == "masiva" {
+						publicOperation = "bulk"
+					} else {
+						publicOperation = "packages"
+					}
+				}
+				path := prefix + "/siat/" + publicOperation + suffix
 				for _, tc := range []struct {
 					name, key, query string
 					status           int
 				}{
 					{"missing key", "", "", http.StatusUnauthorized},
 					{"invalid key", "sup_live_batch_invalid", "", http.StatusUnauthorized},
-					{"foreign query", "sup_live_batch_valid", "?company_id=other", http.StatusForbidden},
-					{"duplicate foreign query", "sup_live_batch_valid", "?company_id=comp-1&company_id=other", http.StatusForbidden},
+					{"foreign query", "sup_live_batch_valid", "?companyId=other", http.StatusForbidden},
+					{"duplicate foreign query", "sup_live_batch_valid", "?companyId=comp-1&companyId=other", http.StatusForbidden},
 					{"valid key", "sup_live_batch_valid", "", http.StatusOK},
 				} {
 					t.Run(path+"/"+tc.name, func(t *testing.T) {

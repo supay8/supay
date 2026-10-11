@@ -32,9 +32,9 @@ func newHandler(siatUC catalogService) *handler {
 func (h *handler) readiness(w http.ResponseWriter, r *http.Request) {
 	companyID := chi.URLParam(r, "id")
 	if companyID == "" {
-		companyID = r.URL.Query().Get("company_id")
+		companyID = r.URL.Query().Get("companyId")
 	}
-	readiness, err := h.siatUC.CatalogReadiness(companyID, r.URL.Query().Get("point_of_sale_id"))
+	readiness, err := h.siatUC.CatalogReadiness(companyID, r.URL.Query().Get("posId"))
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return
@@ -43,7 +43,7 @@ func (h *handler) readiness(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) listActividadesEconomicas(w http.ResponseWriter, r *http.Request) {
-	res, err := h.siatUC.ListActividadesEconomicas(chi.URLParam(r, "id"), r.URL.Query().Get("tipo_actividad"))
+	res, err := h.siatUC.ListActividadesEconomicas(chi.URLParam(r, "id"), r.URL.Query().Get("tipoActividad"))
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return
@@ -61,7 +61,7 @@ func (h *handler) listCompanyActividadesEconomicas(w http.ResponseWriter, r *htt
 }
 
 func (h *handler) listDocumentosSector(w http.ResponseWriter, r *http.Request) {
-	res, err := h.siatUC.ListDocumentosSector(chi.URLParam(r, "id"), r.URL.Query().Get("codigo_actividad"))
+	res, err := h.siatUC.ListDocumentosSector(chi.URLParam(r, "id"), r.URL.Query().Get("codigoActividad"))
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return
@@ -70,7 +70,7 @@ func (h *handler) listDocumentosSector(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) listLeyendasFactura(w http.ResponseWriter, r *http.Request) {
-	res, err := h.siatUC.ListLeyendasFactura(chi.URLParam(r, "id"), r.URL.Query().Get("codigo_actividad"))
+	res, err := h.siatUC.ListLeyendasFactura(chi.URLParam(r, "id"), r.URL.Query().Get("codigoActividad"))
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return
@@ -79,7 +79,7 @@ func (h *handler) listLeyendasFactura(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) listProductosSin(w http.ResponseWriter, r *http.Request) {
-	codigoActividad, err := usecase.ParseCodigoActividadInt64(r.URL.Query().Get("codigo_actividad"))
+	codigoActividad, err := usecase.ParseCodigoActividadInt64(r.URL.Query().Get("codigoActividad"))
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return
@@ -99,7 +99,7 @@ func (h *handler) listProductosSin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) emisionBootstrap(w http.ResponseWriter, r *http.Request) {
-	res, err := h.siatUC.EmisionBootstrap(chi.URLParam(r, "id"), r.URL.Query().Get("codigo_actividad"))
+	res, err := h.siatUC.EmisionBootstrap(chi.URLParam(r, "id"), r.URL.Query().Get("codigoActividad"))
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return

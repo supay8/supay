@@ -32,7 +32,7 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) list(w http.ResponseWriter, r *http.Request) {
-	list, err := h.uc.List(r.URL.Query().Get("company_id"))
+	list, err := h.uc.List(r.URL.Query().Get("companyId"))
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return

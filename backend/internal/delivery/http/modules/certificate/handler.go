@@ -22,7 +22,7 @@ func newHandler(uc *usecase.CertificateUsecase) *handler {
 func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	companyID := chi.URLParam(r, "id")
 	if companyID == "" {
-		companyID = r.URL.Query().Get("company_id")
+		companyID = r.URL.Query().Get("companyId")
 	}
 	// Solo multipart/form-data: material de firma P12 y su password.
 	if err := r.ParseMultipartForm(5 << 20); err != nil {
@@ -100,7 +100,7 @@ func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
 func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 	companyID := chi.URLParam(r, "id")
 	if companyID == "" {
-		companyID = r.URL.Query().Get("company_id")
+		companyID = r.URL.Query().Get("companyId")
 	}
 	id := chi.URLParam(r, "certId")
 	if id == "" {

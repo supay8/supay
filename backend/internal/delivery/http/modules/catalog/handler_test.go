@@ -51,7 +51,7 @@ func TestCatalogRoutesDomainSlugs(t *testing.T) {
 	router := deliveryHttp.NewRouter(cfg, []modules.Module{
 		NewModule(uc),
 		siat.NewModule(uc, nil),
-	}, nil, nil)
+	}, nil)
 
 	t.Run("parametrico", func(t *testing.T) {
 		rec := httptest.NewRecorder()

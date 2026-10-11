@@ -34,7 +34,7 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) list(w http.ResponseWriter, r *http.Request) {
-	pointsOfSale, err := h.usecase.List(r.URL.Query().Get("company_id"))
+	pointsOfSale, err := h.usecase.List(r.URL.Query().Get("companyId"))
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return

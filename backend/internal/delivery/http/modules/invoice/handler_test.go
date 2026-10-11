@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -251,7 +252,7 @@ func TestInvoiceHandlersOcultanFacturasDeOtroTenant(t *testing.T) {
 		{"leer", http.MethodGet, "/invoices/{id}", "/invoices/inv-1", "", h.getByID},
 		{"emitir", http.MethodPost, "/invoices/{id}/emit", "/invoices/inv-1/emit", "", h.emit},
 		{"estado", http.MethodGet, "/invoices/{id}/siat-status", "/invoices/inv-1/siat-status", "", h.siatStatus},
-		{"anular", http.MethodPost, "/invoices/{id}/annul", "/invoices/inv-1/annul", `{"codigo_motivo":1}`, h.annul},
+		{"anular", http.MethodPost, "/invoices/{id}/annul", "/invoices/inv-1/annul", `{"codigoMotivo":1}`, h.annul},
 		{"revertir", http.MethodPost, "/invoices/{id}/annul/revert", "/invoices/inv-1/annul/revert", "", h.revertAnnul},
 	}
 	for _, tc := range tests {
@@ -289,8 +290,8 @@ func TestInvoiceListYSectoresUsanTenantAutenticado(t *testing.T) {
 	r.Get("/invoices/sectores", h.sectores)
 
 	for _, target := range []string{
-		"/invoices?point_of_sale_id=pos-b",
-		"/invoices/sectores?company_id=tenant-b",
+		"/invoices?posId=pos-b",
+		"/invoices/sectores?companyId=tenant-b",
 	} {
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, withTenant(httptest.NewRequest(http.MethodGet, target, nil), "tenant-a"))
@@ -461,7 +462,7 @@ func TestCreateReturnsSlimDTO(t *testing.T) {
 	r := chi.NewRouter()
 	r.Post("/invoices", h.create)
 
-	body := `{"point_of_sale_id":"pos-1","customer_id":"cust-1","items":[{"code":"P001","description":"Producto","quantity":1,"unit_price":100}]}`
+	body := `{"posId":"pos-1","customerId":"cust-1","items":[{"code":"P001","description":"Producto","quantity":1,"unitPrice":100}]}`
 	req := withTenant(httptest.NewRequest(http.MethodPost, "/invoices", strings.NewReader(body)), "comp-1")
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -496,7 +497,7 @@ func TestCreateWithInclude(t *testing.T) {
 	r := chi.NewRouter()
 	r.Post("/invoices", h.create)
 
-	body := `{"point_of_sale_id":"pos-1","customer_id":"cust-1","items":[{"code":"P001","description":"Producto","quantity":1,"unit_price":100}]}`
+	body := `{"posId":"pos-1","customerId":"cust-1","items":[{"code":"P001","description":"Producto","quantity":1,"unitPrice":100}]}`
 	req := withTenant(httptest.NewRequest(http.MethodPost, "/invoices?include=xml,company", strings.NewReader(body)), "comp-1")
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -522,7 +523,7 @@ func TestCreateIgnoresLegacyRequestKey(t *testing.T) {
 	r := chi.NewRouter()
 	r.Post("/invoices", h.create)
 
-	body := `{"point_of_sale_id":"pos-1","customer_id":"cust-1","items":[{"code":"P001","description":"Producto","quantity":1,"unit_price":100}]}`
+	body := `{"posId":"pos-1","customerId":"cust-1","items":[{"code":"P001","description":"Producto","quantity":1,"unitPrice":100}]}`
 	req := withTenant(httptest.NewRequest(http.MethodPost, "/invoices", strings.NewReader(body)), "comp-1")
 	req.Header.Set("Idempotency-Key", "orden-123")
 	rec := httptest.NewRecorder()
@@ -555,7 +556,7 @@ func TestCreateEmitTrue(t *testing.T) {
 	r := chi.NewRouter()
 	r.Post("/invoices", h.create)
 
-	body := `{"point_of_sale_id":"pos-1","customer_id":"cust-1","emit":true,"items":[{"code":"P001","description":"Producto","quantity":1,"unit_price":100}]}`
+	body := `{"posId":"pos-1","customerId":"cust-1","emit":true,"items":[{"code":"P001","description":"Producto","quantity":1,"unitPrice":100}]}`
 	req := withTenant(httptest.NewRequest(http.MethodPost, "/invoices", strings.NewReader(body)), "comp-1")
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -602,7 +603,7 @@ func TestEmitRechazoIncluyeInvoiceID(t *testing.T) {
 		Error struct {
 			Code      string `json:"code"`
 			Message   string `json:"message"`
-			InvoiceID string `json:"invoice_id"`
+			InvoiceID string `json:"invoiceId"`
 		} `json:"error"`
 	}
 	var env errorEnvelope
@@ -610,7 +611,7 @@ func TestEmitRechazoIncluyeInvoiceID(t *testing.T) {
 		t.Fatalf("JSON inválido: %v", err)
 	}
 	if env.Error.InvoiceID != "inv-42" {
-		t.Errorf("invoice_id=%q, se esperaba inv-42", env.Error.InvoiceID)
+		t.Errorf("invoiceId=%q, se esperaba inv-42", env.Error.InvoiceID)
 	}
 }
 
@@ -679,7 +680,7 @@ func TestCreateEmitCreatesNewInvoiceForEachRequest(t *testing.T) {
 	r := chi.NewRouter()
 	r.Post("/invoices", h.create)
 
-	body := `{"point_of_sale_id":"pos-1","customer_id":"cust-1","emit":true,"items":[{"code":"P001","description":"Producto","quantity":1,"unit_price":100}]}`
+	body := `{"posId":"pos-1","customerId":"cust-1","emit":true,"items":[{"code":"P001","description":"Producto","quantity":1,"unitPrice":100}]}`
 	expectedStatuses := []int{http.StatusOK, http.StatusOK}
 	for i := 0; i < 2; i++ {
 		req := withTenant(httptest.NewRequest(http.MethodPost, "/invoices", strings.NewReader(body)), "comp-1")
@@ -699,7 +700,7 @@ func TestGetByIDExponeCamposSectoriales(t *testing.T) {
 	inv := sampleInvoice()
 	nombre := "María Fernanda Quispe"
 	periodo := "GESTION 1/2026"
-	sectorData := json.RawMessage(`{"nombre_estudiante":"María"}`)
+	sectorData := json.RawMessage(`{"nombreEstudiante":"María"}`)
 	modalidad := 2
 	refID := "inv-original-1"
 	eventID := "evt-1"
@@ -763,7 +764,7 @@ func TestCreateIgnoresOversizedLegacyRequestKey(t *testing.T) {
 	r := chi.NewRouter()
 	r.Post("/invoices", h.create)
 
-	body := bytes.NewBufferString(`{"point_of_sale_id":"pos-1","customer_id":"cust-1","items":[]}`)
+	body := bytes.NewBufferString(`{"posId":"pos-1","customerId":"cust-1","items":[]}`)
 	req := withTenant(httptest.NewRequest(http.MethodPost, "/invoices", body), "comp-1")
 	req.Header.Set("Idempotency-Key", strings.Repeat("x", 101))
 	rec := httptest.NewRecorder()
@@ -774,44 +775,8 @@ func TestCreateIgnoresOversizedLegacyRequestKey(t *testing.T) {
 	}
 }
 
-func TestV1PreviewUsaContratoMinimo(t *testing.T) {
-	var captured usecase.MinimalInvoiceRequest
-	svc := &mockInvoiceService{previewSimpleFunc: func(_ context.Context, req usecase.MinimalInvoiceRequest) (*usecase.InvoicePreview, error) {
-		captured = req
-		return &usecase.InvoicePreview{PointOfSaleID: req.PointOfSaleID, CodigoDocumentoSector: 1, Total: 25}, nil
-	}}
-	h := newHandler(svc)
-	r := chi.NewRouter()
-	r.Post("/v1/invoices/preview", h.previewV1)
-
-	body := `{"point_of_sale_id":"pos-1","customer":{"document_number":"123"},"items":[{"sku":"SKU-1","quantity":2,"price":12.5}],"invoice_type":"venta","sector":"auto"}`
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, withTenant(httptest.NewRequest(http.MethodPost, "/v1/invoices/preview", strings.NewReader(body)), "comp-1"))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	if captured.PointOfSaleID != "pos-1" || len(captured.Items) != 1 || captured.Items[0].Price != 12.5 {
-		t.Fatalf("payload mínimo no propagado: %+v", captured)
-	}
-}
-
-func TestRegisterV1RoutesExponePreviewSinSlashFinal(t *testing.T) {
-	svc := &mockInvoiceService{}
-	module := &Module{h: newHandler(svc)}
-	r := chi.NewRouter()
-	r.Route("/v1/invoices", module.RegisterV1Routes)
-
-	body := `{"point_of_sale_id":"pos-1","customer":{"id":"cust-1"},"items":[{"sku":"SKU-1","quantity":1,"price":100}]}`
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, withTenant(httptest.NewRequest(http.MethodPost, "/v1/invoices/preview", strings.NewReader(body)), "comp-1"))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
-	}
-}
-
 func TestV1DecodesAdjustmentOptionsAndRejectsPaymentTypos(t *testing.T) {
-	body := `{"point_of_sale_id":"pos-1","customer":{"id":"cust-1"},"items":[{"sku":"SKU-1","quantity":1,"price":100,"data":{"marca_ice":1}}],"sector":"24","layout":"nota_credito_debito","reference_invoice_id":"original-1","payment":{"method_code":1,"currency_code":2,"exchange_rate":6.96}}`
+	body := `{"posId":"pos-1","customer":{"id":"cust-1"},"items":[{"sku":"SKU-1","quantity":1,"price":100,"data":{"marca_ice":1}}],"sector":"24","layout":"nota_credito_debito","referenceInvoiceId":"original-1","payment":{"methodCode":1,"currencyCode":2,"exchangeRate":6.96}}`
 	req, err := decodeMinimalInvoice(httptest.NewRequest(http.MethodPost, "/v1/invoices", strings.NewReader(body)))
 	if err != nil {
 		t.Fatal(err)
@@ -819,7 +784,7 @@ func TestV1DecodesAdjustmentOptionsAndRejectsPaymentTypos(t *testing.T) {
 	if req.ReferenceInvoiceID == nil || *req.ReferenceInvoiceID != "original-1" || req.Layout != "nota_credito_debito" || req.Payment == nil || req.Payment.ExchangeRate != 6.96 {
 		t.Fatalf("lost options: %+v", req)
 	}
-	typo := strings.Replace(body, "exchange_rate", "exhange_rate", 1)
+	typo := strings.Replace(body, "exchangeRate", "exhangeRate", 1)
 	if _, err := decodeMinimalInvoice(httptest.NewRequest(http.MethodPost, "/v1/invoices", strings.NewReader(typo))); err == nil {
 		t.Fatal("unknown payment field accepted")
 	}
@@ -835,7 +800,7 @@ func TestV1EmitDevuelveResultadoSincrono(t *testing.T) {
 	r := chi.NewRouter()
 	r.Post("/v1/invoices/emit", h.emitV1)
 
-	body := `{"point_of_sale_id":"pos-1","customer":{"id":"cust-1"},"items":[{"sku":"SKU-1","quantity":1,"price":100}]}`
+	body := `{"posId":"pos-1","customer":{"id":"cust-1"},"items":[{"sku":"SKU-1","quantity":1,"price":100}]}`
 	req := withTenant(httptest.NewRequest(http.MethodPost, "/v1/invoices/emit", strings.NewReader(body)), "comp-1")
 	req.Header.Set("Idempotency-Key", "sale-42")
 	rec := httptest.NewRecorder()
@@ -852,10 +817,74 @@ func TestV1EmitDevuelveResultadoSincrono(t *testing.T) {
 func TestV1RechazaCamposFueraDelContrato(t *testing.T) {
 	h := newHandler(&mockInvoiceService{})
 	r := chi.NewRouter()
-	r.Post("/v1/invoices", h.createV1)
+	r.Post("/v1/invoices/emit", h.emitV1)
 	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, withTenant(httptest.NewRequest(http.MethodPost, "/v1/invoices", strings.NewReader(`{"point_of_sale_id":"pos-1","customer":{},"items":[],"codigo_moneda":1}`)), "comp-1"))
+	r.ServeHTTP(rec, withTenant(httptest.NewRequest(http.MethodPost, "/v1/invoices/emit", strings.NewReader(`{"posId":"pos-1","customer":{},"items":[],"codigoMoneda":1}`)), "comp-1"))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status=%d, se esperaba 400", rec.Code)
+	}
+}
+
+func TestInvoiceRoutesExposeOnlyDirectEmission(t *testing.T) {
+	for _, versioned := range []bool{false, true} {
+		calls := 0
+		svc := &mockInvoiceService{emitSimpleFunc: func(_ context.Context, req usecase.MinimalInvoiceRequest) (*domain.Invoice, error) {
+			calls++
+			if req.PointOfSaleID != "pos-1" || req.Customer.DocumentNumber != "123" {
+				t.Fatalf("unexpected request: %+v", req)
+			}
+			return sampleInvoice(), nil
+		}}
+		module := &Module{h: newHandler(svc)}
+		router := chi.NewRouter()
+		register := module.RegisterRoutes
+		if versioned {
+			register = module.RegisterV1Routes
+		}
+		router.Route("/invoices", register)
+		for _, path := range []string{"/invoices", "/invoices/preview", "/invoices/inv-1/emit"} {
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, withTenant(httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`)), "comp-1"))
+			if recorder.Code != http.StatusNotFound && recorder.Code != http.StatusMethodNotAllowed {
+				t.Fatalf("removed route %s returned %d", path, recorder.Code)
+			}
+		}
+		if calls != 0 {
+			t.Fatal("removed routes invoked emission")
+		}
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, withTenant(httptest.NewRequest(http.MethodPost, "/invoices/emit", strings.NewReader(`{"posId":"pos-1","customer":{"documentNumber":"123"},"items":[]}`)), "comp-1"))
+		if recorder.Code != http.StatusOK || calls != 1 {
+			t.Fatalf("emit status=%d calls=%d", recorder.Code, calls)
+		}
+		var response map[string]any
+		if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+			t.Fatal(err)
+		}
+		if response["posId"] == nil || response["invoiceNumber"] == nil || response["point_of_sale_id"] != nil {
+			t.Fatalf("unexpected response contract: %s", recorder.Body.String())
+		}
+	}
+}
+
+func TestDirectEmissionErrorPreservesCreatedInvoiceID(t *testing.T) {
+	svc := &mockInvoiceService{emitSimpleFunc: func(context.Context, usecase.MinimalInvoiceRequest) (*domain.Invoice, error) {
+		return sampleInvoice(), errors.New("SIAT unavailable")
+	}}
+	recorder := httptest.NewRecorder()
+	newHandler(svc).emitV1(recorder, withTenant(httptest.NewRequest(http.MethodPost, "/v1/invoices/emit", strings.NewReader(`{"posId":"pos-1","customer":{},"items":[]}`)), "comp-1"))
+	if recorder.Code != http.StatusInternalServerError || recorder.Header().Get("Location") != "/v1/invoices/inv-1" {
+		t.Fatalf("missing reconciliation URL: %d %v", recorder.Code, recorder.Header())
+	}
+	var body struct {
+		Error struct {
+			InvoiceID string `json:"invoiceId"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Error.InvoiceID != "inv-1" {
+		t.Fatalf("missing invoice ID: %s", recorder.Body.String())
 	}
 }

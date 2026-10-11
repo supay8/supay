@@ -24,8 +24,6 @@ import (
 // usecase. El handler depende de la interfaz para facilitar tests con mocks.
 type invoiceService interface {
 	Create(ctx context.Context, req usecase.CreateInvoiceRequest) (*domain.Invoice, error)
-	CreateSimplified(ctx context.Context, req usecase.MinimalInvoiceRequest) (*domain.Invoice, error)
-	PreviewSimplified(ctx context.Context, req usecase.MinimalInvoiceRequest) (*usecase.InvoicePreview, error)
 	EmitSimplified(ctx context.Context, req usecase.MinimalInvoiceRequest) (*domain.Invoice, error)
 	GetByID(ctx context.Context, id string) (*domain.Invoice, error)
 	ListInvoices(filter domain.InvoiceListFilter) ([]*domain.Invoice, int64, error)
@@ -52,43 +50,6 @@ func decodeMinimalInvoice(r *http.Request) (usecase.MinimalInvoiceRequest, error
 	return req, nil
 }
 
-func (h *handler) createV1(w http.ResponseWriter, r *http.Request) {
-	if _, ok := deliveryHttp.RequireTenant(w, r); !ok {
-		return
-	}
-	req, err := decodeMinimalInvoice(r)
-	if err != nil {
-		deliveryHttp.RespondValidation(w, "payload JSON inválido: "+err.Error())
-		return
-	}
-	inv, err := h.uc.CreateSimplified(r.Context(), req)
-	if err != nil {
-		log.Println(err)
-		deliveryHttp.RespondError(w, err)
-		return
-	}
-	status := http.StatusCreated
-	w.Header().Set("Location", "/v1/invoices/"+inv.ID)
-	deliveryHttp.WriteJSON(w, status, toInvoiceDTO(inv, parseIncludes(r.URL.Query().Get("include"))))
-}
-
-func (h *handler) previewV1(w http.ResponseWriter, r *http.Request) {
-	if _, ok := deliveryHttp.RequireTenant(w, r); !ok {
-		return
-	}
-	req, err := decodeMinimalInvoice(r)
-	if err != nil {
-		deliveryHttp.RespondValidation(w, "payload JSON inválido: "+err.Error())
-		return
-	}
-	preview, err := h.uc.PreviewSimplified(r.Context(), req)
-	if err != nil {
-		deliveryHttp.RespondError(w, err)
-		return
-	}
-	deliveryHttp.WriteJSON(w, http.StatusOK, preview)
-}
-
 func (h *handler) emitV1(w http.ResponseWriter, r *http.Request) {
 	if _, ok := deliveryHttp.RequireTenant(w, r); !ok {
 		return
@@ -101,7 +62,12 @@ func (h *handler) emitV1(w http.ResponseWriter, r *http.Request) {
 	inv, err := h.uc.EmitSimplified(r.Context(), req)
 	if err != nil {
 		log.Println(err)
-		deliveryHttp.RespondError(w, err)
+		if inv != nil && inv.ID != "" {
+			w.Header().Set("Location", "/v1/invoices/"+inv.ID)
+			deliveryHttp.RespondErrorWithInvoiceID(w, err, inv.ID)
+		} else {
+			deliveryHttp.RespondError(w, err)
+		}
 		return
 	}
 	w.Header().Set("Location", "/v1/invoices/"+inv.ID)
@@ -196,9 +162,9 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := r.URL.Query()
-	pointOfSaleID := query.Get("point_of_sale_id")
+	pointOfSaleID := query.Get("posId")
 	if pointOfSaleID == "" {
-		deliveryHttp.RespondValidation(w, "point_of_sale_id es obligatorio")
+		deliveryHttp.RespondValidation(w, "posId es obligatorio")
 		return
 	}
 
@@ -314,7 +280,7 @@ func (h *handler) annul(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		CodigoMotivo int `json:"codigo_motivo"`
+		CodigoMotivo int `json:"codigoMotivo"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		deliveryHttp.RespondValidation(w, "payload JSON inválido: "+err.Error())

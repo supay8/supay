@@ -29,30 +29,25 @@ func (m *Module) SetPDFGenerator(generator interface {
 func (m *Module) PathPrefix() string { return "/invoices" }
 
 func (m *Module) RegisterRoutes(r chi.Router) {
-	r.Post("/", m.h.create)
+	r.Post("/emit", m.h.emitV1)
 	r.Get("/", m.h.list)
-	r.Get("/sectores", m.h.sectores)
+	r.Get("/sectors", m.h.sectores)
 	r.Get("/{id}", m.h.getByID)
 	r.Get("/{id}/xml", m.h.downloadXML)
 	r.Get("/{id}/pdf", m.h.downloadPDF)
-	r.Post("/{id}/emit", m.h.emit)
 	r.Get("/{id}/siat-status", m.h.siatStatus)
 	r.Post("/{id}/annul", m.h.annul)
 	r.Post("/{id}/annul/revert", m.h.revertAnnul)
 }
 
-// RegisterV1Routes exposes the stable v1 contract. Reads and lifecycle routes
-// remain compatible, while invoice creation uses the simplified public payload.
+// RegisterV1Routes exposes a single operation for invoice emission.
 func (m *Module) RegisterV1Routes(r chi.Router) {
-	r.Post("/", m.h.createV1)
-	r.Post("/preview", m.h.previewV1)
 	r.Post("/emit", m.h.emitV1)
 	r.Get("/", m.h.list)
-	r.Get("/sectores", m.h.sectores)
+	r.Get("/sectors", m.h.sectores)
 	r.Get("/{id}", m.h.getByID)
 	r.Get("/{id}/xml", m.h.downloadXML)
 	r.Get("/{id}/pdf", m.h.downloadPDF)
-	r.Post("/{id}/emit", m.h.emit)
 	r.Get("/{id}/siat-status", m.h.siatStatus)
 	r.Post("/{id}/annul", m.h.annul)
 	r.Post("/{id}/annul/revert", m.h.revertAnnul)

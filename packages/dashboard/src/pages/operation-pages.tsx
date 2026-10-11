@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react"
 import { useDashboardHost } from "../host-context"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useNavigate, useSearchParams } from "react-router-dom"
+import { useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 
 import { ApiError } from "../host"
@@ -12,7 +12,6 @@ import { PageHeader, QueryErrorState } from "../components/shared/page-parts"
 import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert"
 import { Button } from "../components/ui/button"
 import { Input } from "../components/ui/input"
-import { Textarea } from "../components/ui/textarea"
 import { Label } from "../components/ui/label"
 import {
   Select,
@@ -38,6 +37,7 @@ export function LotesPage() {
   const [posId, setPosId] = useState(preselectedPos)
   const [selected, setSelected] = useState<Record<string, boolean>>({})
   const [batchId, setBatchId] = useState("")
+  const [batchIds, setBatchIds] = useState<string[]>([])
   const [lastReception, setLastReception] = useState<string | null>(null)
   const [mode, setMode] = useState<"paquete" | "masiva">("paquete")
 
@@ -81,14 +81,8 @@ export function LotesPage() {
     },
     onSuccess: async (res) => {
       setLastReception(res.reception_code ?? null)
-      if (res.reception_code) {
-        setBatchId(res.reception_code)
-        try {
-          await navigator.clipboard.writeText(res.reception_code)
-        } catch {
-          /* portapapeles no disponible */
-        }
-      }
+      setBatchIds(res.batch_ids ?? [])
+      setBatchId(res.batch_ids?.[0] ?? "")
       toast.success(res.reception_code ? `Lote enviado: ${res.reception_code}` : "Lote enviado", {
         action: res.reception_code
           ? { label: "Ir a validar", onClick: () => document.getElementById("lote-batch")?.focus() }
@@ -102,7 +96,7 @@ export function LotesPage() {
 
   const validateMutation = useMutation({
     mutationFn: async () => {
-      if (!batchId.trim()) throw new ApiError(400, "VALIDATION_ERROR", "Indicá el código de recepción")
+      if (!batchId.trim()) throw new ApiError(400, "VALIDATION_ERROR", "Indicá el ID del lote")
       if (mode === "paquete") {
         if (!host.validarPaquete) throw new ApiError(405, "NOT_SUPPORTED", "Host sin validarPaquete")
         return host.validarPaquete(batchId.trim())
@@ -129,7 +123,7 @@ export function LotesPage() {
     <div className="mx-auto flex max-w-3xl flex-col gap-4">
       <PageHeader
         title="Lotes (envío masivo)"
-        description="Elegí facturas en contingencia por su número y cliente. Hasta 500 por envío."
+        description="Elegí facturas en contingencia por su número y cliente. Se muestran hasta 50 pendientes por punto de venta."
       />
       {offline.length > 0 && (
         <Alert>
@@ -189,7 +183,7 @@ export function LotesPage() {
         )}
         {offlineQuery.isError ? (
           <QueryErrorState error={offlineQuery.error} onRetry={() => offlineQuery.refetch()} />
-        ) : offlineQuery.isPending ? (
+        ) : offlineQuery.isPending && !!effectivePos ? (
           <div className="flex flex-col gap-2" aria-busy="true" aria-label="Cargando pendientes">
             {[...Array(4)].map((_, i) => (
               <Skeleton key={i} className="h-10 w-full rounded-md" />
@@ -236,11 +230,12 @@ export function LotesPage() {
         </div>
       </div>
       <div className="flex flex-col gap-2 rounded-lg border p-4">
-        <Label htmlFor="lote-batch">Validar recepción (código devuelto por el envío)</Label>
+        <Label htmlFor="lote-batch">Validar lote (ID devuelto por el envío)</Label>
+        {batchIds.length > 1 && <div className="flex flex-wrap gap-2">{batchIds.map(id => <Button key={id} size="sm" variant="outline" onClick={() => setBatchId(id)}>{id}</Button>)}</div>}
         <div className="flex gap-2">
           <Input
             id="lote-batch"
-            placeholder="Código de recepción del lote"
+            placeholder="ID del lote"
             value={batchId}
             onChange={(e) => setBatchId(e.target.value)}
           />
@@ -265,94 +260,53 @@ export function ComprasPage() {
   const host = useDashboardHost()
   const { activeCompany } = useAuth()
   const companyId = activeCompany?.company.id ?? ""
-  const navigate = useNavigate()
   const [posId, setPosId] = useState("")
-  const [codes, setCodes] = useState("")
-
-  const posQuery = useQuery({
-    queryKey: ["point-of-sales", companyId],
-    queryFn: () => host.listPointsOfSale(companyId),
-    enabled: companyId !== "",
-    staleTime: 60_000,
-  })
-  const posList = posQuery.data?.items ?? []
-  const effectivePos = posId || posList[0]?.id || ""
-  const ids = codes.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean)
-
-  const sendMutation = useMutation({
+  const [file, setFile] = useState<File | null>(null)
+  const [description, setDescription] = useState("")
+  const [count, setCount] = useState(1)
+  const [purchaseType, setPurchaseType] = useState(1)
+  const [year, setYear] = useState(() => new Date().getFullYear())
+  const [month, setMonth] = useState(() => new Date().getMonth() + 1)
+  const points = useQuery({ queryKey: ["point-of-sales", companyId], queryFn: () => host.listPointsOfSale(companyId), enabled: !!companyId })
+  const effectivePos = posId || points.data?.items[0]?.id || ""
+  const send = useMutation({
     mutationFn: async () => {
-      if (!host.enviarCompras) throw new ApiError(405, "NOT_SUPPORTED", "Host sin enviarCompras")
-      return host.enviarCompras(effectivePos, { point_of_sale_id: effectivePos, invoice_ids: ids })
+      if (!host.enviarCompras || !file) throw new Error("Seleccioná un archivo TAR.GZ de compras")
+      if (!file.size || file.size > 5 * 1024 * 1024) throw new Error("El archivo debe contener datos y no superar 5 MB")
+      const bytes = await file.arrayBuffer()
+      const hash = await crypto.subtle.digest("SHA-256", bytes)
+      const hashArchivo = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("")
+      const archivo = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result).split(",")[1])
+        reader.onerror = () => reject(new Error("No se pudo leer el archivo"))
+        reader.readAsDataURL(file)
+      })
+      return host.enviarCompras(effectivePos, {
+        descripcion: description.trim(), tipo_compra: purchaseType, archivo, hash_archivo: hashArchivo,
+        cantidad_facturas: count, gestion: year, periodo: month, fecha_envio: new Date().toISOString(),
+      })
     },
-    onSuccess: (res) => {
-      toast.success(res.reception_code ? `Compras enviadas: ${res.reception_code}` : "Compras enviadas")
-      setCodes("")
-    },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "No se pudo enviar"),
+    onSuccess: result => { toast.success(result.reception_code ? `Compras recibidas: ${result.reception_code}` : "Compras enviadas"); setFile(null) },
+    onError: error => toast.error(error.message),
   })
-
-  return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-4">
-      <PageHeader
-        title="Compras"
-        description="Registrá tus compras ante el SIAT por punto de venta. No son facturas de venta."
-      />
-      <Alert>
-        <AlertTitle>Libro de compras, no ventas</AlertTitle>
-        <AlertDescription>
-          Pegá aquí los CUF o códigos de tus documentos de compra (no son N° de tus facturas emitidas).
-        </AlertDescription>
-      </Alert>
-      <div className="flex flex-col gap-4 rounded-lg border p-4">
-        {posQuery.isPending && (
-          <div className="flex flex-col gap-2" aria-busy="true" aria-label="Cargando puntos de venta">
-            <Skeleton className="h-9 w-full rounded-md" />
-          </div>
-        )}
-        {posQuery.isError && (
-          <QueryErrorState error={posQuery.error} onRetry={() => posQuery.refetch()} />
-        )}
-        {posList.length === 0 && !posQuery.isPending && !posQuery.isError && (
-          <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-            Todavía no hay puntos de venta. Creá uno en Mi empresa → Puntos de venta.
-          </p>
-        )}
-        <div className="flex flex-col gap-2">
-          <Label>Punto de venta</Label>
-          <Select value={effectivePos || undefined} onValueChange={(v) => setPosId(v ?? "")}>
-            <SelectTrigger><SelectValue placeholder="Seleccioná PDV" /></SelectTrigger>
-            <SelectContent>
-              {posList.map((p) => (
-                <SelectItem key={p.id} value={p.id}>{formatPosShort(p)}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+  return <div className="mx-auto flex max-w-2xl flex-col gap-5">
+    <PageHeader title="Registro de compras" description="Enviá el paquete TAR.GZ preparado por tu sistema contable. Supay calcula su SHA-256 y lo transmite al SIAT." />
+    {points.isError && <QueryErrorState error={points.error} onRetry={() => points.refetch()} />}
+    <form className="grid gap-4 rounded-xl border p-5" onSubmit={e => { e.preventDefault(); send.mutate() }}>
+      <fieldset disabled={send.isPending} className="grid gap-4">
+        <div className="grid gap-2"><Label htmlFor="purchase-pos">Punto de venta</Label><Select value={effectivePos} onValueChange={v => setPosId(v ?? "")}><SelectTrigger id="purchase-pos"><SelectValue placeholder="Seleccioná un punto" /></SelectTrigger><SelectContent>{points.data?.items.map(p => <SelectItem key={p.id} value={p.id}>{formatPosShort(p)}</SelectItem>)}</SelectContent></Select></div>
+        <div className="grid gap-2"><Label htmlFor="purchase-file">Paquete TAR.GZ (máximo 5 MB)</Label><Input key={file ? "selected" : "empty"} id="purchase-file" type="file" accept=".tar.gz,.tgz" required onChange={e => setFile(e.target.files?.[0] ?? null)} /></div>
+        <div className="grid gap-2"><Label htmlFor="purchase-desc">Descripción</Label><Input id="purchase-desc" required value={description} onChange={e => setDescription(e.target.value)} /></div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-2"><Label htmlFor="purchase-count">Cantidad de facturas</Label><Input id="purchase-count" type="number" min={1} step={1} required value={count} onChange={e => setCount(Number(e.target.value))} /></div>
+          <div className="grid gap-2"><Label htmlFor="purchase-type">Código de tipo de compra</Label><Input id="purchase-type" type="number" min={1} step={1} required value={purchaseType} onChange={e => setPurchaseType(Number(e.target.value))} /></div>
+          <div className="grid gap-2"><Label htmlFor="purchase-year">Gestión</Label><Input id="purchase-year" type="number" min={2000} step={1} required value={year} onChange={e => setYear(Number(e.target.value))} /></div>
+          <div className="grid gap-2"><Label htmlFor="purchase-month">Periodo (mes)</Label><Input id="purchase-month" type="number" min={1} max={12} step={1} required value={month} onChange={e => setMonth(Number(e.target.value))} /></div>
         </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="compras-ids">Códigos de compra (CUF o recepción, uno por línea)</Label>
-          <Textarea
-            id="compras-ids"
-            rows={4}
-            placeholder="Pegá un código por línea o separados por coma…"
-            aria-describedby="compras-ids-hint"
-            value={codes}
-            onChange={(e) => setCodes(e.target.value)}
-          />
-          <p id="compras-ids-hint" className="text-muted-foreground text-xs">{ids.length} código(s) listos para enviar. Se separan por coma, espacio o salto de línea.</p>
-        </div>
-        <div className="flex gap-2">
-          <Button
-            disabled={!effectivePos || ids.length === 0 || sendMutation.isPending}
-            onClick={() => sendMutation.mutate()}
-          >
-            {sendMutation.isPending && <Spinner data-icon="inline-start" />}
-            Enviar compras ({ids.length})
-          </Button>
-          <Button variant="ghost" onClick={() => navigate("/operation/contingencia")}>
-            Ver contingencia
-          </Button>
-        </div>
-      </div>
-    </div>
-  )
+        <Button type="submit" disabled={!effectivePos || !file || send.isPending}>{send.isPending && <Spinner />}Enviar paquete de compras</Button>
+      </fieldset>
+    </form>
+    {send.isError && <p role="alert" className="text-sm text-destructive">{send.error.message}</p>}
+  </div>
 }

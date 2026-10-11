@@ -4,6 +4,7 @@ import { ThemeProvider } from "./components/theme-provider"
 import { ErrorBoundary } from "./components/error-boundary"
 import { TooltipProvider } from "./components/ui/tooltip"
 import { Toaster } from "./components/ui/sonner"
+import { HostError } from "./host"
 import { CompanyScopeSync } from "./components/company-scope-sync"
 
 export interface DashboardProvidersProps {
@@ -16,7 +17,7 @@ export function DashboardProviders({ children, queryClient }: DashboardProviders
     queryClient ?? new QueryClient({
       defaultOptions: {
         queries: {
-          retry: 1,
+          retry: (count, error) => count < 1 && !(error instanceof HostError && error.status < 500),
           refetchOnWindowFocus: false,
         },
       },

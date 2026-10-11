@@ -17,7 +17,13 @@ export interface Company {
   id: string
   nit: string
   business_name: string
-  codigo_sistema: string
+  codigo_sistema?: string
+  modalidad?: number
+  usuario_siat?: string
+  pie_pagina?: string
+  certificate_webhook_url?: string
+  invoice_email_enabled?: boolean
+  token_delegado?: string
   ambiente: SiatEnvironment
   municipio?: string
   direccion?: string
@@ -121,7 +127,7 @@ export interface Invoice {
   motivo_anulacion?: number | null
   fecha_anulacion?: string | null
   siat_reception_code?: string | null
-  siat_mensajes?: string | null
+  siat_mensajes?: { codigo: number; descripcion: string }[] | string | null
   contingency_event_id?: string | null
   customer: Customer
   point_of_sale: PointOfSale
@@ -137,6 +143,8 @@ export interface SectorFieldInfo {
 }
 
 export interface SectorInfo {
+  layout?: string
+  estado?: string
   codigo: number
   label: string
   soportado: boolean
@@ -235,6 +243,7 @@ export interface SectorPerfil {
 
 export interface SiatOperationResult {
   ok: boolean
+  batch_ids?: string[]
   reception_code?: string | null
   message?: string
   raw?: Record<string, unknown>
@@ -292,4 +301,20 @@ export interface DraftInput {
   codigo_moneda?: number
   items: DraftItemInput[]
   sector_data?: Record<string, unknown>
+}
+
+export interface EconomicActivity {
+  codigo_caeb: string
+  descripcion: string
+  tipo_actividad: string
+}
+export interface PurchasesInput {
+  descripcion: string
+  tipo_compra: number
+  archivo: string
+  hash_archivo: string
+  cantidad_facturas: number
+  gestion: number
+  periodo: number
+  fecha_envio: string
 }

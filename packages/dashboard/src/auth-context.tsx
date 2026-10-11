@@ -1,4 +1,5 @@
 import * as React from "react"
+import { HostError } from "./host"
 import type { AuthUser, CreateMyCompanyInput, UserCompany } from "./host"
 import { useDashboardHost } from "./host-context"
 
@@ -6,22 +7,22 @@ const ACTIVE_COMPANY_STORAGE_KEY = "supay_company_id"
 
 function getStoredActiveCompanyId(): string {
   if (typeof window !== "undefined") {
-    return localStorage.getItem(ACTIVE_COMPANY_STORAGE_KEY) ?? ""
+    try { return localStorage.getItem(ACTIVE_COMPANY_STORAGE_KEY) ?? "" } catch { return "" }
   }
   return ""
 }
 
 function setStoredActiveCompanyId(id: string): void {
   if (typeof window !== "undefined") {
-    if (id) {
-      localStorage.setItem(ACTIVE_COMPANY_STORAGE_KEY, id)
-    } else {
-      localStorage.removeItem(ACTIVE_COMPANY_STORAGE_KEY)
-    }
+    try {
+      if (id) localStorage.setItem(ACTIVE_COMPANY_STORAGE_KEY, id)
+      else localStorage.removeItem(ACTIVE_COMPANY_STORAGE_KEY)
+    } catch { /* Storage may be disabled. */ }
   }
 }
 
 interface AuthContextValue {
+  sessionError: string | null
   user: AuthUser | null
   isLoading: boolean
   isAuthenticated: boolean
@@ -41,6 +42,8 @@ const AuthContext = React.createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const host = useDashboardHost()
+  const generation = React.useRef(0)
+  const [sessionError, setSessionError] = React.useState<string | null>(null)
   const [user, setUser] = React.useState<AuthUser | null>(null)
   const [isLoading, setIsLoading] = React.useState(true)
   const [companies, setCompanies] = React.useState<UserCompany[]>([])
@@ -48,9 +51,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [activeCompanyId, setActiveCompanyId] = React.useState<string | null>(null)
 
   const loadCompanies = React.useCallback(async (): Promise<UserCompany[]> => {
+    const epoch = generation.current
     setCompaniesLoading(true)
     try {
       const list = await host.listMyCompanies()
+      if (epoch !== generation.current) return list
       setCompanies(list)
       // Auto-selección: respeta la guardada si sigue existiendo, si no la primera
       const stored = getStoredActiveCompanyId()
@@ -60,9 +65,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const picked = match ?? list[0] ?? null
       setActiveCompanyId(picked ? picked.company.id : null)
       setStoredActiveCompanyId(picked ? picked.company.id : "")
+      host.setActiveCompanyId?.(picked?.company.id ?? "")
       return list
     } finally {
-      setCompaniesLoading(false)
+      if (epoch === generation.current) setCompaniesLoading(false)
     }
   }, [host])
 
@@ -78,13 +84,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(current)
         await loadCompanies()
       })
-      .catch(() => {
-        // Token ausente o inválido: queda anónimo y limpia el token
-        if (!cancelled) {
+      .catch((error: unknown) => {
+        if (cancelled) return
+        if (error instanceof HostError && error.status === 401) {
           host.logout()
           setUser(null)
           setCompanies([])
           setActiveCompanyId(null)
+        } else {
+          setSessionError(error instanceof Error ? error.message : "No se pudo restaurar la sesión.")
         }
       })
       .finally(() => {
@@ -97,24 +105,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signup = React.useCallback(
     async (name: string, email: string, password: string) => {
+      const epoch = generation.current
       const result = await host.signup(name, email, password)
-      setUser(result.user)
+      if (epoch !== generation.current) return
       await loadCompanies()
+      if (epoch === generation.current) setUser(result.user)
     },
     [host, loadCompanies]
   )
 
   const login = React.useCallback(
     async (email: string, password: string) => {
+      const epoch = generation.current
       const result = await host.login(email, password)
-      setUser(result.user)
+      if (epoch !== generation.current) return
       await loadCompanies()
+      if (epoch === generation.current) setUser(result.user)
     },
     [host, loadCompanies]
   )
 
   const logout = React.useCallback(() => {
+    generation.current += 1
+    setSessionError(null)
     host.logout()
+    setCompaniesLoading(false)
     host.setActiveCompanyId?.("")
     setUser(null)
     setCompanies([])
@@ -141,6 +156,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       setActiveCompanyId(created.company.id)
       setStoredActiveCompanyId(created.company.id)
+      host.setActiveCompanyId?.(created.company.id)
+      window.dispatchEvent(new CustomEvent("supay:company-changed", { detail: { companyId: created.company.id } }))
       return created
     },
     [host, loadCompanies]
@@ -162,8 +179,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     function onUnauthorized() {
       logoutRef.current()
-      if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
-        window.location.assign("/login?expired=1")
+      if (typeof window !== "undefined") {
+        const pathname = window.location.pathname
+        const isPublicRoute = pathname.startsWith("/login") || pathname.startsWith("/signup")
+        if (!isPublicRoute) {
+          window.location.assign("/login?expired=1")
+        }
       }
     }
     window.addEventListener("supay:unauthorized", onUnauthorized)
@@ -172,6 +193,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const switchCompany = React.useCallback(
     (companyId: string) => {
+      if (!companies.some(item => item.company.id === companyId)) return
       setActiveCompanyId(companyId)
       setStoredActiveCompanyId(companyId)
       host.setActiveCompanyId?.(companyId)
@@ -179,11 +201,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         window.dispatchEvent(new CustomEvent("supay:company-changed", { detail: { companyId } }))
       }
     },
-    [host]
+    [host, companies]
   )
 
   const value = React.useMemo(
     () => ({
+      sessionError,
       user,
       isLoading,
       isAuthenticated: user !== null,
@@ -199,6 +222,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       switchCompany,
     }),
     [
+      sessionError,
       user,
       isLoading,
       companies,

@@ -14,6 +14,7 @@ import {
   EmptyTitle,
 } from "../components/ui/empty"
 import { Input } from "../components/ui/input"
+import { Button } from "../components/ui/button"
 import { Label } from "../components/ui/label"
 import { Skeleton } from "../components/ui/skeleton"
 import {
@@ -35,14 +36,15 @@ export function ProductsPage() {
   const host = useDashboardHost()
   const { activeCompany } = useAuth()
   const companyId = activeCompany?.company.id ?? ""
+  const [offset, setOffset] = useState(0)
   const [search, setSearch] = useState("")
   const debounced = useDebouncedValue(search.trim(), 350)
 
   const productsQuery = useQuery({
-    queryKey: ["sin-products", companyId, debounced],
+    queryKey: ["sin-products", companyId, debounced, offset],
     queryFn: () =>
       host.listSinProducts
-        ? host.listSinProducts(companyId, debounced || undefined, 50)
+        ? host.listSinProducts(companyId, debounced || undefined, 50, offset)
         : Promise.resolve({ items: [], total: 0, limit: 50, offset: 0 }),
     retry: false,
     enabled: companyId !== "",
@@ -62,7 +64,7 @@ export function ProductsPage() {
         <AlertTitle>Fuente SIAT, no inventario</AlertTitle>
         <AlertDescription>
           Los códigos, actividades y unidades vienen de la sincronización
-          (<span className="font-mono">POST /v1/siat/sincronizar</span>). Tu ERP/POS los usa al emitir; este panel no vende.
+          (<span className="font-mono">POST /v1/siat/sync</span>). Tu ERP/POS los usa al emitir; este panel no vende.
         </AlertDescription>
       </Alert>
 
@@ -72,7 +74,7 @@ export function ProductsPage() {
           id="sin-search"
           placeholder="Descripción o código…"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => { setSearch(e.target.value); setOffset(0) }}
         />
       </div>
 
@@ -134,6 +136,10 @@ export function ProductsPage() {
             </Table>
           </div>
         ))}
+      {productsQuery.isSuccess && <nav aria-label="Paginación del catálogo SIN" className="flex flex-wrap items-center justify-between gap-3">
+        <p role="status" className="text-sm text-muted-foreground">{productsQuery.data.total} resultado(s) · Página {Math.floor(offset / 50) + 1}</p>
+        <div className="flex gap-2"><Button variant="outline" disabled={offset === 0 || productsQuery.isFetching} onClick={() => setOffset(Math.max(0, offset - 50))}>Anterior</Button><Button variant="outline" disabled={offset + 50 >= productsQuery.data.total || productsQuery.isFetching} onClick={() => setOffset(offset + 50)}>Siguiente</Button></div>
+      </nav>}
     </div>
   )
 }

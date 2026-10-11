@@ -18,7 +18,7 @@ export function PageHeader({
   actions?: ReactNode
 }) {
   return (
-    <div className="animate-slide-up flex items-start justify-between gap-4">
+    <div className="animate-slide-up flex flex-wrap items-start justify-between gap-4">
       <div className="flex flex-col gap-0.5">
         <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
         {description && (
@@ -38,10 +38,12 @@ export function QueryErrorState({
   onRetry: () => void
 }) {
   return (
-    <Alert variant="destructive" className="animate-scale-in">
+    <Alert role="alert" variant="destructive" className="animate-scale-in">
       <AlertTitle>No se pudo cargar la información</AlertTitle>
       <AlertDescription>
-        {error instanceof ApiError ? error.message : String(error)}
+        {error instanceof Error ? error.message : "Ocurrió un error al consultar la API."}
+        {error instanceof ApiError && error.action && <span className="block">{error.action}</span>}
+        {error instanceof ApiError && error.field && <span className="block">Campo: {error.field}</span>}
       </AlertDescription>
       <Button variant="outline" size="sm" onClick={onRetry}>
         <RefreshCw data-icon="inline-start" />

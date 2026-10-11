@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react"
 import { useNavigate } from "react-router-dom"
 import { Building2, Check } from "lucide-react"
-import { LogoSupay } from "../components/logo"
+import { SupayIcon as LogoSupay } from "../components/logo"
 import { useAuth } from "../auth-context"
 import { HostError } from "../host"
 import { formatCompanyTitle } from "../lib/display-names"

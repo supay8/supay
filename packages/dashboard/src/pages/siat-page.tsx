@@ -1,3 +1,4 @@
+import { SiatTools } from "../components/siat-tools"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
 import { useDashboardHost } from "../host-context"
@@ -314,6 +315,7 @@ export function SiatConnectionPage() {
         La verificación usa la misma conexión inicial: es idempotente y nunca
         duplica registros.
       </p>
+      <SiatTools kind="sign" />
     </div>
   )
 }

@@ -1,184 +1,164 @@
-import { useMemo, useState } from "react"
-import { useDashboardHost } from "../host-context"
-import { useAuth } from "../auth-context"
+import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-
-import { ApiError } from "../host"
-import { PageHeader } from "../components/shared/page-parts"
+import { useDashboardHost } from "../host-context"
+import { useAuth } from "../auth-context"
+import {
+  PageHeader,
+  QueryErrorState,
+  FormSection
+} from "../components/shared/page-parts"
+import { Button } from "../components/ui/button"
+import { Input } from "../components/ui/input"
+import { Label } from "../components/ui/label"
+import { Skeleton } from "../components/ui/skeleton"
 import {
   Accordion,
   AccordionContent,
   AccordionItem,
-  AccordionTrigger,
+  AccordionTrigger
 } from "../components/ui/accordion"
-import { Button } from "../components/ui/button"
-import { Skeleton } from "../components/ui/skeleton"
-import { cn } from "../lib/utils"
 
 export function SectorsPage() {
   const host = useDashboardHost()
   const { activeCompany, refreshCompanies } = useAuth()
+  const company = activeCompany!.company
   const queryClient = useQueryClient()
-
-  const company = activeCompany?.company ?? null
-  const sectoresQuery = useQuery({
-    queryKey: ["sectores", company?.id],
-    queryFn: () => host.listSectores(company?.id),
-    staleTime: 5 * 60_000,
+  const [search, setSearch] = useState("")
+  const activities = useQuery({
+    queryKey: ["activities", company.id],
+    queryFn: () =>
+      host.listEconomicActivities?.(company.id) ?? Promise.resolve([])
   })
-
-  const [pendingSector, setPendingSector] = useState<number | null>(null)
-
-  const sectores = useMemo(
-    () => sectoresQuery.data ?? [],
-    [sectoresQuery.data]
-  )
-  const habilitados = useMemo(() => sectores.filter((s) => s.habilitado), [sectores])
-  const currentCodigo = company?.codigo_actividad
-    ? Number(company.codigo_actividad)
-    : null
-
-  const selectMutation = useMutation({
-    mutationKey: ["set-sector"],
-    mutationFn: (codigo: number) =>
-      host.updateCompany(company!.id, {
-        codigo_actividad: String(codigo),
-      }),
+  const sectors = useQuery({
+    queryKey: ["sectores", company.id],
+    queryFn: () => host.listSectores(company.id)
+  })
+  const save = useMutation({
+    mutationFn: (code: string) =>
+      host.updateCompany(company.id, { codigo_actividad: code }),
     onSuccess: async () => {
-      setPendingSector(null)
       await refreshCompanies()
-      queryClient.invalidateQueries({ queryKey: ["company"] })
-      toast.success("Actividad actualizada para próximas facturas")
+      await queryClient.invalidateQueries({
+        queryKey: ["catalog-readiness", company.id]
+      })
+      toast.success("Actividad principal actualizada")
     },
-    onError: (error) => {
-      setPendingSector(null)
-      toast.error(
-        error instanceof ApiError ? error.message : "No se pudo actualizar"
-      )
-    },
+    onError: (error) => toast.error(error.message)
   })
-
+  const filtered = (activities.data ?? []).filter((a) =>
+    `${a.codigo_caeb} ${a.descripcion}`
+      .toLocaleLowerCase()
+      .includes(search.toLocaleLowerCase())
+  )
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-6">
+    <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <PageHeader
-        title="Actividad económica"
-        description="Define qué campos adicionales te pide el sistema al emitir."
+        title="Actividades y sectores"
+        description="Elegí la actividad CAEB de tu empresa y consultá los documentos fiscales disponibles."
       />
-
-      {company === null && (
-        <p className="text-muted-foreground text-sm">
-          Sin empresa activa.
-        </p>
-      )}
-
-      <section className="rounded-lg border p-5">
-        <p className="text-muted-foreground mb-3 text-xs">
-          Tu actividad actual — aplica a las próximas facturas. Podés cambiar el
-          sector puntualmente al emitir.
-        </p>
-        {sectoresQuery.isPending && (
-          <div className="grid gap-2 sm:grid-cols-3">
-            {[...Array(6)].map((_, i) => (
-              <Skeleton key={i} className="h-10 w-full" />
-            ))}
-          </div>
-        )}
-        {currentCodigo === null && (
-          <p className="mb-3 rounded-md border border-warning/20 bg-warning/5 p-3 text-xs text-warning">
-            Todavía no definiste actividad. Elegí una: se usará en tus próximas facturas.
-          </p>
-        )}
-        <div className="grid gap-2 sm:grid-cols-3">
-          {habilitados.map((sector) => {
-            const selected = currentCodigo === sector.codigo
-            return (
-              <button
-                key={sector.codigo}
-                type="button"
-                onClick={() => {
-                  setPendingSector(sector.codigo)
-                  selectMutation.mutate(sector.codigo)
-                }}
-                className={cn(
-                  "rounded-md border px-3 py-2 text-left text-xs font-medium transition-colors",
-                  selected ? "border-ring ring-ring ring-1" : "hover:bg-muted/50",
-                  pendingSector === sector.codigo && "opacity-60"
-                )}
-              >
-                {sector.label}
-              </button>
-            )
-          })}
-        </div>
-        <p className="text-muted-foreground mt-3 text-[11px]">
-          {habilitados.length} actividades habilitadas para tu NIT. Podés cambiar el sector puntualmente al emitir.
-        </p>
-      </section>
-
-      <section className="rounded-lg border">
-        <div className="border-b px-5 py-4">
-          <p className="text-sm font-medium">Catálogo completo</p>
-          <p className="text-muted-foreground text-xs">
-            Fuente oficial del SIAT, sincronizada vía Supay.
-          </p>
-        </div>
-        {sectores.length > 0 && (
-          <Accordion className="px-5 py-2">
-            {sectores.map((sector) => (
-              <AccordionItem key={sector.codigo} value={String(sector.codigo)}>
-                <AccordionTrigger className="text-sm">
-                  <span className="flex items-center gap-2">
-                    {sector.label}
-                    {!sector.habilitado && (
-                      <span className="text-muted-foreground text-xs">
-                        · no disponible
-                      </span>
-                    )}
-                    {!sector.soportado && (
-                      <span className="text-muted-foreground text-xs">
-                        · no soportado en esta versión
-                      </span>
-                    )}
-                  </span>
-                </AccordionTrigger>
-                <AccordionContent className="flex flex-col gap-2 text-[13px]">
-                  {sector.ejemplo && (
-                    <p className="text-muted-foreground">
-                      Ej.: <span className="text-foreground">{sector.ejemplo}</span>
-                    </p>
-                  )}
-                  {sector.campos && sector.campos.length > 0 && (
-                    <ul className="flex flex-col gap-1">
-                      {sector.campos.map((campo) => (
-                        <li key={campo.clave} className="flex items-center gap-1.5">
-                          <span className={cn(campo.requerido && "font-medium")}>
-                            {campo.label}
-                            {campo.requerido && " *"}
-                          </span>
-                          <span className="text-muted-foreground text-xs">
-                            ({campo.tipo})
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </AccordionContent>
-              </AccordionItem>
-            ))}
-          </Accordion>
-        )}
-      </section>
-
-      <Button
-        variant="ghost"
-        size="sm"
-        className="self-start"
-        onClick={() =>
-          queryClient.invalidateQueries({ queryKey: ["sectores"] })
-        }
+      <FormSection
+        title="Actividad económica principal"
+        description={`Código actual: ${company.codigo_actividad ?? "sin configurar"}. Los sectores fiscales tienen códigos diferentes a las actividades económicas.`}
       >
-        Recargar catálogo del SIAT
+        <Label htmlFor="activity-search">
+          Buscar actividad por código o descripción
+        </Label>
+        <Input
+          id="activity-search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="my-3"
+          placeholder="Ej.: 620100 o servicios…"
+        />
+        {activities.isPending && <Skeleton className="h-24" />}
+        {activities.isError && (
+          <QueryErrorState
+            error={activities.error}
+            onRetry={() => activities.refetch()}
+          />
+        )}
+        {activities.isSuccess && filtered.length === 0 && (
+          <p className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
+            No hay actividades que coincidan. Si el catálogo está vacío,
+            sincronizá el punto de venta desde Conexión SIAT.
+          </p>
+        )}
+        <div className="grid max-h-80 gap-2 overflow-y-auto sm:grid-cols-2">
+          {filtered.map((a) => (
+            <button
+              key={a.codigo_caeb}
+              type="button"
+              disabled={save.isPending}
+              aria-pressed={company.codigo_actividad === a.codigo_caeb}
+              onClick={() => save.mutate(a.codigo_caeb)}
+              className={`rounded-lg border p-3 text-left text-sm transition-colors hover:bg-muted disabled:opacity-50 ${company.codigo_actividad === a.codigo_caeb ? "border-primary bg-primary/5" : ""}`}
+            >
+              <span className="block font-mono text-xs text-muted-foreground">
+                {a.codigo_caeb}
+              </span>
+              <span className="font-medium">{a.descripcion}</span>
+            </button>
+          ))}
+        </div>
+      </FormSection>
+      <FormSection
+        title="Documentos sectoriales"
+        description="La disponibilidad proviene del catálogo sincronizado de la empresa. Experimental no significa homologado."
+      >
+        {sectors.isPending && <Skeleton className="h-32" />}
+        {sectors.isError && (
+          <QueryErrorState
+            error={sectors.error}
+            onRetry={() => sectors.refetch()}
+          />
+        )}
+        <Accordion>
+          {(sectors.data ?? []).map((s) => (
+            <AccordionItem
+              key={`${s.codigo}-${s.layout ?? ""}`}
+              value={`${s.codigo}-${s.layout ?? ""}`}
+            >
+              <AccordionTrigger>
+                <span className="text-left">
+                  {s.codigo} · {s.label}
+                  {s.layout ? ` · ${s.layout}` : ""}
+                  <span className="ml-2 text-xs text-muted-foreground">
+                    {s.habilitado ? "Habilitado" : "No habilitado"} ·{" "}
+                    {s.estado ?? (s.soportado ? "soportado" : "experimental")}
+                  </span>
+                </span>
+              </AccordionTrigger>
+              <AccordionContent>
+                <p className="mb-3 text-sm text-muted-foreground">
+                  Emisión individual: {s.emision_individual ? "sí" : "no"} ·
+                  Emisión masiva: {s.emision_masiva ? "sí" : "no"}
+                </p>
+                {(s.campos ?? []).map((f) => (
+                  <p key={f.clave} className="text-sm">
+                    {f.label || f.clave} · {f.tipo}
+                    {f.requerido ? " · obligatorio" : ""}
+                  </p>
+                ))}
+                {(s.campos?.length ?? 0) === 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    Sin campos adicionales de cabecera.
+                  </p>
+                )}
+              </AccordionContent>
+            </AccordionItem>
+          ))}
+        </Accordion>
+      </FormSection>
+      <Button
+        variant="outline"
+        className="self-start"
+        onClick={() => {
+          void activities.refetch()
+          void sectors.refetch()
+        }}
+      >
+        Actualizar información
       </Button>
     </div>
   )

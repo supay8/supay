@@ -1,3 +1,4 @@
+import { SiatTools } from "../components/siat-tools"
 import { useQuery } from "@tanstack/react-query"
 import { useDashboardHost } from "../host-context"
 import { useAuth } from "../auth-context"
@@ -184,6 +185,7 @@ export function ContingenciaPage() {
         </Tooltip>
         .
       </p>
+      <SiatTools kind="event" />
     </div>
   )
 }

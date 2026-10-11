@@ -134,10 +134,12 @@ export function InvoiceDetailSheet({
 
   const invoice: Invoice | undefined = detail.data
 
-  function copyCuf(cuf: string) {
-    navigator.clipboard.writeText(cuf)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+  async function copyCuf(cuf: string) {
+    try {
+      await navigator.clipboard.writeText(cuf)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch { toast.error("No se pudo copiar. Seleccioná el CUF y copialo manualmente.") }
   }
 
   return (
@@ -268,7 +270,7 @@ export function InvoiceDetailSheet({
                     {invoice.siat_mensajes && (
                       <Alert variant="destructive">
                         <AlertTitle>Mensajes del SIAT</AlertTitle>
-                        <AlertDescription>{invoice.siat_mensajes}</AlertDescription>
+                        <AlertDescription>{Array.isArray(invoice.siat_mensajes) ? invoice.siat_mensajes.map(m => `${m.codigo}: ${m.descripcion}`).join(" · ") : invoice.siat_mensajes}</AlertDescription>
                       </Alert>
                     )}
                     {invoice.motivo_anulacion !== null &&

@@ -1,17 +1,14 @@
 import {
+  Activity,
   AlertTriangle,
   Boxes,
-  Building2,
-  FileText,
   KeyRound,
   Layers,
   LayoutDashboard,
   Package,
-  Plug,
+  Settings,
   ShieldCheck,
   ShoppingCart,
-  Store,
-  Users,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
@@ -30,49 +27,28 @@ export interface NavSection {
 
 export const NAV_SECTIONS: NavSection[] = [
   {
-    label: "Monitoreo",
+    label: "Workspace",
     flat: true,
     items: [
-      { label: "Panel", to: "/dashboard", icon: LayoutDashboard },
-      { label: "Facturas", to: "/invoices", icon: FileText },
-    ],
-  },
-  {
-    label: "Catálogos",
-    flat: true,
-    items: [
-      { label: "Receptores", to: "/customers", icon: Users },
-      { label: "Catálogo SIN", to: "/products", icon: Package },
-    ],
-  },
-  {
-    label: "Mi empresa",
-    flat: false,
-    items: [
-      { label: "Datos fiscales", to: "/company", icon: Building2 },
-      { label: "Sucursales", to: "/company/branches", icon: Building2 },
-      { label: "Puntos de venta", to: "/company/points-of-sale", icon: Store },
-      { label: "Actividad económica", to: "/company/sectors", icon: Layers },
-      { label: "Conexión SIAT", to: "/company/siat", icon: Plug },
-    ],
-  },
-  {
-    label: "Seguridad",
-    flat: false,
-    items: [
-      { label: "Certificado digital", to: "/company/certificates", icon: ShieldCheck },
+      { label: "Overview", to: "/dashboard", icon: LayoutDashboard },
+      { label: "Actividad", to: "/activity", icon: Activity },
       { label: "API keys", to: "/company/api-keys", icon: KeyRound },
-    ],
-  },
-  {
-    label: "Operación",
-    flat: false,
-    items: [
+      { label: "Certificado digital", to: "/company/certificates", icon: ShieldCheck },
       { label: "Contingencia", to: "/operation/contingencia", icon: AlertTriangle },
       { label: "Lotes", to: "/operation/lotes", icon: Boxes },
       { label: "Compras", to: "/operation/compras", icon: ShoppingCart },
+      { label: "Configuracion", to :"/company",icon : Settings}
     ],
   },
+   {
+      label : "Parámetros Fiscales",
+      flat : false,
+      items : [
+        { label: "Actividades y sectores", to: "/company/sectors", icon: Layers },
+        { label: "Catálogo SIN", to: "/products", icon: Package },
+        { label: "Catálogos fiscales", to: "/catalogs", icon: Layers },
+      ]
+    },
 ]
 
 export interface ActiveNav {

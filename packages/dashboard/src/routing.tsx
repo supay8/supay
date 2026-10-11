@@ -2,6 +2,7 @@ import * as React from "react"
 import { Navigate, Route, Routes, Outlet } from "react-router-dom"
 import { AppShell } from "./components/layout/app-shell"
 import { PlaceholderPage } from "./pages/placeholder-page"
+import { Button } from "./components/ui/button"
 import { Spinner } from "./components/ui/spinner"
 import { useAuth } from "./auth-context"
 
@@ -21,6 +22,7 @@ const PointsOfSalePage = React.lazy(() => import("./pages/points-of-sale-page").
 const SectorsPage = React.lazy(() => import("./pages/sectors-page").then((m) => ({ default: m.SectorsPage })))
 const SiatConnectionPage = React.lazy(() => import("./pages/siat-page").then((m) => ({ default: m.SiatConnectionPage })))
 const CustomersPage = React.lazy(() => import("./pages/customers-page").then((m) => ({ default: m.CustomersPage })))
+const CatalogsPage = React.lazy(() => import("./pages/catalogs-page").then(m => ({ default: m.CatalogsPage })))
 const ProductsPage = React.lazy(() => import("./pages/products-page").then((m) => ({ default: m.ProductsPage })))
 const ContingenciaPage = React.lazy(() => import("./pages/contingencia-page").then((m) => ({ default: m.ContingenciaPage })))
 const LotesPage = React.lazy(() => import("./pages/operation-pages").then((m) => ({ default: m.LotesPage })))
@@ -71,6 +73,12 @@ function CompanyGate({ children }: { children: React.ReactNode }) {
 }
 
 export function DashboardRoutes({ extraRoutes = [] }: { extraRoutes?: DashboardRoute[] }) {
+  const { sessionError, logout } = useAuth()
+  if (sessionError) return <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center gap-4 p-6">
+    <h1 className="text-xl font-semibold">No se pudo conectar con Supay</h1>
+    <p role="alert" className="text-sm text-muted-foreground">{sessionError}</p>
+    <div className="flex gap-3"><Button onClick={() => window.location.reload()}>Reintentar conexión</Button><Button variant="outline" onClick={logout}>Volver al acceso</Button></div>
+  </main>
   return (
     <Routes>
       {/* Rutas Públicas (Envueltas en un único Suspense) */}
@@ -105,6 +113,7 @@ export function DashboardRoutes({ extraRoutes = [] }: { extraRoutes?: DashboardR
           <Route path="/invoices/new" element={<Navigate to="/invoices" replace />} />
           <Route path="/customers" element={<CustomersPage />} />
           <Route path="/products" element={<ProductsPage />} />
+          <Route path="/catalogs" element={<CatalogsPage />} />
           <Route path="/company" element={<CompanyPage />} />
           <Route path="/company/api-keys" element={<ApiKeysPage />} />
           <Route path="/company/certificates" element={<CertificatePage />} />

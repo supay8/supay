@@ -10,6 +10,7 @@ export function CompanyScopeSync() {
   const queryClient = useQueryClient()
   React.useEffect(() => {
     function onChange() {
+      void queryClient.cancelQueries()
       queryClient.clear()
     }
     window.addEventListener("supay:company-changed", onChange)

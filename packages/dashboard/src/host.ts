@@ -1,5 +1,7 @@
 import type {
   BatchSendInput,
+  EconomicActivity,
+  PurchasesInput,
   Branch,
   CatalogReadiness,
   Company,
@@ -31,18 +33,27 @@ export class HostError extends Error {
   readonly status: number
   readonly code: string
   readonly details?: Record<string, string[]>
+  readonly field?: string
+  readonly action?: string
+  readonly suggestions?: string[]
+  readonly invoiceId?: string
 
   constructor(
     status: number,
     code: string,
     message: string,
-    details?: Record<string, string[]>
+    details?: Record<string, string[]>,
+    context?: { field?: string; action?: string; suggestions?: string[]; invoiceId?: string }
   ) {
     super(message)
     this.name = "HostError"
     this.status = status
     this.code = code
     this.details = details
+    this.field = context?.field
+    this.action = context?.action
+    this.suggestions = context?.suggestions
+    this.invoiceId = context?.invoiceId
   }
 }
 
@@ -88,13 +99,20 @@ export interface InvoiceHost {
 }
 
 export interface CatalogHost {
-  listSinProducts?(companyId: string, query?: string, limit?: number): Promise<Paginated<SinProduct>>
+  getCompanyActivities?(companyId: string): Promise<unknown>
+  listEconomicActivities?(companyId: string): Promise<EconomicActivity[]>
+  getCompanyCatalog?(companyId: string, slug: string, query?: Record<string, string>): Promise<unknown>
+  getSectorProfile?(code: number): Promise<unknown>
+  getSiatCatalog?(type?: string): Promise<unknown>
+  listSinProducts?(companyId: string, query?: string, limit?: number, offset?: number): Promise<Paginated<SinProduct>>
   getCatalogReadiness?(companyId: string, pointOfSaleId?: string): Promise<CatalogReadiness>
   getEmissionBootstrap?(companyId: string, codigoActividad?: string): Promise<EmissionBootstrap>
   listSectorPerfiles?(): Promise<SectorPerfil[]>
 }
 
 export interface SiatOpsHost {
+  signXml?(pointOfSaleId: string, xml: string): Promise<SiatOperationResult>
+  emitAdjustment?(pointOfSaleId: string, payload: Record<string, unknown>): Promise<SiatOperationResult>
   requestCuis?(pointOfSaleId: string): Promise<SiatOperationResult>
   requestCufd?(pointOfSaleId: string): Promise<SiatOperationResult>
   sincronizar?(pointOfSaleId: string, operation?: string): Promise<SiatOperationResult>
@@ -103,7 +121,7 @@ export interface SiatOpsHost {
   validarPaquete?(batchId: string): Promise<SiatOperationResult>
   enviarMasiva?(pointOfSaleId: string, input: BatchSendInput): Promise<SiatOperationResult>
   validarMasiva?(batchId: string): Promise<SiatOperationResult>
-  enviarCompras?(pointOfSaleId: string, input: BatchSendInput): Promise<SiatOperationResult>
+  enviarCompras?(pointOfSaleId: string, input: PurchasesInput): Promise<SiatOperationResult>
 }
 
 export interface DashboardHost
@@ -120,6 +138,9 @@ export interface DashboardHost
   listApiKeys(companyId: string): Promise<ApiKeyItem[]>
   createApiKey(companyId: string, name: string): Promise<CreateApiKeyResponse>
   revokeApiKey(companyId: string, keyId: string): Promise<void>
+
+  deleteCompany?(id: string): Promise<void>
+  updateCertificate?(companyId: string, certId: string, input: UploadCertificateInput): Promise<CertificateItem>
 
   // Certificates (firma digital .p12 por empresa/NIT)
   listCertificates(companyId: string): Promise<CertificateItem[]>

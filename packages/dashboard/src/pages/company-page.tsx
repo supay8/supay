@@ -1,3 +1,4 @@
+import { CompanySettings } from "../components/company-settings"
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useDashboardHost } from "../host-context"
@@ -42,9 +43,9 @@ export function CompanyPage() {
       host.updateCompany(company!.id, {
         business_name: businessName.trim(),
         nit: nit.trim(),
-        municipio: municipio.trim() || undefined,
-        direccion: direccion.trim() || undefined,
-        telefono: telefono.trim() || undefined,
+        municipio: municipio.trim(),
+        direccion: direccion.trim(),
+        telefono: telefono.trim(),
       }),
     onSuccess: async () => {
       await refreshCompanies()
@@ -137,34 +138,7 @@ export function CompanyPage() {
             </div>
           </FormSection>
 
-          <FormSection
-            title="Configuración SIAT"
-            description="Solo lectura: se define al crear la empresa y en Actividad económica."
-          >
-            <dl className="grid gap-2 text-sm sm:grid-cols-2">
-              <div className="flex justify-between gap-2 rounded-md border p-3">
-                <dt className="text-muted-foreground">Código sistema</dt>
-                <dd className="font-mono text-xs">{company.codigo_sistema || "—"}</dd>
-              </div>
-              <div className="flex justify-between gap-2 rounded-md border p-3">
-                <dt className="text-muted-foreground">Ambiente</dt>
-                <dd className="font-medium">{company.ambiente}</dd>
-              </div>
-              <div className="flex justify-between gap-2 rounded-md border p-3">
-                <dt className="text-muted-foreground">Actividad</dt>
-                <dd className="font-medium">{company.codigo_actividad ?? "Sin definir"}</dd>
-              </div>
-              <div className="flex justify-between gap-2 rounded-md border p-3">
-                <dt className="text-muted-foreground">Alta</dt>
-                <dd className="text-muted-foreground text-xs">{company.created_at}</dd>
-              </div>
-            </dl>
-            <div className="mt-2 flex justify-end">
-              <Button variant="outline" size="sm" onClick={() => navigate("/company/sectors")}>
-                Cambiar actividad
-              </Button>
-            </div>
-          </FormSection>
+          <CompanySettings key={`${company.id}-${company.updated_at}`} company={company} />
 
           <FormSection
             title="API keys"

@@ -1,6 +1,6 @@
 import { SupayIcon } from '../components/logo';
 import React, { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth-context';
 import { HostError } from '../host';
 import { Eye, EyeClosed } from 'lucide-react';
@@ -8,7 +8,6 @@ import { useTheme } from "../components/theme-provider";
 
 export default function LoginPage() {
   const { login } = useAuth();
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const expired = searchParams.get("expired") === "1";
   const [email, setEmail] = useState('');
@@ -24,7 +23,6 @@ export default function LoginPage() {
     setIsLoading(true);
     try {
       await login(email.trim().toLowerCase(), password);
-      navigate('/', { replace: true });
     } catch (err) {
       if (err instanceof HostError && err.status === 401) {
         setError('Correo o contraseña incorrectos.');
@@ -57,7 +55,7 @@ export default function LoginPage() {
             Acceder a Supay
           </h1>
           <p className="text-sm text-muted-foreground mt-1 font-mono">
-            infraestructura.v1
+            Administración de facturación
           </p>
         </div>
 
@@ -85,6 +83,7 @@ export default function LoginPage() {
               <input
                 id="email"
                 type="email"
+                autoComplete="username"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -138,9 +137,9 @@ export default function LoginPage() {
         <div className="text-center mt-6">
           <p className="text-xs text-muted-foreground font-mono">
             ¿No tienes cuenta?{' '}
-            <a href="/signup" className="text-foreground hover:underline underline-offset-4">
+            <Link to="/signup" className="text-foreground hover:underline underline-offset-4">
               Crear cuenta ahora
-            </a>
+            </Link>
           </p>
         </div>
       </div>

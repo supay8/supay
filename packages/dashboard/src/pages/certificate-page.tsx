@@ -46,6 +46,7 @@ export function CertificatePage() {
   const companyId = activeCompany?.company.id ?? ""
   const queryClient = useQueryClient()
 
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [certName, setCertName] = useState("")
@@ -74,11 +75,10 @@ export function CertificatePage() {
   const uploadMutation = useMutation({
     mutationFn: () => {
       if (!file) throw new Error("Seleccioná el archivo .p12")
-      return host.uploadCertificate(companyId, {
-        file,
-        name: certName.trim() || undefined,
-        password,
-      })
+      const input = { file, name: certName.trim() || undefined, password }
+      return editingId && host.updateCertificate
+        ? host.updateCertificate(companyId, editingId, input)
+        : host.uploadCertificate(companyId, input)
     },
     onSuccess: () => {
       setUploadOpen(false)
@@ -136,7 +136,7 @@ export function CertificatePage() {
         title="Certificado digital"
         description={`Firma de ${activeCompany?.company.business_name ?? "la empresa"} (un activo por NIT). Solo se muestran metadatos, nunca la clave.`}
         actions={
-          <Button size="sm" onClick={() => setUploadOpen(true)}>
+          <Button size="sm" onClick={() => { setEditingId(null); setUploadOpen(true) }}>
             <Upload data-icon="inline-start" />
             Subir certificado
           </Button>
@@ -190,6 +190,7 @@ export function CertificatePage() {
               ) : (
                 <Badge variant="outline">Activo</Badge>
               )}
+              {host.updateCertificate && <Button size="sm" variant="outline" onClick={() => { setEditingId(active.id); setCertName(active.name ?? ""); setUploadOpen(true) }}>Renovar</Button>}
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -246,10 +247,10 @@ export function CertificatePage() {
         </div>
       )}
 
-      <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
+      <Dialog open={uploadOpen} onOpenChange={open => { if (uploadMutation.isPending) return; setUploadOpen(open); if (!open) { setPassword(""); setFile(null); setCertName(""); setEditingId(null) } }}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>Subir certificado</DialogTitle>
+            <DialogTitle>{editingId ? "Renovar certificado" : "Subir certificado"}</DialogTitle>
             <DialogDescription>
               Archivo .p12/.pfx (máx 5MB) de la empresa. Se cifra en el servidor
               y nunca se vuelve a mostrar.

@@ -25,7 +25,7 @@ export const SupayIcon: React.FC<SupayIconProps> = ({
   const defaultPrimary = theme === 'dark' ? '#f7f0f1' : '#131313';
   const defaultAccent = '#ea2845'; // Núcleo: contraste sobre la silueta
   const colorPrincipal = primary || defaultPrimary;
-  const colorAcento = accent || defaultAccent;
+  const colorAcento = accent || secondary || defaultAccent;
 
   const logoStyle: React.CSSProperties = {
     width: size,
@@ -48,6 +48,7 @@ export const SupayIcon: React.FC<SupayIconProps> = ({
 
      
 
+      {showBackground && <rect width="2000" height="2000" rx="400" fill={theme === "dark" ? "#131313" : "#f7f0f1"} />}
       {/* Silueta principal: círculo con las dos "alas" en negativo, vectorizada y suavizada */}
       <g
         transform="translate(0, 2000) scale(0.1, -0.1)"

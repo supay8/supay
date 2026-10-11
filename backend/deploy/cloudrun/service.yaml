@@ -77,11 +77,6 @@ spec:
                 secretKeyRef:
                   name: supay-database-url
                   key: latest
-            - name: BACKEND_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: supay-backend-secret
-                  key: latest
             - name: ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef:

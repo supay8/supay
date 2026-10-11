@@ -87,11 +87,16 @@ dominio `run.app` sea un bypass directo del balanceador.
 ```bash
 curl -fsS "$SVC/health"
 
-BOOTSTRAP="$(curl -fsS -X POST "$SVC/internal/companies" \
-  -H "X-Backend-Token: $BACKEND_SECRET" \
+# ACCESS_TOKEN: sesión de usuario obtenida con /v1/auth/login o Better Auth.
+COMPANY="$(curl -fsS -X POST "$SVC/v1/auth/companies" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"nit":"990000001","business_name":"Smoke Beta","ambiente":"PILOTO"}')"
-API_KEY="$(printf '%s' "$BOOTSTRAP" | jq -r '.api_key')"
+  -d '{"nit":"990000001","businessName":"Smoke Beta","ambiente":"PILOTO"}')"
+COMPANY_ID="$(printf '%s' "$COMPANY" | jq -r '.id')"
+KEY="$(curl -fsS -X POST "$SVC/v1/companies/$COMPANY_ID/api-keys" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"name":"smoke"}')"
+API_KEY="$(printf '%s' "$KEY" | jq -r '.apiKey')"
 test -n "$API_KEY" && test "$API_KEY" != null
 ```
 

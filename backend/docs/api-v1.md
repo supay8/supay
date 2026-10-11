@@ -1,7 +1,8 @@
 # Supay API v1
 
-`/v1` es el contrato público estable de Supay. Los cambios incompatibles se
-publicarán en una nueva versión de ruta. Las rutas históricas sin versión se
+`/v1` es el contrato público estable de Supay. Esta revisión previa al lanzamiento introduce cambios incompatibles: se usa
+`camelCase`, `posId`, `/pos` y una sola operación de emisión. Regenerar los SDK
+y actualizar las integraciones anteriores es obligatorio. Las rutas históricas sin versión se
 mantienen temporalmente por compatibilidad, pero no forman parte del contrato
 estable.
 
@@ -31,8 +32,8 @@ empresas sin emitir un token diferente para cada una.
 }
 ```
 
-Crea el usuario y devuelve `201 Created` con `user`, `access_token`,
-`token_type: "Bearer"` y `expires_at`.
+Crea el usuario y devuelve `201 Created` con `user`, `accessToken`,
+`tokenType: "Bearer"` y `expiresAt`.
 
 ### `POST /v1/auth/login`
 
@@ -71,16 +72,14 @@ integración o tenant.
 
 ## Facturas: contrato mínimo
 
-`POST /v1/invoices`, `POST /v1/invoices/preview` y
-`POST /v1/invoices/emit` comparten el mismo payload simplificado. Los seis
-campos originales siguen funcionando; las opciones sectoriales son aditivas:
+`POST /v1/invoices/emit` valida, crea y emite en una sola operación:
 
 ```json
 {
-  "point_of_sale_id": "5226da47-74da-4b27-a26d-892c62fa6d26",
+  "posId": "5226da47-74da-4b27-a26d-892c62fa6d26",
   "customer": {
-    "document_type": "ci",
-    "document_number": "1234567",
+    "documentType": "ci",
+    "documentNumber": "1234567",
     "name": "Ada Lovelace",
     "email": "ada@example.com"
   },
@@ -88,24 +87,24 @@ campos originales siguen funcionando; las opciones sectoriales son aditivas:
     {
       "sku": "PLAN-PRO",
       "description": "Plan profesional",
-      "codigo_actividad": "101010",
-      "codigo_producto_sin": 5113100,
-      "unidad_medida": 58,
+      "codigoActividad": "101010",
+      "codigoProductoSin": 5113100,
+      "unidadMedida": 58,
       "quantity": 1,
       "price": 150,
       "discount": 0
     }
   ],
-  "invoice_type": "sale",
+  "invoiceType": "sale",
   "sector": "auto",
   "data": {}
 }
 ```
 
-`point_of_sale_id`, el snapshot de `customer` y `items` son obligatorios.
-Cada ítem debe incluir `sku`, `description`, `codigo_producto_sin`,
-`unidad_medida`, `quantity` y `price`; `codigo_actividad` puede omitirse solo
-cuando la empresa tiene una actividad principal configurada. `invoice_type`
+`posId`, el snapshot de `customer` y `items` son obligatorios.
+Cada ítem debe incluir `sku`, `description`, `codigoProductoSin`,
+`unidadMedida`, `quantity` y `price`; `codigoActividad` puede omitirse solo
+cuando la empresa tiene una actividad principal configurada. `invoiceType`
 usa `sale` por defecto, `sector` usa `auto` y `data` contiene los campos
 adicionales exigidos por sectores especializados. Cada ítem puede incluir su
 propio objeto `data`.
@@ -114,9 +113,9 @@ Opciones adicionales:
 
 - `layout`: obligatorio para el sector 24; `nota_credito_debito` o
   `nota_fiscal_credito_debito`.
-- `reference_invoice_id`: factura original para los ajustes 24, 29, 47 y 48.
+- `referenceInvoiceId`: factura original para los ajustes 24, 29, 47 y 48.
   Debe pertenecer a la misma empresa y cliente y tener CUF y número de factura.
-- `payment`: objeto con `method_code`, `currency_code` y `exchange_rate`, todos
+- `payment`: objeto con `methodCode`, `currencyCode` y `exchangeRate`, todos
   mayores a cero. Si se omite, se usan 1, 1 y 1.
 - `total`: importe para el sector 30 cuando no se envían `items`. No se permite
   sobrescribir con él el total calculado de un documento con detalle.
@@ -126,7 +125,7 @@ sector 29 los montos de conciliación por línea se deben proporcionar mediante
 `items[].data`. Los demás sectores con detalle requieren al menos un ítem;
 los prevalorados 23 y 36 requieren exactamente uno.
 
-No envíe `customer.id`: use `document_type`, `document_number`, `name` y,
+No envíe `customer.id`: use `documentType`, `documentNumber`, `name` y,
 opcionalmente, `email`/`complement`. Supay reutiliza el cliente que coincida con
 esa identidad fiscal. Los datos del ítem no se resuelven únicamente por `sku`;
 la descripción y los códigos SIAT enviados se congelan como snapshot fiscal.
@@ -151,30 +150,16 @@ ignore silenciosamente.
 
 ## Endpoints
 
-### `POST /v1/invoices/preview`
-
-Valida y resuelve el payload sin crear cliente ni factura. Devuelve el cliente y
-los productos encontrados, los códigos SIAT inferidos, subtotales y total.
-Incluye `layout`, `reference_invoice_id` y los `data` de cabecera normalizados.
-Los campos sectoriales faltantes o incompatibles producen `VALIDATION_ERROR`
-(HTTP 400), sin ocultarlos como `INTERNAL`.
-
-La vista previa verifica el contrato local y los catálogos disponibles. No
-contacta al SIAT ni confirma la habilitación/homologación tributaria.
-
-### `POST /v1/invoices`
-
-Crea un borrador y devuelve `201 Created`. Cada petición crea una factura
-independiente. `Location` apunta a `/v1/invoices/{id}`.
-
 ### `POST /v1/invoices/emit`
 
-Crea el borrador e intenta emitirlo al SIAT dentro del mismo request. Devuelve
+Valida, crea la factura e intenta emitirla al SIAT dentro del mismo request. Devuelve
 `200 OK` con la factura `ACCEPTED`/`OBSERVED`; si el SIAT no responde por timeout
 o caída de red, devuelve `200 OK` con la factura `OFFLINE`, su XML firmado y el
-`contingency_event_id` local que permitirá enviarla posteriormente por paquete.
+`contingencyEventId` local que permitirá enviarla posteriormente por paquete.
 Repetir esta creación inicia otra factura. Para comprobar una emisión incierta,
 consulte `/v1/invoices/{id}/siat-status` sobre la factura existente.
+Si la factura ya fue creada y la emisión falla, el error incluye `invoiceId`
+y el header `Location` para consultar ese documento sin duplicarlo.
 Al restablecerse la conexión, el registro del evento significativo completa ese
 mismo evento local con su fecha de fin y el código de recepción del SIAT.
 
@@ -184,14 +169,14 @@ Los reintentos operativos usan el ID existente; outbox deduplica únicamente
 emisiones pendientes, conservando el historial de eventos publicados.
 
 El sector 30 no admite emisión individual: use
-`POST /v1/siat/masiva/{companyId}/{pointOfSaleId}` y su operación de validación.
-Intentar emitirlo por `/v1/invoices/emit` o por ID devuelve una validación local.
+`POST /v1/siat/bulk/{posId}` y su operación de validación.
+Intentar emitirlo por `/v1/invoices/emit` devuelve una validación local.
 
 ### Sectores y campos disponibles
 
-`GET /v1/invoices/sectores` devuelve los perfiles de la versión instalada de
-`go-siat`, incluyendo `campos_datos_sector` para `data` y
-`campos_datos_sector_detalle` para `items[].data`. Cada campo incluye tipo,
+`GET /v1/invoices/sectors` devuelve los perfiles de la versión instalada de
+`go-siat`, incluyendo `camposDatosSector` para `data` y
+`camposDatosSectorDetalle` para `items[].data`. Cada campo incluye tipo,
 obligatoriedad y etiqueta. El esquema se completa con los setters del SDK; no
 es necesario añadir manualmente cada campo a un DTO distinto por sector.
 
@@ -200,26 +185,24 @@ El booleano `soportado` se conserva por compatibilidad y significa cobertura
 técnica del constructor, no homologación. Un sector `experimental` forma parte
 del catálogo y puede evolucionar a partir del feedback de integración, pero no
 se presenta como homologado.
-`emision_individual` y `emision_masiva` indican los canales posibles.
+`emisionIndividual` y `emisionMasiva` indican los canales posibles.
 `habilitado` se calcula siempre para el tenant autenticado y refleja su catálogo
 sincronizado de actividades/documentos. El endpoint ignora selectores de tenant
 en query string.
 
 Hay 50 códigos con constructor y 51 perfiles (dos layouts del sector 24).
 El 33 sigue requiriendo XML externo mediante `/invoices` con `archivo`,
-`hash_archivo` y `cuf`: el SDK instalado no tiene constructor para él.
+`hashArchivo` y `cuf`: el SDK instalado no tiene constructor para él.
 El 52 solo admite modalidad electrónica. No se sustituyen sectores entre sí.
 
 Ejemplos y límites: [Integración multisector](invoicing-sectors.md).
 
 ### Compatibilidad
 
-Las operaciones existentes de consulta, XML, estado SIAT, anulación y emisión
-por ID están disponibles con el prefijo `/v1`, por ejemplo:
+Las operaciones existentes de consulta, XML, estado SIAT, anulación están disponibles con el prefijo `/v1`, por ejemplo:
 
 - `GET /v1/invoices/{id}`
 - `GET /v1/invoices/{id}/xml`
-- `POST /v1/invoices/{id}/emit`
 - `GET /v1/invoices/{id}/siat-status`
 - `POST /v1/invoices/{id}/annul`
 
@@ -238,7 +221,7 @@ cuando Supay puede identificar el dato que debe corregirse:
     "field": "items[].sku",
     "sugerencias": [
       "Revise el tipo, formato y valor del campo indicado.",
-      "Use POST /v1/invoices/preview para validar una factura antes de emitirla."
+      "Revise los campos indicados antes de volver a emitir la factura."
     ],
     "accion": "Corrija el payload y vuelva a enviar la solicitud."
   }
@@ -247,3 +230,17 @@ cuando Supay puede identificar el dato que debe corregirse:
 
 Los clientes deben programar contra `code`; `message`, `sugerencias` y
 `accion` son texto explicativo y pueden evolucionar sin romper el contrato.
+
+## Convenciones para integradores
+
+Los cuerpos JSON, respuestas y parámetros de consulta usan `camelCase`.
+El identificador del punto de venta es siempre `posId`; `companyId`, `branchId`,
+`customerId`, `invoiceId` y `batchId` siguen la misma convención. El tenant se
+resuelve con la credencial; las operaciones SIAT no piden `companyId` en la ruta.
+Los nombres sectoriales dentro de `data` e `items[].data` conservan el contrato SIAT.
+
+Las rutas de operaciones SIAT usan `/sync`, `/events`, `/sign`, `/packages`,
+`/bulk`, `/purchases` y `/adjustments`. Se eliminaron los endpoints de borrador,
+preview y emisión por ID, junto con `/internal/companies` y `BACKEND_SECRET`.
+Para crear una empresa, use `POST /v1/auth/companies` con Bearer y después cree
+su API key en `/v1/companies/{id}/api-keys`.

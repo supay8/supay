@@ -17,7 +17,7 @@
           }
         ],
         "url": {
-          "raw": "{{baseUrl}}/siat/cuis/{{companyId}}/{{pointOfSaleId}}",
+          "raw": "{{baseUrl}}/siat/cuis/{{companyId}}/{{posId}}",
           "host": [
             "{{baseUrl}}"
           ],
@@ -25,7 +25,7 @@
             "siat",
             "cuis",
             "{{companyId}}",
-            "{{pointOfSaleId}}"
+            "{{posId}}"
           ]
         },
         "body": {
@@ -45,15 +45,15 @@
           }
         ],
         "url": {
-          "raw": "{{baseUrl}}/siat/sincronizar/{{companyId}}/{{pointOfSaleId}}",
+          "raw": "{{baseUrl}}/siat/sync/{{companyId}}/{{posId}}",
           "host": [
             "{{baseUrl}}"
           ],
           "path": [
             "siat",
-            "sincronizar",
+            "sync",
             "{{companyId}}",
-            "{{pointOfSaleId}}"
+            "{{posId}}"
           ]
         },
         "body": {
@@ -73,7 +73,7 @@
           }
         ],
         "url": {
-          "raw": "{{baseUrl}}/siat/cufd/{{companyId}}/{{pointOfSaleId}}",
+          "raw": "{{baseUrl}}/siat/cufd/{{companyId}}/{{posId}}",
           "host": [
             "{{baseUrl}}"
           ],
@@ -81,34 +81,7 @@
             "siat",
             "cufd",
             "{{companyId}}",
-            "{{pointOfSaleId}}"
-          ]
-        },
-        "body": {
-          "mode": "raw",
-          "raw": ""
-        }
-      }
-    },
-    {
-      "name": "Etapa IV - Consumo de métodos de emisión individual",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{baseUrl}}/invoices/{{invoiceId}}/emit",
-          "host": [
-            "{{baseUrl}}"
-          ],
-          "path": [
-            "invoices",
-            "{{invoiceId}}",
-            "emit"
+            "{{posId}}"
           ]
         },
         "body": {
@@ -129,15 +102,15 @@
           }
         ],
         "url": {
-          "raw": "{{baseUrl}}/siat/evento-significativo/{{companyId}}/{{pointOfSaleId}}",
+          "raw": "{{baseUrl}}/siat/events/{{companyId}}/{{posId}}",
           "host": [
             "{{baseUrl}}"
           ],
           "path": [
             "siat",
-            "evento-significativo",
+            "events",
             "{{companyId}}",
-            "{{pointOfSaleId}}"
+            "{{posId}}"
           ]
         },
         "body": {
@@ -160,15 +133,15 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/siat/paquete/{{companyId}}/{{pointOfSaleId}}",
+              "raw": "{{baseUrl}}/siat/packages/{{companyId}}/{{posId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "siat",
-                "paquete",
+                "packages",
                 "{{companyId}}",
-                "{{pointOfSaleId}}"
+                "{{posId}}"
               ]
             },
             "body": {
@@ -188,15 +161,15 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/siat/paquete/{{companyId}}/{{pointOfSaleId}}/validar",
+              "raw": "{{baseUrl}}/siat/packages/{{companyId}}/{{posId}}/validar",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "siat",
-                "paquete",
+                "packages",
                 "{{companyId}}",
-                "{{pointOfSaleId}}",
+                "{{posId}}",
                 "validar"
               ]
             },
@@ -234,7 +207,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"codigo_motivo\": 1\n}"
+              "raw": "{\n  \"codigoMotivo\": 1\n}"
             },
             "description": "Anula ante el SIAT la factura emitida. codigo_motivo 1 = FACTURA MAL EMITIDA (catálogo motivoAnulacion). La solicitud envía: codigoAmbiente, codigoEmision=1, codigoSistema, codigoSucursal=0, codigoMotivo, codigoModalidad, cuis, codigoPuntoVenta, cuf, tipoFacturaDocumento=1, nit, codigoDocumentoSector, cufd."
           }
@@ -279,15 +252,15 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/siat/firma/{{companyId}}/{{pointOfSaleId}}",
+              "raw": "{{baseUrl}}/siat/sign/{{companyId}}/{{posId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "siat",
-                "firma",
+                "sign",
                 "{{companyId}}",
-                "{{pointOfSaleId}}"
+                "{{posId}}"
               ]
             },
             "body": {
@@ -313,15 +286,15 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/siat/masiva/{{companyId}}/{{pointOfSaleId}}",
+              "raw": "{{baseUrl}}/siat/bulk/{{companyId}}/{{posId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "siat",
-                "masiva",
+                "bulk",
                 "{{companyId}}",
-                "{{pointOfSaleId}}"
+                "{{posId}}"
               ]
             },
             "body": {
@@ -342,15 +315,15 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/siat/masiva/{{companyId}}/{{pointOfSaleId}}/validar",
+              "raw": "{{baseUrl}}/siat/bulk/{{companyId}}/{{posId}}/validar",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "siat",
-                "masiva",
+                "bulk",
                 "{{companyId}}",
-                "{{pointOfSaleId}}",
+                "{{posId}}",
                 "validar"
               ]
             },
@@ -411,15 +384,15 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/siat/compras/{{companyId}}/{{pointOfSaleId}}",
+              "raw": "{{baseUrl}}/siat/purchases/{{companyId}}/{{posId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "siat",
-                "compras",
+                "purchases",
                 "{{companyId}}",
-                "{{pointOfSaleId}}"
+                "{{posId}}"
               ]
             },
             "body": {

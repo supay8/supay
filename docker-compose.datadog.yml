@@ -1,0 +1,47 @@
+# Reuses the existing dd-agent; does not create another Agent.
+# docker compose -f docker-compose.yml -f docker-compose.datadog.yml --profile selfhosted up -d --build
+services:
+  postgres:
+    labels:
+      com.datadoghq.tags.env: ${DD_ENV:-selfhosted}
+      com.datadoghq.tags.service: supay-postgres
+      com.datadoghq.tags.version: ${SUPAY_VERSION:-local}
+      # The PostgreSQL check is installed by deploy/datadog/connect-agent.py.
+      com.datadoghq.ad.logs: '[{"source":"postgresql","service":"supay-postgres"}]'
+
+  api:
+    labels:
+      com.datadoghq.tags.env: ${DD_ENV:-selfhosted}
+      com.datadoghq.tags.service: supay-api
+      com.datadoghq.tags.version: ${SUPAY_VERSION:-local}
+      com.datadoghq.ad.checks: >-
+        {"openmetrics":{"instances":[{"openmetrics_endpoint":"http://%%host%%:8080/metrics","namespace":"supay","metrics":[{"supay_http_requests":"http.requests"},{"supay_http_request_duration_seconds":"http.request_duration_seconds"},{"supay_http_requests_in_flight":"http.requests_in_flight"},{"supay_outbox_pending":"outbox.pending"},{"go_goroutines":"go.goroutines"},{"go_memstats_heap_alloc_bytes":"go.heap_alloc_bytes"},{"process_resident_memory_bytes":"process.resident_memory_bytes"}],"tags":["service:supay-api"]}]}}
+      com.datadoghq.ad.logs: '[{"source":"go","service":"supay-api"}]'
+
+  frontend:
+    labels:
+      com.datadoghq.tags.env: ${DD_ENV:-selfhosted}
+      com.datadoghq.tags.service: supay-frontend
+      com.datadoghq.tags.version: ${SUPAY_VERSION:-local}
+      com.datadoghq.ad.checks: >-
+        {"nginx":{"instances":[{"nginx_status_url":"http://%%host%%:8081/nginx_status"}]}}
+      com.datadoghq.ad.logs: '[{"source":"nginx","service":"supay-frontend"}]'
+
+  postgres-monitor-init:
+    image: postgres:16-alpine
+    profiles: ["selfhosted"]
+    restart: "no"
+    labels:
+      com.datadoghq.ad.logs_exclude: "true"
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      PGDATABASE: ${POSTGRES_DB:-supay}
+      DD_POSTGRES_PASSWORD: ${DD_POSTGRES_PASSWORD:?Define DD_POSTGRES_PASSWORD in the root .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./deploy/datadog/init-postgres.sh:/init-postgres.sh:ro
+    entrypoint: ["/bin/sh", "/init-postgres.sh"]

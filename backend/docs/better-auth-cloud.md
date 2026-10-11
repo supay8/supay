@@ -28,7 +28,7 @@ import { PostgresDialect } from "kysely";
 import { Pool } from "pg";
 
 const commonFields = {
-  createdAt: "created_at",
+  createdAt: "createdAt",
   updatedAt: "updated_at",
 };
 
@@ -107,14 +107,14 @@ export const auth = betterAuth({
       schema: {
         organization: {
           modelName: "organizations",
-          fields: { createdAt: "created_at" },
+          fields: { createdAt: "createdAt" },
         },
         member: {
           modelName: "members",
           fields: {
             userId: "user_id",
             organizationId: "organization_id",
-            createdAt: "created_at",
+            createdAt: "createdAt",
           },
         },
         invitation: {
@@ -123,7 +123,7 @@ export const auth = betterAuth({
             inviterId: "inviter_id",
             organizationId: "organization_id",
             expiresAt: "expires_at",
-            createdAt: "created_at",
+            createdAt: "createdAt",
           },
         },
         session: {
@@ -146,7 +146,7 @@ export const auth = betterAuth({
           fields: {
             publicKey: "public_key",
             privateKey: "private_key",
-            createdAt: "created_at",
+            createdAt: "createdAt",
             expiresAt: "expires_at",
           },
         },

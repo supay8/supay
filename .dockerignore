@@ -1,0 +1,11 @@
+.git
+**/node_modules
+**/dist
+**/.turbo
+**/.env
+**/.env.*
+**/graphify-out
+**/.codebase-memory
+backend
+storage
+**/*.log

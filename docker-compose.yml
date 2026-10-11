@@ -4,17 +4,27 @@
 # cloud: infra administrada (R2 + DB gestionada), usar STORAGE_DRIVER=r2
 #   DEPLOYMENT_MODE=cloud docker compose --profile cloud up
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: postgres:16-alpine
     profiles: ["selfhosted", "cloud"]
     restart: unless-stopped
+    logging: *logging
+    cpus: ${POSTGRES_CPUS:-1.0}
+    mem_limit: ${POSTGRES_MEMORY:-1g}
+    pids_limit: 256
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-supay}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -29,6 +39,12 @@ services:
       dockerfile: Dockerfile
     profiles: ["selfhosted", "cloud"]
     restart: unless-stopped
+    init: true
+    logging: *logging
+    cpus: ${API_CPUS:-1.0}
+    mem_limit: ${API_MEMORY:-512m}
+    pids_limit: 256
+    stop_grace_period: 30s
     env_file:
       - path: ./backend/.env
         required: false
@@ -37,11 +53,12 @@ services:
       DEPLOYMENT_MODE: ${DEPLOYMENT_MODE:-selfhosted}
       RUN_MODE: both
       PORT: "8080"
+      STORAGE_LOCAL_PATH: /app/data/files
       # Self-hosted usa una sola réplica y conserva la migración automática.
       # Para profile cloud establezca AUTO_MIGRATE=false y ejecute supay-migrate.
       AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
     ports:
-      - "${PORT:-8081}:8080"
+      - "127.0.0.1:${PORT:-8081}:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,6 +67,31 @@ services:
       - filedata:/app/data/files
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    profiles: ["selfhosted"]
+    restart: unless-stopped
+    init: true
+    logging: *logging
+    cpus: ${FRONTEND_CPUS:-0.5}
+    mem_limit: ${FRONTEND_MEMORY:-128m}
+    pids_limit: 128
+    environment:
+      NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: "1"
+    ports:
+      - "${FRONTEND_BIND:-127.0.0.1}:${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/healthz"]
       interval: 10s
       timeout: 3s
       retries: 5

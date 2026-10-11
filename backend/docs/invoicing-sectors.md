@@ -8,7 +8,7 @@ La integración usa `github.com/ron86i/go-siat/v2 v2.1.1`. Fuentes revisadas:
 
 ## Elegir el perfil
 
-Consulte `GET /v1/invoices/sectores?company_id=UUID`. Use su `codigo` en
+Consulte `GET /v1/invoices/sectors?companyId=UUID`. Use su `codigo` en
 `sector` (string) y su `layout` cuando corresponda. `data` y `items[].data`
 aceptan exclusivamente las claves publicadas para ese perfil.
 
@@ -23,7 +23,7 @@ y los valores de los catálogos todavía están sujetos a validación del SIAT.
 | Caso | Tratamiento |
 | --- | --- |
 | 24 | Seleccionar `nota_credito_debito` o `nota_fiscal_credito_debito`. |
-| 24, 29, 47, 48 | `reference_invoice_id` obligatorio; servicio DocumentoAjuste, tipo 3. |
+| 24, 29, 47, 48 | `referenceInvoiceId` obligatorio; servicio DocumentoAjuste, tipo 3. |
 | 29 | Se construyen `detalleOriginal` y `detalleConciliacion` con métodos separados del SDK. |
 | 24, 47, 48 | Se conservan los importes originales y los devueltos en grupos distintos. |
 | 23, 36 | Exactamente una línea. |
@@ -40,16 +40,16 @@ factura original, aunque el producto actual ya no tenga un mapeo activo.
 
 ```json
 {
-  "point_of_sale_id": "5226da47-74da-4b27-a26d-892c62fa6d26",
+  "posId": "5226da47-74da-4b27-a26d-892c62fa6d26",
   "customer": {
-    "document_type": "CI",
-    "document_number": "9971522",
+    "documentType": "CI",
+    "documentNumber": "9971522",
     "name": "Ramiro",
     "email": "juan.perez@example.com"
   },
-  "invoice_type": "credit_note",
+  "invoiceType": "credit_note",
   "sector": "47",
-  "reference_invoice_id": "b61d67ed-7962-4989-958f-8ccc01979d64",
+  "referenceInvoiceId": "b61d67ed-7962-4989-958f-8ccc01979d64",
   "items": [
     { "sku": "PROD-001", "quantity": 1, "price": 1250, "discount": 0 }
   ],
@@ -66,7 +66,7 @@ No envíe CUF, fecha o total originales que contradigan la factura referenciada.
 
 ## Sector 29: conciliación
 
-Use `sector: "29"`, `reference_invoice_id` y los mismos datos de cliente e ítems.
+Use `sector: "29"`, `referenceInvoiceId` y los mismos datos de cliente e ítems.
 Cada ítem conciliado exige en `data` los montos del detalle del SDK:
 
 ```json
@@ -107,7 +107,7 @@ con el sector elegido; un mapeo al sector 1 no habilita automáticamente el 19.
 `payment` permite configurar método, moneda y tipo de cambio:
 
 ```json
-{"method_code": 1, "currency_code": 2, "exchange_rate": 6.96}
+{"methodCode": 1, "currencyCode": 2, "exchangeRate": 6.96}
 ```
 
 Los precios y totales internos se expresan en bolivianos. El monto en la moneda
@@ -120,7 +120,7 @@ Estos importes deben ser no negativos.
 
 El sector 30 permite un borrador sin `items` con `total` y sus datos de pasajero
 y cabecera. Su envío se realiza por
-`POST /v1/siat/masiva/{companyId}/{pointOfSaleId}`, usando el contrato de lotes;
+`POST /v1/siat/masiva/{companyId}/{posId}`, usando el contrato de lotes;
 no por la ruta de emisión individual.
 
 ## Loop de feedback de rechazos SIAT

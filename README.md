@@ -208,6 +208,10 @@ cd supay
 
 ### 2️⃣ Levantar PostgreSQL
 
+Para simular self-hosted con backend, frontend compilado y PostgreSQL, medir
+CPU/memoria por servicio y enviar métricas y logs a Datadog, siga la
+[guía de Docker y Datadog](./deploy/datadog/README.md).
+
 El compose es **único** con dos perfiles. Para desarrollo local usa `selfhosted` (PDF en disco):
 
 ```bash

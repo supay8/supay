@@ -58,7 +58,9 @@ export interface ActiveNav {
   childTo?: string
 }
 
-const CHILD_OVERRIDES: Record<string, string> = {}
+const CHILD_OVERRIDES: Record<string, string> = {
+  "/account": "Mi cuenta",
+}
 
 export function mergeNavSections(
   defaults: NavSection[],

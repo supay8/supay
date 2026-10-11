@@ -32,6 +32,7 @@ const LoginPage = React.lazy(() => import("./pages/login-page").then((m) => ({ d
 const CompaniesPage = React.lazy(() => import("./pages/companies-page").then((m) => ({ default: m.CompaniesPage })))
 const ApiKeysPage = React.lazy(() => import("./pages/api-keys-page").then((m) => ({ default: m.ApiKeysPage })))
 const CertificatePage = React.lazy(() => import("./pages/certificate-page").then((m) => ({ default: m.CertificatePage })))
+const AccountPage = React.lazy(() => import("./pages/account-page").then((m) => ({ default: m.AccountPage })))
 
 function RouteLoader() {
   return (
@@ -109,6 +110,7 @@ export function DashboardRoutes({ extraRoutes = [] }: { extraRoutes?: DashboardR
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<DashboardHomePage />} />
           <Route path="/setup" element={<SetupPage />} />
+          <Route path="/account" element={<AccountPage />} />
           <Route path="/invoices" element={<InvoicesPage />} />
           <Route path="/invoices/new" element={<Navigate to="/invoices" replace />} />
           <Route path="/customers" element={<CustomersPage />} />

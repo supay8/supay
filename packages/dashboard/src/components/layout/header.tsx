@@ -1,9 +1,10 @@
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import { useDashboardHost } from "../../host-context"
 import { useAuth } from "../../auth-context"
-import { Bell, FileText, MessageSquarePlus } from "lucide-react"
+import { Bell, MessageSquarePlus } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
-import { toast } from "sonner"
+
+import { useFeedback } from "../../components/feedback/feedback-provider"
 
 import { findActiveNav } from "../../lib/nav-config"
 import { useDashboardExtensions } from "../../dashboard-context"
@@ -120,8 +121,8 @@ function NotificationsMenu() {
 
 export function AppHeader() {
   const location = useLocation()
-  const navigate = useNavigate()
   const { navSections } = useDashboardExtensions()
+  const { openFeedback } = useFeedback()
   const crumbs = findActiveNav(location.pathname, navSections)
 
   return (
@@ -131,7 +132,8 @@ export function AppHeader() {
         <OrganizationSwitcher />
       </div>
 
-      {crumbs && (
+      <div>
+        {crumbs && (
         <nav aria-label="breadcrumb" className="hidden min-w-0 flex-1 items-center gap-1.5 sm:flex">
           <span className="text-border h-4 w-px shrink-0" />
           <ol className="flex min-w-0 items-center gap-1.5">
@@ -162,20 +164,16 @@ export function AppHeader() {
           </ol>
         </nav>
       )}
+      </div>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-        <Button size="sm" variant="outline" onClick={() => navigate("/invoices")} aria-label="Ver facturas">
-          <FileText data-icon="inline-start" />
-          <span className="hidden sm:inline">Ver facturas</span>
-        </Button>
+    
 
         <button
           type="button"
-          onClick={() =>
-            toast.info("Gracias por ayudarnos a mejorar Supay")
-          }
+          onClick={openFeedback}
           aria-label="Enviar feedback"
-          className="hover:bg-accent hover:text-foreground focus-visible:ring-primary/40 hidden h-8 items-center gap-2 rounded-md border border-border/60 bg-surface px-2.5 text-xs font-medium text-muted-foreground transition-all outline-none focus-visible:ring-2 lg:flex"
+          className="hover:bg-accent hover:text-foreground focus-visible:ring-primary/40 hidden h-8 items-center gap-2 rounded-md  px-2.5 text-xs font-medium  transition-all outline-none focus-visible:ring-2 lg:flex"
         >
           <MessageSquarePlus className="size-3.5" />
           <span className="hidden md:inline">Feedback</span>

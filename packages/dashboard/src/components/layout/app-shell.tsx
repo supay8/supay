@@ -3,6 +3,7 @@ import { NavLink, useLocation, Outlet } from "react-router-dom"
 import { useDashboardExtensions } from "../../dashboard-context"
 import { AppHeader } from "../../components/layout/header"
 import { SidebarUserMenu } from "../../components/layout/user-menu"
+import { FeedbackProvider } from "../../components/feedback/feedback-provider"
 import {  SupayIcon } from "../../components/logo"
 import {
   Sidebar,
@@ -60,12 +61,13 @@ export function AppShell() {
   
 
   return (
+    <FeedbackProvider>
     <SidebarProvider>
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:p-3 focus:shadow-lg">Ir al contenido</a>
       <Sidebar collapsible="icon">
         <SidebarHeader className="h-14 justify-center border-b border-border/60">
           <div className="flex items-center gap-2 px-2 group-data-[collapsible=icon]:hidden">
-            <SupayIcon size={28} theme={currentTheme} className="shrink-0 text-primary" color="currentColor" />
+            <SupayIcon size={28} theme={currentTheme } className="shrink-0 text-primary" color="currentColor" />
             <span className="text-sm font-semibold tracking-tight">Supay</span>
           </div>
           <div className="hidden group-data-[collapsible=icon]:flex justify-center">
@@ -96,5 +98,6 @@ export function AppShell() {
         </main>
       </SidebarInset>
     </SidebarProvider>
+    </FeedbackProvider>
   )
 }

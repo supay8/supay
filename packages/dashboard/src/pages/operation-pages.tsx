@@ -3,30 +3,31 @@ import { useDashboardHost } from "../host-context"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
+import { Upload, ArrowRight, Check } from "lucide-react"
 
 import { ApiError } from "../host"
 import { useAuth } from "../auth-context"
 import { formatCurrency, formatDateTime } from "../lib/format"
 import { formatInvoiceTitle, formatPosShort } from "../lib/display-names"
 import { PageHeader, QueryErrorState } from "../components/shared/page-parts"
-import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert"
 import { Button } from "../components/ui/button"
 import { Input } from "../components/ui/input"
 import { Label } from "../components/ui/label"
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select"
-import { Spinner } from "../components/ui/spinner"
 import { Skeleton } from "../components/ui/skeleton"
+import { cn } from "../lib/utils"
 
-/**
- * Lotes: envío y validación de paquetes/masiva por nombres, sin pegar UUIDs.
- * Sector 30 solo admite masiva.
- */
+/** ==============================================================
+ * LOTES (Envío Masivo / Paquete) - Estilo Minimalista
+ * ============================================================== */
 export function LotesPage() {
   const host = useDashboardHost()
   const { activeCompany } = useAuth()
@@ -34,6 +35,7 @@ export function LotesPage() {
   const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
   const preselectedPos = searchParams.get("pos") ?? ""
+
   const [posId, setPosId] = useState(preselectedPos)
   const [selected, setSelected] = useState<Record<string, boolean>>({})
   const [batchId, setBatchId] = useState("")
@@ -47,6 +49,7 @@ export function LotesPage() {
     enabled: companyId !== "",
     staleTime: 60_000,
   })
+
   const posList = posQuery.data?.items ?? []
   const effectivePos = posId || posList[0]?.id || ""
   const effectivePosObj = posList.find((p) => p.id === effectivePos)
@@ -63,6 +66,7 @@ export function LotesPage() {
     staleTime: 8_000,
     retry: false,
   })
+
   const offline = useMemo(() => offlineQuery.data?.items ?? [], [offlineQuery.data])
   const ids = useMemo(() => offline.filter((i) => selected[i.id]).map((i) => i.id), [offline, selected])
   const selectedTotal = useMemo(
@@ -83,11 +87,7 @@ export function LotesPage() {
       setLastReception(res.reception_code ?? null)
       setBatchIds(res.batch_ids ?? [])
       setBatchId(res.batch_ids?.[0] ?? "")
-      toast.success(res.reception_code ? `Lote enviado: ${res.reception_code}` : "Lote enviado", {
-        action: res.reception_code
-          ? { label: "Ir a validar", onClick: () => document.getElementById("lote-batch")?.focus() }
-          : undefined,
-      })
+      toast.success(res.reception_code ? `Lote enviado: ${res.reception_code}` : "Lote enviado")
       setSelected({})
       queryClient.invalidateQueries({ queryKey: ["invoices", companyId] })
     },
@@ -104,9 +104,7 @@ export function LotesPage() {
       if (!host.validarMasiva) throw new ApiError(405, "NOT_SUPPORTED", "Host sin validarMasiva")
       return host.validarMasiva(batchId.trim())
     },
-    onSuccess: (res) => {
-      toast.success(res.message ?? "Validación completada")
-    },
+    onSuccess: (res) => toast.success(res.message ?? "Validación completada"),
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "No se pudo validar"),
   })
 
@@ -120,142 +118,192 @@ export function LotesPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4">
-      <PageHeader
-        title="Lotes (envío masivo)"
-        description="Elegí facturas en contingencia por su número y cliente. Se muestran hasta 50 pendientes por punto de venta."
-      />
-      {offline.length > 0 && (
-        <Alert>
-          <AlertTitle>{offline.length} en contingencia {effectivePosObj ? `en ${formatPosShort(effectivePosObj)}` : ""}</AlertTitle>
-          <AlertDescription>
-            Tildá las que quieras enviar. No necesitás copiar ningún código.
-          </AlertDescription>
-        </Alert>
-      )}
-      <div className="grid gap-4 rounded-lg border p-4">
-        <div className="grid gap-4 sm:grid-cols-2">
+    <div className="mx-auto flex max-w-3xl flex-col gap-10 pb-12">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-xl font-semibold tracking-tight">Lotes (Envío Masivo)</h1>
+        <p className="text-sm text-muted-foreground">
+          Agrupa facturas emitidas fuera de línea y envíalas al SIAT en un solo paquete.
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-6">
+        {/* Controles */}
+        <div className="grid gap-6 sm:grid-cols-2">
+          {/* Canal de Envío */}
           <div className="flex flex-col gap-2">
-            <Label>Canal</Label>
+            <Label className="text-xs uppercase tracking-wider text-muted-foreground">
+              Canal de Envío
+            </Label>
             <Select value={mode} onValueChange={(v) => setMode(v as "paquete" | "masiva")}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="paquete">Paquete contingencia</SelectItem>
-                <SelectItem value="masiva">Masiva (única vía para sector 30)</SelectItem>
+              <SelectTrigger className="h-10 w-70 shadow-sm">
+                {/* FIX: Le decimos exactamente qué texto mostrar según el estado */}
+                <SelectValue placeholder="Selecciona un canal">
+                  {mode === "paquete" ? "Paquete Contingencia" : "Masiva (Sector 30 y otros)"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent className="z-50 p-1 shadow-md">
+                <SelectItem
+                  value="paquete"
+                  className="cursor-pointer rounded-md py-2.5 transition-colors focus:bg-accent/80"
+                >
+                  Paquete Contingencia
+                </SelectItem>
+                <SelectItem
+                  value="masiva"
+                  className="cursor-pointer rounded-md py-2.5 transition-colors focus:bg-accent/80"
+                >
+                  Masiva (Sector 30 y otros)
+                </SelectItem>
               </SelectContent>
             </Select>
-            <p className="text-muted-foreground text-xs">
-              {mode === "masiva"
-                ? "Masiva acepta todos los sectores, incluido el 30."
-                : "Paquete reenvía lo emitido fuera de línea con su evento significativo."}
-            </p>
           </div>
+
+          {/* Punto de Venta */}
           <div className="flex flex-col gap-2">
-            <Label>Punto de venta</Label>
-            <Select value={effectivePos || undefined} onValueChange={(v) => { setPosId(v ?? ""); setSelected({}) }}>
-              <SelectTrigger><SelectValue placeholder="Seleccioná PDV" /></SelectTrigger>
-              <SelectContent>
-                {posList.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>{formatPosShort(p)}</SelectItem>
-                ))}
+            <Label className="text-xs uppercase tracking-wider text-muted-foreground">
+              Punto de Venta
+            </Label>
+            <Select
+              value={effectivePos || undefined}
+              onValueChange={(v) => { setPosId(v ?? ""); setSelected({}) }}
+            >
+              <SelectTrigger className="h-10 w-70  shadow-sm">
+                {/* FIX: Si tenemos el objeto seleccionado, mostramos su nombre bonito, si no, el placeholder */}
+                <SelectValue placeholder="Seleccionar...">
+                  {effectivePosObj ? formatPosShort(effectivePosObj) : "Seleccionar..."}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent className="z-50 p-1 shadow-md">
+                <SelectGroup>
+                  <SelectLabel>Seleccionar</SelectLabel>
+                  {posList.map((p) => (
+                    <SelectItem
+                      key={p.id}
+                      value={p.id}
+                    >
+                      {formatPosShort(p)}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
               </SelectContent>
             </Select>
           </div>
         </div>
 
-        <div className="flex items-center justify-between">
-          <Label>Facturas en contingencia ({offline.length})</Label>
-          {offline.length > 0 && (
-            <div className="flex gap-2">
-              <Button variant="ghost" size="sm" onClick={() => selectAll(true)}>Todas</Button>
-              <Button variant="ghost" size="sm" onClick={() => selectAll(false)}>Ninguna</Button>
-            </div>
-          )}
-        </div>
-
-        {posQuery.isError && (
-          <QueryErrorState error={posQuery.error} onRetry={() => posQuery.refetch()} />
-        )}
-        {posList.length === 0 && !posQuery.isPending && !posQuery.isError && (
-          <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-            Todavía no hay puntos de venta. Creá uno en Mi empresa → Puntos de venta.
-          </p>
-        )}
-        {offlineQuery.isError ? (
-          <QueryErrorState error={offlineQuery.error} onRetry={() => offlineQuery.refetch()} />
-        ) : offlineQuery.isPending && !!effectivePos ? (
-          <div className="flex flex-col gap-2" aria-busy="true" aria-label="Cargando pendientes">
-            {[...Array(4)].map((_, i) => (
-              <Skeleton key={i} className="h-10 w-full rounded-md" />
-            ))}
+        {/* Lista Minimalista */}
+        <div className="rounded-md border border-border">
+          <div className="flex items-center justify-between border-b border-border bg-muted/20 px-4 py-3">
+            <span className="text-sm font-medium">
+              Pendientes {effectivePosObj ? `en ${formatPosShort(effectivePosObj)}` : ""}
+              <span className="ml-2 text-muted-foreground font-normal">({offline.length})</span>
+            </span>
+            {offline.length > 0 && (
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => selectAll(true)}>Todas</Button>
+                <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => selectAll(false)}>Ninguna</Button>
+              </div>
+            )}
           </div>
-        ) : offline.length === 0 ? (
-          <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-            Sin facturas en contingencia para este punto de venta.
-          </p>
-        ) : (
-          <ul className="flex max-h-80 flex-col gap-1 overflow-y-auto rounded-md border p-2">
-            {offline.map((i) => (
-              <li key={i.id}>
-                <label className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 hover:bg-muted/50">
-                  <input
-                    type="checkbox"
-                    className="size-4 accent-primary"
-                    checked={!!selected[i.id]}
-                    onChange={(e) => toggle(i.id, e.target.checked)}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">
-                      {formatInvoiceTitle(i)} · {i.customer.name} · {formatCurrency(i.total)}
-                    </span>
-                    <span className="text-muted-foreground text-xs">{formatDateTime(i.issue_date)}</span>
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        )}
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            disabled={!effectivePos || ids.length === 0 || sendMutation.isPending}
-            onClick={() => sendMutation.mutate()}
-          >
-            {sendMutation.isPending && <Spinner data-icon="inline-start" />}
-            Enviar {mode} ({ids.length}){selectedTotal > 0 ? ` · ${formatCurrency(selectedTotal)}` : ""}
-          </Button>
-          {lastReception && (
-            <span className="font-mono text-xs text-muted-foreground">Recepción: {lastReception}</span>
-          )}
+          <div className="p-0">
+            {offlineQuery.isPending && !!effectivePos ? (
+              <div className="flex flex-col gap-0 divide-y divide-border/50">
+                {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-12 w-full rounded-none" />)}
+              </div>
+            ) : offline.length === 0 ? (
+              <div className="p-8 text-center text-sm text-muted-foreground">
+                No hay facturas pendientes en este punto de venta.
+              </div>
+            ) : (
+              <ul className="max-h-[360px] overflow-y-auto divide-y divide-border/50 scrollbar-thin">
+                {offline.map((i) => (
+                  <li key={i.id}>
+                    <label className="flex cursor-pointer items-center gap-3 px-4 py-3 hover:bg-accent/40 transition-colors">
+                      <input
+                        type="checkbox"
+                        className="size-4 rounded-sm border-muted-foreground/30 text-primary focus:ring-primary/20"
+                        checked={!!selected[i.id]}
+                        onChange={(e) => toggle(i.id, e.target.checked)}
+                      />
+                      <div className="flex flex-1 items-center justify-between min-w-0">
+                        <div className="flex flex-col">
+                          <span className="text-sm font-medium truncate">
+                            {formatInvoiceTitle(i)} <span className="text-muted-foreground font-normal mx-1">/</span> {i.customer.name}
+                          </span>
+                          <span className="text-xs text-muted-foreground">{formatDateTime(i.issue_date)}</span>
+                        </div>
+                        <span className="text-sm font-mono tracking-tight">{formatCurrency(i.total)}</span>
+                      </div>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {/* Acción Inferior Integrada */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-border bg-muted/10 p-4">
+            <div className="text-sm">
+              <span className="text-muted-foreground">Seleccionadas:</span> <span className="font-medium">{ids.length}</span>
+              {selectedTotal > 0 && <span className="ml-3 text-muted-foreground">Total: <span className="font-medium text-foreground">{formatCurrency(selectedTotal)}</span></span>}
+            </div>
+            <Button
+              disabled={!effectivePos || ids.length === 0 || sendMutation.isPending}
+              onClick={() => sendMutation.mutate()}
+              className="w-full sm:w-auto"
+            >
+              {sendMutation.isPending ? "Enviando..." : "Enviar Selección"}
+              {!sendMutation.isPending && <ArrowRight className="ml-2 h-4 w-4" />}
+            </Button>
+          </div>
         </div>
       </div>
-      <div className="flex flex-col gap-2 rounded-lg border p-4">
-        <Label htmlFor="lote-batch">Validar lote (ID devuelto por el envío)</Label>
-        {batchIds.length > 1 && <div className="flex flex-wrap gap-2">{batchIds.map(id => <Button key={id} size="sm" variant="outline" onClick={() => setBatchId(id)}>{id}</Button>)}</div>}
-        <div className="flex gap-2">
+
+      <div className="h-px w-full bg-border/60" />
+
+      {/* Validación de Lotes */}
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-sm font-medium">Validar Lote</h2>
+          <p className="text-sm text-muted-foreground">Verifica el estado de un envío usando el código de recepción devuelto por el SIAT.</p>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2 max-w-md">
           <Input
             id="lote-batch"
-            placeholder="ID del lote"
+            placeholder="Código de recepción..."
             value={batchId}
             onChange={(e) => setBatchId(e.target.value)}
+            className="font-mono text-sm"
           />
           <Button
-            variant="outline"
+            variant="secondary"
             disabled={validateMutation.isPending || !batchId.trim()}
             onClick={() => validateMutation.mutate()}
+            className="shrink-0"
           >
-            {validateMutation.isPending && <Spinner data-icon="inline-start" />}
             Validar
           </Button>
         </div>
+
+        {batchIds.length > 0 && (
+          <div className="flex items-center gap-2 flex-wrap mt-1">
+            <span className="text-xs text-muted-foreground">Recientes:</span>
+            {batchIds.map(id => (
+              <button key={id} onClick={() => setBatchId(id)} className="text-xs font-mono bg-muted px-2 py-1 rounded hover:bg-muted/80 transition-colors">
+                {id}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )
 }
 
-/**
- * Compras: recepción de compras por punto de venta.
- */
+/** ==============================================================
+ * COMPRAS (Envío TAR.GZ) - Estilo Minimalista
+ * ============================================================== */
 export function ComprasPage() {
   const host = useDashboardHost()
   const { activeCompany } = useAuth()
@@ -267,46 +315,161 @@ export function ComprasPage() {
   const [purchaseType, setPurchaseType] = useState(1)
   const [year, setYear] = useState(() => new Date().getFullYear())
   const [month, setMonth] = useState(() => new Date().getMonth() + 1)
-  const points = useQuery({ queryKey: ["point-of-sales", companyId], queryFn: () => host.listPointsOfSale(companyId), enabled: !!companyId })
+
+  const points = useQuery({
+    queryKey: ["point-of-sales", companyId],
+    queryFn: () => host.listPointsOfSale(companyId),
+    enabled: !!companyId
+  })
+
   const effectivePos = posId || points.data?.items[0]?.id || ""
+
   const send = useMutation({
     mutationFn: async () => {
-      if (!host.enviarCompras || !file) throw new Error("Seleccioná un archivo TAR.GZ de compras")
-      if (!file.size || file.size > 5 * 1024 * 1024) throw new Error("El archivo debe contener datos y no superar 5 MB")
+      if (!host.enviarCompras || !file) throw new Error("Seleccioná un archivo TAR.GZ")
+      if (!file.size || file.size > 5 * 1024 * 1024) throw new Error("El archivo no debe superar los 5 MB")
+
       const bytes = await file.arrayBuffer()
       const hash = await crypto.subtle.digest("SHA-256", bytes)
       const hashArchivo = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("")
+
       const archivo = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result).split(",")[1])
         reader.onerror = () => reject(new Error("No se pudo leer el archivo"))
         reader.readAsDataURL(file)
       })
+
       return host.enviarCompras(effectivePos, {
-        descripcion: description.trim(), tipo_compra: purchaseType, archivo, hash_archivo: hashArchivo,
-        cantidad_facturas: count, gestion: year, periodo: month, fecha_envio: new Date().toISOString(),
+        descripcion: description.trim(),
+        tipo_compra: purchaseType,
+        archivo,
+        hash_archivo: hashArchivo,
+        cantidad_facturas: count,
+        gestion: year,
+        periodo: month,
+        fecha_envio: new Date().toISOString(),
       })
     },
-    onSuccess: result => { toast.success(result.reception_code ? `Compras recibidas: ${result.reception_code}` : "Compras enviadas"); setFile(null) },
+    onSuccess: result => {
+      toast.success(result.reception_code ? `Recibido. Código: ${result.reception_code}` : "Paquete enviado")
+      setFile(null)
+    },
     onError: error => toast.error(error.message),
   })
-  return <div className="mx-auto flex max-w-2xl flex-col gap-5">
-    <PageHeader title="Registro de compras" description="Enviá el paquete TAR.GZ preparado por tu sistema contable. Supay calcula su SHA-256 y lo transmite al SIAT." />
-    {points.isError && <QueryErrorState error={points.error} onRetry={() => points.refetch()} />}
-    <form className="grid gap-4 rounded-xl border p-5" onSubmit={e => { e.preventDefault(); send.mutate() }}>
-      <fieldset disabled={send.isPending} className="grid gap-4">
-        <div className="grid gap-2"><Label htmlFor="purchase-pos">Punto de venta</Label><Select value={effectivePos} onValueChange={v => setPosId(v ?? "")}><SelectTrigger id="purchase-pos"><SelectValue placeholder="Seleccioná un punto" /></SelectTrigger><SelectContent>{points.data?.items.map(p => <SelectItem key={p.id} value={p.id}>{formatPosShort(p)}</SelectItem>)}</SelectContent></Select></div>
-        <div className="grid gap-2"><Label htmlFor="purchase-file">Paquete TAR.GZ (máximo 5 MB)</Label><Input key={file ? "selected" : "empty"} id="purchase-file" type="file" accept=".tar.gz,.tgz" required onChange={e => setFile(e.target.files?.[0] ?? null)} /></div>
-        <div className="grid gap-2"><Label htmlFor="purchase-desc">Descripción</Label><Input id="purchase-desc" required value={description} onChange={e => setDescription(e.target.value)} /></div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="grid gap-2"><Label htmlFor="purchase-count">Cantidad de facturas</Label><Input id="purchase-count" type="number" min={1} step={1} required value={count} onChange={e => setCount(Number(e.target.value))} /></div>
-          <div className="grid gap-2"><Label htmlFor="purchase-type">Código de tipo de compra</Label><Input id="purchase-type" type="number" min={1} step={1} required value={purchaseType} onChange={e => setPurchaseType(Number(e.target.value))} /></div>
-          <div className="grid gap-2"><Label htmlFor="purchase-year">Gestión</Label><Input id="purchase-year" type="number" min={2000} step={1} required value={year} onChange={e => setYear(Number(e.target.value))} /></div>
-          <div className="grid gap-2"><Label htmlFor="purchase-month">Periodo (mes)</Label><Input id="purchase-month" type="number" min={1} max={12} step={1} required value={month} onChange={e => setMonth(Number(e.target.value))} /></div>
-        </div>
-        <Button type="submit" disabled={!effectivePos || !file || send.isPending}>{send.isPending && <Spinner />}Enviar paquete de compras</Button>
-      </fieldset>
-    </form>
-    {send.isError && <p role="alert" className="text-sm text-destructive">{send.error.message}</p>}
-  </div>
+
+  return (
+    <div className="mx-auto flex max-w-2xl flex-col gap-10 pb-12">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-xl font-semibold tracking-tight">Registro de Compras</h1>
+        <p className="text-sm text-muted-foreground">
+          Envía el paquete comprimido (.tar.gz) generado por tu sistema. Calculamos el hash automáticamente.
+        </p>
+      </div>
+
+      {points.isError && <QueryErrorState error={points.error} onRetry={() => points.refetch()} />}
+
+      <form onSubmit={e => { e.preventDefault(); send.mutate() }}>
+        <fieldset disabled={send.isPending} className="flex flex-col gap-8">
+
+          <div className="grid gap-6 sm:grid-cols-2">
+            <div className="flex flex-col gap-2">
+              <Label className="text-xs text-muted-foreground uppercase tracking-wider">Punto de Venta</Label>
+              <Select value="Seleccionar" onValueChange={v => setPosId(v ?? "")}>
+                <SelectTrigger><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
+                  <SelectContent>
+                <SelectGroup>
+                  <SelectLabel>Seleccionar POS</SelectLabel>
+                    {points.data?.items.map(p => (
+                      <SelectItem key={p.id} value={p.id}>{formatPosShort(p)}</SelectItem>
+                    ))}
+                </SelectGroup>
+                  </SelectContent>
+
+              </Select>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <Label className="text-xs text-muted-foreground uppercase tracking-wider">Descripción</Label>
+              <Input
+                required
+                placeholder="Ej. Compras Enero 2024"
+                value={description}
+                onChange={e => setDescription(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label className="text-xs text-muted-foreground uppercase tracking-wider">Archivo (TAR.GZ)</Label>
+            <div className="relative group">
+              <Input
+                key={file ? "selected" : "empty"}
+                type="file"
+                accept=".tar.gz,.tgz"
+                required
+                className="absolute inset-0 z-10 w-full h-full opacity-0 cursor-pointer"
+                onChange={e => setFile(e.target.files?.[0] ?? null)}
+              />
+              <div className={cn(
+                "flex flex-col items-center justify-center rounded-md border border-dashed p-8 transition-colors text-center",
+                file ? "border-primary bg-primary/5" : "border-border hover:border-foreground/50 hover:bg-accent/20"
+              )}>
+                {file ? (
+                  <div className="flex flex-col items-center gap-2">
+                    <div className="bg-primary/10 p-2 rounded-full text-primary">
+                      <Check className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium">{file.name}</p>
+                      <p className="text-xs text-muted-foreground">{(file.size / 1024).toFixed(1)} KB</p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                    <Upload className="h-6 w-6 mb-1" />
+                    <p className="text-sm font-medium text-foreground">Seleccionar archivo</p>
+                    <p className="text-xs">Máximo 5 MB (.tar.gz)</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-6 sm:grid-cols-4">
+            <div className="flex flex-col gap-2">
+              <Label className="text-xs text-muted-foreground uppercase tracking-wider">Cant.</Label>
+              <Input type="number" min={1} required value={count} onChange={e => setCount(Number(e.target.value))} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label className="text-xs text-muted-foreground uppercase tracking-wider">Tipo</Label>
+              <Input type="number" min={1} required value={purchaseType} onChange={e => setPurchaseType(Number(e.target.value))} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label className="text-xs text-muted-foreground uppercase tracking-wider">Mes</Label>
+              <Input type="number" min={1} max={12} required value={month} onChange={e => setMonth(Number(e.target.value))} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label className="text-xs text-muted-foreground uppercase tracking-wider">Año</Label>
+              <Input type="number" min={2000} required value={year} onChange={e => setYear(Number(e.target.value))} />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 pt-2">
+            <Button
+              type="submit"
+              className="w-full"
+              disabled={!effectivePos || !file || send.isPending}
+            >
+              {send.isPending ? "Procesando..." : "Enviar al SIAT"}
+            </Button>
+
+            {send.isError && (
+              <p className="text-sm text-destructive font-medium text-center">{send.error.message}</p>
+            )}
+          </div>
+        </fieldset>
+      </form>
+    </div>
+  )
 }

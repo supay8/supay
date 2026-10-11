@@ -14,6 +14,7 @@ export { NAV_SECTIONS, mergeNavSections, findActiveNav } from "./lib/nav-config"
 export { DashboardHostProvider, useDashboardHost } from "./host-context"
 export { AuthProvider, useAuth } from "./auth-context"
 export { DashboardExtensionsProvider, useDashboardExtensions } from "./dashboard-context"
+export { FeedbackProvider, useFeedback, openFeedbackDialog } from "./components/feedback/feedback-provider"
 
 export { createSelfHostedHost } from "./hosts/self-hosted"
 export type { SelfHostedHostOptions } from "./hosts/self-hosted"

@@ -34,6 +34,9 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>
   logout: () => void
   refreshCompanies: () => Promise<void>
+  refreshProfile: () => Promise<void>
+  updateProfile: (name: string) => Promise<void>
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>
   createCompany: (payload: CreateMyCompanyInput) => Promise<UserCompany>
   switchCompany: (companyId: string) => void
 }
@@ -144,6 +147,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await loadCompanies()
   }, [loadCompanies])
 
+  const refreshProfile = React.useCallback(async () => {
+    const current = await host.getCurrentUser()
+    setUser(current)
+  }, [host])
+
+  const updateProfile = React.useCallback(
+    async (name: string) => {
+      if (!host.updateProfile) {
+        throw new HostError(405, "NOT_SUPPORTED", "La edición del perfil aún no está disponible en el backend (falta PATCH /auth/me).")
+      }
+      const updated = await host.updateProfile({ name })
+      setUser(updated)
+    },
+    [host]
+  )
+
+  const changePassword = React.useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      if (!host.changePassword) {
+        throw new HostError(405, "NOT_SUPPORTED", "El cambio de contraseña aún no está disponible en el backend (falta PUT /auth/password).")
+      }
+      await host.changePassword({ currentPassword, newPassword })
+    },
+    [host]
+  )
+
   const createCompany = React.useCallback(
     async (payload: CreateMyCompanyInput): Promise<UserCompany> => {
       const company = await host.createMyCompany(payload)
@@ -218,6 +247,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       logout,
       refreshCompanies,
+      refreshProfile,
+      updateProfile,
+      changePassword,
       createCompany,
       switchCompany,
     }),
@@ -232,6 +264,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       logout,
       refreshCompanies,
+      refreshProfile,
+      updateProfile,
+      changePassword,
       createCompany,
       switchCompany,
     ]

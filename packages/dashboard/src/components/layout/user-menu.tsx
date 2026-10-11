@@ -1,11 +1,13 @@
 import { useNavigate } from "react-router-dom"
-import { Check, LogOut, Monitor, Moon, Settings, Sun, User } from "lucide-react"
+import { Book, Check, ChevronsUpDown, ExternalLink, LogOut, MessageSquarePlus, Monitor, Moon, Settings, Sun, User } from "lucide-react"
 
 import { useTheme } from "../../components/theme-provider"
 import { useAuth } from "../../auth-context"
+import { useFeedback } from "../../components/feedback/feedback-provider"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -22,6 +24,7 @@ export function SidebarUserMenu() {
   const navigate = useNavigate()
   const { theme, setTheme } = useTheme()
   const { user, activeCompany, logout } = useAuth()
+  const { openFeedback } = useFeedback()
 
   function handleLogout() {
     logout()
@@ -36,6 +39,7 @@ export function SidebarUserMenu() {
       : activeCompany?.role === "admin"
         ? "Administrador"
         : "Miembro"
+
   const avatarInitials = name
     .trim()
     .split(/\s+/)
@@ -46,64 +50,106 @@ export function SidebarUserMenu() {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <button
-            type="button"
-            className="hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left outline-none focus-visible:ring-2"
-            aria-label="Menú de usuario"
-          />
-        }
-      >
-        <span className="bg-primary text-primary-foreground grid size-7 shrink-0 place-items-center rounded-full text-[11px] font-semibold">
-          {avatarInitials}
-        </span>
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate text-[13px] font-medium">{name}</span>
-          <span className="text-muted-foreground truncate text-[11px]">
-            {email || roleLabel}
-          </span>
-        </span>
+      <DropdownMenuTrigger >
+        <button
+          type="button"
+          className="flex w-full items-center justify-between gap-2 overflow-hidden rounded-md p-2 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Menú de usuario"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-xs font-semibold text-primary">
+              {avatarInitials}
+            </div>
+            <div className="flex flex-col min-w-0">
+              <span className="truncate text-sm font-medium leading-tight text-foreground">
+                {name}
+              </span>
+              <span className="truncate text-xs text-muted-foreground">
+                {email || roleLabel}
+              </span>
+            </div>
+          </div>
+          <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground/50" />
+        </button>
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent side="top" align="start" className="w-56">
-        <DropdownMenuLabel>Sesión</DropdownMenuLabel>
-        <DropdownMenuItem disabled className="gap-2.5">
-          <User className="size-4" />
-          Perfil
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          className="gap-2.5"
-          onClick={() => navigate("/company")}
-        >
-          <Settings className="size-4" />
-          Configuraciones
-        </DropdownMenuItem>
+      {/* Se usa el ancho del trigger para que el menú encaje perfecto en el sidebar */}
+      <DropdownMenuContent
+        side="top"
+        align="start"
+        className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-56 rounded-lg"
+      >
+        {/* Encabezado del Dropdown (Patrón Vercel / Linear) */}
+        <DropdownMenuLabel className="p-0 font-normal">
+          <div className="flex items-center gap-3 px-2 py-2 text-left text-sm">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-xs font-semibold text-primary">
+              {avatarInitials}
+            </div>
+            <div className="grid flex-1 text-left text-sm leading-tight">
+              <span className="truncate font-semibold text-foreground">{name}</span>
+              <span className="truncate text-xs text-muted-foreground">{email || roleLabel}</span>
+            </div>
+          </div>
+        </DropdownMenuLabel>
 
         <DropdownMenuSeparator />
 
-        <DropdownMenuLabel>Apariencia</DropdownMenuLabel>
-        {THEME_OPTIONS.map((option) => (
-          <DropdownMenuItem
-            key={option.value}
-            className="gap-2.5"
-            onClick={() => setTheme(option.value)}
-          >
-            <option.icon className="size-4" />
-            {option.label}
-            {theme === option.value && (
-              <Check className="text-success ml-auto size-4" />
-            )}
+        <DropdownMenuGroup>
+          <DropdownMenuItem onClick={() => navigate("/account")} className="cursor-pointer">
+            <User className="mr-2 h-4 w-4 text-muted-foreground" />
+            Mi cuenta
           </DropdownMenuItem>
-        ))}
+          <DropdownMenuItem onClick={openFeedback} className="cursor-pointer">
+            <MessageSquarePlus className="mr-2 h-4 w-4 text-muted-foreground" />
+            Feedback
+          </DropdownMenuItem>
+          <DropdownMenuItem className="cursor-pointer">
+            <a
+              href="https://docs.supay.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex w-full items-center justify-between"
+            >
+              <div className="flex items-center gap-2">
+                <Book className="h-4 w-4 text-muted-foreground" />
+                <span>Documentación</span>
+              </div>
+              <ExternalLink className="h-4 w-4 text-muted-foreground" />
+            </a>
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
 
         <DropdownMenuSeparator />
 
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="text-xs uppercase tracking-wider text-muted-foreground font-medium">
+            Apariencia
+          </DropdownMenuLabel>
+          {THEME_OPTIONS.map((option) => (
+            <DropdownMenuItem
+              key={option.value}
+              onClick={() => setTheme(option.value)}
+              className="cursor-pointer justify-between"
+            >
+              <div className="flex items-center">
+                <option.icon className="mr-2 h-4 w-4 text-muted-foreground" />
+                {option.label}
+              </div>
+              {theme === option.value && (
+                <Check className="h-4 w-4 text-foreground" />
+              )}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
+
+        <DropdownMenuSeparator />
+
+        {/* Acción Destructiva Clara */}
         <DropdownMenuItem
-          className="gap-2.5"
           onClick={handleLogout}
+          className="cursor-pointer text-destructive focus:bg-destructive/10 focus:text-destructive"
         >
-          <LogOut className="size-4" />
+          <LogOut className="mr-2 h-4 w-4" />
           Cerrar sesión
         </DropdownMenuItem>
       </DropdownMenuContent>

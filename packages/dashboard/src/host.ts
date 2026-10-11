@@ -68,6 +68,10 @@ export interface AuthHost {
   listMyCompanies(): Promise<UserCompany[]>
   createMyCompany(payload: CreateMyCompanyInput): Promise<Company>
   logout(): void
+  /** Actualiza el perfil (nombre). Opcional: el backend puede no exponerlo aún. */
+  updateProfile?(payload: { name: string }): Promise<AuthUser>
+  /** Cambia la contraseña del usuario autenticado. Opcional. */
+  changePassword?(payload: { currentPassword: string; newPassword: string }): Promise<void>
 }
 
 export interface CompanyAdminHost {

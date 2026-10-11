@@ -116,20 +116,20 @@ type CreateInvoiceItemRequest struct {
 	SKU               string  `json:"sku,omitempty"`
 	Code              string  `json:"code,omitempty"`
 	Description       string  `json:"description,omitempty"`
-	CodigoActividad   *string `json:"codigo_actividad,omitempty"`
-	CodigoProductoSin *string `json:"codigo_producto_sin,omitempty"`
-	UnitCode          *int    `json:"unit_code,omitempty"`
+	CodigoActividad   *string `json:"codigoActividad,omitempty"`
+	CodigoProductoSin *string `json:"codigoProductoSin,omitempty"`
+	UnitCode          *int    `json:"unitCode,omitempty"`
 	Quantity          float64 `json:"quantity"`
-	UnitPrice         float64 `json:"unit_price"`
+	UnitPrice         float64 `json:"unitPrice"`
 	Discount          float64 `json:"discount,omitempty"`
 	// SectorData contiene los campos sectoriales del ítem (datos_sector_detalle)
 	// validados contra CamposDetalle del perfil del documento-sector. Opcional.
-	SectorData json.RawMessage `json:"datos_sector,omitempty"`
+	SectorData json.RawMessage `json:"datosSector,omitempty"`
 }
 
 type CreateInvoiceInlineCustomer struct {
-	DocumentType   string  `json:"document_type"`
-	DocumentNumber string  `json:"document_number"`
+	DocumentType   string  `json:"documentType"`
+	DocumentNumber string  `json:"documentNumber"`
 	Name           string  `json:"name"`
 	Complement     *string `json:"complement,omitempty"`
 }
@@ -197,8 +197,8 @@ func parseFlexibleTime(s string) (time.Time, error) {
 type CreateInvoiceRequest struct {
 	Total *float64 `json:"total,omitempty"`
 	// CompanyId es opcional: si se omite se deriva del point_of_sale_id.
-	CompanyId     string `json:"company_id,omitempty"`
-	PointOfSaleId string `json:"point_of_sale_id"`
+	CompanyId     string `json:"companyId,omitempty"`
+	PointOfSaleId string `json:"posId"`
 	// CustomerId se conserva solo para llamadas internas antiguas. La API no
 	// puede usar customers como fuente de datos fiscales.
 	CustomerId string `json:"-"`
@@ -209,30 +209,30 @@ type CreateInvoiceRequest struct {
 	// CustomerId / Customer: toda factura referencia un Customer (única
 	// fuente de verdad de los datos fiscales del receptor). El modo receiver
 	// (receptor directo sin cliente) fue eliminado.
-	ClientDocumentType   string  `json:"client_document_type,omitempty"`
-	ClientDocumentNumber string  `json:"client_document_number,omitempty"`
-	ClientName           string  `json:"client_name,omitempty"`
-	ClientEmail          string  `json:"client_email,omitempty"`
-	ClientComplement     *string `json:"client_complement,omitempty"`
-	InvoiceType          string  `json:"invoice_type,omitempty"`
-	CodigoMetodoPago     int     `json:"codigo_metodo_pago,omitempty"`
-	CodigoMoneda         int     `json:"codigo_moneda,omitempty"`
-	TipoCambio           float64 `json:"tipo_cambio,omitempty"`
+	ClientDocumentType   string  `json:"clientDocumentType,omitempty"`
+	ClientDocumentNumber string  `json:"clientDocumentNumber,omitempty"`
+	ClientName           string  `json:"clientName,omitempty"`
+	ClientEmail          string  `json:"clientEmail,omitempty"`
+	ClientComplement     *string `json:"clientComplement,omitempty"`
+	InvoiceType          string  `json:"invoiceType,omitempty"`
+	CodigoMetodoPago     int     `json:"codigoMetodoPago,omitempty"`
+	CodigoMoneda         int     `json:"codigoMoneda,omitempty"`
+	TipoCambio           float64 `json:"tipoCambio,omitempty"`
 	// CodigoDocumentoSector: documento-sector del SIAT (1 compraventa, 11
 	// educativo, 24 nota crédito/débito, ...). Si se omite se resuelve desde la
 	// actividad económica de la empresa.
-	CodigoDocumentoSector int                        `json:"codigo_documento_sector,omitempty"`
+	CodigoDocumentoSector int                        `json:"codigoDocumentoSector,omitempty"`
 	Layout                string                     `json:"layout,omitempty"`
 	Modalidad             int                        `json:"modalidad,omitempty"`
 	Archivo               string                     `json:"archivo,omitempty"`
-	HashArchivo           string                     `json:"hash_archivo,omitempty"`
+	HashArchivo           string                     `json:"hashArchivo,omitempty"`
 	Cuf                   string                     `json:"cuf,omitempty"`
-	CodigoTipoFactura     int                        `json:"codigo_tipo_factura,omitempty"`
-	NombreEstudiante      *string                    `json:"nombre_estudiante,omitempty"`
-	PeriodoFacturado      *string                    `json:"periodo_facturado,omitempty"`
-	DatosSector           json.RawMessage            `json:"datos_sector,omitempty"`
-	ReferenciaFacturaId   *string                    `json:"referencia_factura_id,omitempty"`
-	IssueDate             *FlexibleTime              `json:"issue_date,omitempty"`
+	CodigoTipoFactura     int                        `json:"codigoTipoFactura,omitempty"`
+	NombreEstudiante      *string                    `json:"nombreEstudiante,omitempty"`
+	PeriodoFacturado      *string                    `json:"periodoFacturado,omitempty"`
+	DatosSector           json.RawMessage            `json:"datosSector,omitempty"`
+	ReferenciaFacturaId   *string                    `json:"referenciaFacturaId,omitempty"`
+	IssueDate             *FlexibleTime              `json:"issueDate,omitempty"`
 	Items                 []CreateInvoiceItemRequest `json:"items"`
 	// Emit en true crea la factura y la emite al SIAT en una sola llamada.
 	Emit bool `json:"emit,omitempty"`
@@ -251,8 +251,8 @@ func cadenaOpcional(v *string) string {
 
 // CreateInvoiceReceiver deprecated: kept for test compatibility. Maps int code to string type.
 type CreateInvoiceReceiver struct {
-	DocumentType   int     `json:"document_type"`
-	DocumentNumber string  `json:"document_number"`
+	DocumentType   int     `json:"documentType"`
+	DocumentNumber string  `json:"documentNumber"`
 	Complement     *string `json:"complement,omitempty"`
 	Name           string  `json:"name"`
 	Email          *string `json:"email,omitempty"`

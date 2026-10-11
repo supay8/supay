@@ -11,10 +11,10 @@ var ErrBranchSucursalConflict = errors.New("ya existe una sucursal con este codi
 
 type Branch struct {
 	ID             string    `json:"id"`
-	CompanyID      string    `json:"company_id"`
-	CodigoSucursal int       `json:"codigo_sucursal"`
+	CompanyID      string    `json:"companyId"`
+	CodigoSucursal int       `json:"codigoSucursal"`
 	Name           string    `json:"name"`
 	Address        string    `json:"address"`
 	Active         bool      `json:"active"`
-	CreatedAt      time.Time `json:"created_at"`
+	CreatedAt      time.Time `json:"createdAt"`
 }

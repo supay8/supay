@@ -143,7 +143,7 @@ func TestV1RejectsInvalidSectorInputsAsValidationErrors(t *testing.T) {
 		change  func(*MinimalInvoiceRequest)
 		message string
 	}{
-		{"missing_reference", func(r *MinimalInvoiceRequest) { r.Sector = "47" }, "reference_invoice_id"},
+		{"missing_reference", func(r *MinimalInvoiceRequest) { r.Sector = "47" }, "referenceInvoiceId"},
 		{"missing_layout", func(r *MinimalInvoiceRequest) { r.Sector = "24" }, "layout"},
 		{"required_header", func(r *MinimalInvoiceRequest) { r.Sector = "11" }, "nombre_estudiante"},
 		{"single_item", func(r *MinimalInvoiceRequest) { r.Sector = "23"; r.Items = append(r.Items, r.Items[0]) }, "exactamente un"},

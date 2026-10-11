@@ -13,23 +13,23 @@ type CatalogItem struct {
 // SIAT (sincronizarActividades). CodigoCaeb es texto porque el SIAT lo envía
 // como cadena.
 type SiatActividad struct {
-	CodigoCaeb    string `json:"codigo_caeb"`
+	CodigoCaeb    string `json:"codigoCaeb"`
 	Descripcion   string `json:"descripcion"`
-	TipoActividad string `json:"tipo_actividad"`
+	TipoActividad string `json:"tipoActividad"`
 }
 
 // SiatLeyenda es una leyenda oficial de factura asociada a una actividad
 // económica (sincronizarListaLeyendasFactura).
 type SiatLeyenda struct {
-	CodigoActividad    string `json:"codigo_actividad"`
-	DescripcionLeyenda string `json:"descripcion_leyenda"`
+	CodigoActividad    string `json:"codigoActividad"`
+	DescripcionLeyenda string `json:"descripcionLeyenda"`
 }
 
 // SiatActividadDocSector es la relación entre una actividad económica y un
 // documento-sector del SIAT (sincronizarListaActividadesDocumentoSector). Es la
 // fuente para resolver el documento-sector con el que se emite una factura.
 type SiatActividadDocSector struct {
-	CodigoActividad       string `json:"codigo_actividad"`
-	CodigoDocumentoSector int    `json:"codigo_documento_sector"`
-	TipoDocumentoSector   string `json:"tipo_documento_sector"`
+	CodigoActividad       string `json:"codigoActividad"`
+	CodigoDocumentoSector int    `json:"codigoDocumentoSector"`
+	TipoDocumentoSector   string `json:"tipoDocumentoSector"`
 }

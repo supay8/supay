@@ -35,66 +35,66 @@ func InvoiceStatuses() string {
 
 type InvoiceItem struct {
 	ID                string  `json:"id"`
-	InvoiceId         string  `json:"invoice_id"`
+	InvoiceId         string  `json:"invoiceId"`
 	Code              string  `json:"code"`
 	Description       string  `json:"description"`
-	CodigoActividad   *string `json:"codigo_actividad,omitempty"`
-	CodigoProductoSin *string `json:"codigo_producto_sin,omitempty"`
-	UnitCode          *int    `json:"unit_code,omitempty"`
+	CodigoActividad   *string `json:"codigoActividad,omitempty"`
+	CodigoProductoSin *string `json:"codigoProductoSin,omitempty"`
+	UnitCode          *int    `json:"unitCode,omitempty"`
 	Quantity          float64 `json:"quantity"`
-	UnitPrice         float64 `json:"unit_price"`
+	UnitPrice         float64 `json:"unitPrice"`
 	Discount          float64 `json:"discount"`
 	Subtotal          float64 `json:"subtotal"`
 	// SectorData contiene los campos sectoriales del detalle (ítem) validados
 	// contra CamposDetalle del perfil del documento-sector. Opcional: un ítem
 	// sin SectorData mantiene exactamente el comportamiento anterior.
-	SectorData json.RawMessage `json:"sector_data,omitempty"`
+	SectorData json.RawMessage `json:"sectorData,omitempty"`
 }
 
 type Invoice struct {
 	ID         string `json:"id"`
-	CompanyId  string `json:"company_id"`
-	CustomerId string `json:"customer_id"`
+	CompanyId  string `json:"companyId"`
+	CustomerId string `json:"customerId"`
 	// Customer es el snapshot fiscal inmutable del receptor. CustomerId solo
 	// enlaza la fila histórica usada para analítica y no es fuente fiscal.
-	PointOfSaleId         string          `json:"point_of_sale_id"`
-	CufdId                string          `json:"cufd_id"`
-	ContingencyEventId    *string         `json:"contingency_event_id,omitempty"`
-	InvoiceNumber         int             `json:"invoice_number"`
+	PointOfSaleId         string          `json:"posId"`
+	CufdId                string          `json:"cufdId"`
+	ContingencyEventId    *string         `json:"contingencyEventId,omitempty"`
+	InvoiceNumber         int             `json:"invoiceNumber"`
 	Cuf                   *string         `json:"cuf,omitempty"`
-	EmissionType          string          `json:"emission_type"`
-	CodigoMetodoPago      int             `json:"codigo_metodo_pago"`
-	CodigoMoneda          int             `json:"codigo_moneda"`
-	TipoCambio            float64         `json:"tipo_cambio"`
-	CodigoDocumentoSector int             `json:"codigo_documento_sector"`
+	EmissionType          string          `json:"emissionType"`
+	CodigoMetodoPago      int             `json:"codigoMetodoPago"`
+	CodigoMoneda          int             `json:"codigoMoneda"`
+	TipoCambio            float64         `json:"tipoCambio"`
+	CodigoDocumentoSector int             `json:"codigoDocumentoSector"`
 	Layout                string          `json:"layout,omitempty"`
 	Modalidad             int             `json:"modalidad"`
-	CodigoTipoFactura     int             `json:"codigo_tipo_factura"`
+	CodigoTipoFactura     int             `json:"codigoTipoFactura"`
 	Archivo               string          `json:"archivo,omitempty"`
-	HashArchivo           string          `json:"hash_archivo,omitempty"`
-	NombreEstudiante      *string         `json:"nombre_estudiante,omitempty"`
-	PeriodoFacturado      *string         `json:"periodo_facturado,omitempty"`
-	SectorData            json.RawMessage `json:"sector_data,omitempty"`
-	AjustaFacturaId       *string         `json:"ajusta_factura_id,omitempty"`
-	IssueDate             time.Time       `json:"issue_date"`
+	HashArchivo           string          `json:"hashArchivo,omitempty"`
+	NombreEstudiante      *string         `json:"nombreEstudiante,omitempty"`
+	PeriodoFacturado      *string         `json:"periodoFacturado,omitempty"`
+	SectorData            json.RawMessage `json:"sectorData,omitempty"`
+	AjustaFacturaId       *string         `json:"ajustaFacturaId,omitempty"`
+	IssueDate             time.Time       `json:"issueDate"`
 	Subtotal              float64         `json:"subtotal"`
 	Discount              float64         `json:"discount"`
 	Total                 float64         `json:"total"`
 	// Xml es un artefacto transitorio devuelto por el adaptador. Nunca se
 	// persiste en PostgreSQL; su fuente canónica es object storage.
 	Xml               *string       `json:"xml,omitempty"`
-	XmlHash           *string       `json:"xml_hash,omitempty"`
-	SiatReceptionCode *string       `json:"siat_reception_code,omitempty"`
-	SiatMensajes      *string       `json:"siat_mensajes,omitempty"`
-	MotivoAnulacion   *int          `json:"motivo_anulacion,omitempty"`
-	FechaAnulacion    *time.Time    `json:"fecha_anulacion,omitempty"`
+	XmlHash           *string       `json:"xmlHash,omitempty"`
+	SiatReceptionCode *string       `json:"siatReceptionCode,omitempty"`
+	SiatMensajes      *string       `json:"siatMensajes,omitempty"`
+	MotivoAnulacion   *int          `json:"motivoAnulacion,omitempty"`
+	FechaAnulacion    *time.Time    `json:"fechaAnulacion,omitempty"`
 	Status            InvoiceStatus `json:"status"`
-	CreatedAt         time.Time     `json:"created_at"`
+	CreatedAt         time.Time     `json:"createdAt"`
 
 	Company     Company        `json:"company"`
 	Customer    Customer       `json:"customer"`
-	PointOfSale PointOfSale    `json:"point_of_sale"`
-	CufdRecord  Cufd           `json:"cufd_record"`
+	PointOfSale PointOfSale    `json:"pos"`
+	CufdRecord  Cufd           `json:"cufdRecord"`
 	Items       []InvoiceItem  `json:"items"`
 	Events      []InvoiceEvent `json:"events,omitempty"`
 }

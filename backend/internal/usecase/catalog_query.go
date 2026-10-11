@@ -47,15 +47,15 @@ type ActividadesEconomicasResult struct {
 
 // CompanyActividadesResult distingue la actividad principal de la empresa.
 type CompanyActividadesResult struct {
-	ActividadPrincipal *domain.SiatActividad   `json:"actividad_principal,omitempty"`
+	ActividadPrincipal *domain.SiatActividad   `json:"actividadPrincipal,omitempty"`
 	Actividades        []*domain.SiatActividad `json:"actividades"`
 }
 
 // DocumentoSectorItem enriquece la relación act↔sector con el nombre de Supay.
 type DocumentoSectorItem struct {
-	CodigoActividad       string `json:"codigo_actividad"`
-	CodigoDocumentoSector int    `json:"codigo_documento_sector"`
-	TipoDocumentoSector   string `json:"tipo_documento_sector"`
+	CodigoActividad       string `json:"codigoActividad"`
+	CodigoDocumentoSector int    `json:"codigoDocumentoSector"`
+	TipoDocumentoSector   string `json:"tipoDocumentoSector"`
 	Nombre                string `json:"nombre,omitempty"`
 }
 
@@ -82,21 +82,21 @@ type ProductosSinResult struct {
 // EmisionBootstrapResult agrupa catálogos pequeños para pantallas de emisión.
 type EmisionBootstrapResult struct {
 	Actividades             []*domain.SiatActividad `json:"actividades"`
-	DocumentosSector        []DocumentoSectorItem   `json:"documentos_sector"`
+	DocumentosSector        []DocumentoSectorItem   `json:"documentosSector"`
 	Leyendas                []*domain.SiatLeyenda   `json:"leyendas"`
-	TiposMoneda             []CatalogCodigoDesc     `json:"tipos_moneda"`
-	MetodosPago             []CatalogCodigoDesc     `json:"metodos_pago"`
-	UnidadesMedida          []CatalogCodigoDesc     `json:"unidades_medida"`
-	TiposDocumentoIdentidad []CatalogCodigoDesc     `json:"tipos_documento_identidad"`
-	MotivosAnulacion        []CatalogCodigoDesc     `json:"motivos_anulacion"`
+	TiposMoneda             []CatalogCodigoDesc     `json:"tiposMoneda"`
+	MetodosPago             []CatalogCodigoDesc     `json:"metodosPago"`
+	UnidadesMedida          []CatalogCodigoDesc     `json:"unidadesMedida"`
+	TiposDocumentoIdentidad []CatalogCodigoDesc     `json:"tiposDocumentoIdentidad"`
+	MotivosAnulacion        []CatalogCodigoDesc     `json:"motivosAnulacion"`
 }
 
 // SincronizacionResumen es la respuesta pública del POST de sincronización:
 // solo estado del proceso, sin ítems de catálogo.
 type SincronizacionResumen struct {
 	Success       bool                     `json:"success"`
-	CompanyID     string                   `json:"company_id"`
-	PointOfSaleID string                   `json:"point_of_sale_id"`
+	CompanyID     string                   `json:"companyId"`
+	PointOfSaleID string                   `json:"posId"`
 	Operations    []SincronizacionOpResult `json:"operations"`
 	Errors        []SincronizacionOpError  `json:"errors,omitempty"`
 	Readiness     *domain.CatalogReadiness `json:"readiness,omitempty"`

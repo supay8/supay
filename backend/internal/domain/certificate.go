@@ -17,24 +17,24 @@ const (
 // bytes P12 se persisten cifrados con AES-GCM; nunca en texto plano.
 type Certificate struct {
 	ID           string            `json:"id"`
-	CompanyId    string            `json:"company_id"`
+	CompanyId    string            `json:"companyId"`
 	Name         string            `json:"name"`
 	Type         string            `json:"type"` // P12, PEM
 	Status       CertificateStatus `json:"status"`
-	NotBefore    time.Time         `json:"not_before"`
-	NotAfter     time.Time         `json:"not_after"`
+	NotBefore    time.Time         `json:"notBefore"`
+	NotAfter     time.Time         `json:"notAfter"`
 	Issuer       string            `json:"issuer,omitempty"`
 	Subject      string            `json:"subject,omitempty"`
 	Thumbprint   string            `json:"thumbprint,omitempty"`
-	SiatUserCode string            `json:"siat_user_code,omitempty"`
-	ConfigPath   string            `json:"config_path,omitempty"`
-	RenewedFrom  *string           `json:"renewed_from,omitempty"`
-	CreatedAt    time.Time         `json:"created_at"`
-	UpdatedAt    time.Time         `json:"updated_at"`
+	SiatUserCode string            `json:"siatUserCode,omitempty"`
+	ConfigPath   string            `json:"configPath,omitempty"`
+	RenewedFrom  *string           `json:"renewedFrom,omitempty"`
+	CreatedAt    time.Time         `json:"createdAt"`
+	UpdatedAt    time.Time         `json:"updatedAt"`
 
 	// Material de firma cifrado en reposo.
 	EncryptedP12Password string `json:"-"`
-	P12StorageRef        string `json:"p12_storage_ref,omitempty"` // ref R2/local al .p12 cifrado
+	P12StorageRef        string `json:"p12StorageRef,omitempty"` // ref R2/local al .p12 cifrado
 
 	Company Company `json:"company"`
 }

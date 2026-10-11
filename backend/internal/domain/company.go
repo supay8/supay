@@ -30,22 +30,22 @@ var ErrCompanyHasDependencies = errors.New("no se puede eliminar: la empresa tie
 
 type Company struct {
 	ID                    string          `json:"id"`
-	AuthOrganizationID    string          `json:"auth_organization_id,omitempty"`
+	AuthOrganizationID    string          `json:"authOrganizationId,omitempty"`
 	Nit                   string          `json:"nit"`
-	BusinessName          string          `json:"business_name"`
+	BusinessName          string          `json:"businessName"`
 	Ambiente              SiatEnvironment `json:"ambiente"`
 	Modalidad             int             `json:"modalidad"` // 1 electrónica, 2 computarizada (default 1)
 	Municipio             string          `json:"municipio,omitempty"`
 	Direccion             string          `json:"direccion,omitempty"`
 	Telefono              string          `json:"telefono,omitempty"`
-	CodigoActividad       *string         `json:"codigo_actividad,omitempty"`
-	PiePagina             string          `json:"pie_pagina,omitempty"`
-	UsuarioSiat           string          `json:"usuario_siat,omitempty"`
-	CertificateWebhookURL string          `json:"certificate_webhook_url,omitempty"`
-	InvoiceEmailEnabled   bool            `json:"invoice_email_enabled"`
+	CodigoActividad       *string         `json:"codigoActividad,omitempty"`
+	PiePagina             string          `json:"piePagina,omitempty"`
+	UsuarioSiat           string          `json:"usuarioSiat,omitempty"`
+	CertificateWebhookURL string          `json:"certificateWebhookUrl,omitempty"`
+	InvoiceEmailEnabled   bool            `json:"invoiceEmailEnabled"`
 	// EncryptedTokenDelegado se persiste cifrado en tenant_configs y nunca se
 	// expone en respuestas JSON.
 	EncryptedTokenDelegado string    `json:"-"`
-	CreatedAt              time.Time `json:"created_at"`
-	UpdatedAt              time.Time `json:"updated_at"`
+	CreatedAt              time.Time `json:"createdAt"`
+	UpdatedAt              time.Time `json:"updatedAt"`
 }

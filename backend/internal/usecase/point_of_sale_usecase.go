@@ -18,21 +18,21 @@ func NewPointOfSaleUsecase(repo ports.PointOfSaleRepository, branch ports.Branch
 }
 
 type RegisterPointOfSaleRequest struct {
-	BranchId       string  `json:"branch_id"`
+	BranchId       string  `json:"branchId"`
 	Name           string  `json:"name"`
 	Description    string  `json:"description"`
-	TipoPuntoVenta int     `json:"tipo_punto_venta"`
+	TipoPuntoVenta int     `json:"tipoPuntoVenta"`
 	Cuis           *string `json:"cuis,omitempty"`
-	IsActive       *bool   `json:"is_active,omitempty"`
+	IsActive       *bool   `json:"isActive,omitempty"`
 }
 
 type UpdatePointOfSaleRequest struct {
-	BranchId       *string `json:"branch_id,omitempty"`
+	BranchId       *string `json:"branchId,omitempty"`
 	Name           *string `json:"name,omitempty"`
 	Description    *string `json:"description,omitempty"`
-	TipoPuntoVenta *int    `json:"tipo_punto_venta,omitempty"`
+	TipoPuntoVenta *int    `json:"tipoPuntoVenta,omitempty"`
 	Cuis           *string `json:"cuis,omitempty"`
-	IsActive       *bool   `json:"is_active,omitempty"`
+	IsActive       *bool   `json:"isActive,omitempty"`
 }
 
 func (uc *PointOfSaleUsecase) Register(req RegisterPointOfSaleRequest) (*domain.PointOfSale, error) {

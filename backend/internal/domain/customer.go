@@ -7,12 +7,12 @@ import "time"
 // factura, que conserva su propio snapshot fiscal.
 type Customer struct {
 	ID             string    `json:"id"`
-	CompanyId      string    `json:"company_id"`
-	DocumentType   string    `json:"document_type"`
-	DocumentNumber string    `json:"document_number"`
+	CompanyId      string    `json:"companyId"`
+	DocumentType   string    `json:"documentType"`
+	DocumentNumber string    `json:"documentNumber"`
 	Complement     *string   `json:"complement,omitempty"`
 	Email          *string   `json:"email,omitempty"`
 	Name           string    `json:"name"`
-	CodigoCliente  string    `json:"codigo_cliente"`
-	CreatedAt      time.Time `json:"created_at"`
+	CodigoCliente  string    `json:"codigoCliente"`
+	CreatedAt      time.Time `json:"createdAt"`
 }

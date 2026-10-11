@@ -8,8 +8,8 @@ import (
 )
 
 type CuisResultado struct {
-	Success bool `json:"success"`
-	Data    *ports.CuisResult
+	Success bool              `json:"success"`
+	Data    *ports.CuisResult `json:"data"`
 }
 
 // SolicitarCUIS fuerza la obtención de un CUIS nuevo (endpoint explícito).
@@ -29,9 +29,9 @@ func (uc *SiatUsecase) SolicitarCUIS(ctx context.Context, companyID, posID strin
 }
 
 type CufdResultado struct {
-	Company     *domain.Company
-	PointOfSale *domain.PointOfSale
-	Response    *ports.CufdResult
+	Company     *domain.Company     `json:"company"`
+	PointOfSale *domain.PointOfSale `json:"pos"`
+	Response    *ports.CufdResult   `json:"response"`
 }
 
 func (uc *SiatUsecase) SolicitarCUFD(ctx context.Context, companyID, posID string) (*CufdResultado, error) {

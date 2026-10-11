@@ -13,17 +13,17 @@ import (
 )
 
 type EventoSignificativoInput struct {
-	CodigoMotivoEvento    int    `json:"codigo_motivo_evento"`
+	CodigoMotivoEvento    int    `json:"codigoMotivoEvento"`
 	Descripcion           string `json:"descripcion"`
-	CufdEvento            string `json:"cufd_evento"`
-	FechaHoraInicioEvento string `json:"fecha_hora_inicio_evento"`
-	FechaHoraFinEvento    string `json:"fecha_hora_fin_evento"`
+	CufdEvento            string `json:"cufdEvento"`
+	FechaHoraInicioEvento string `json:"fechaHoraInicioEvento"`
+	FechaHoraFinEvento    string `json:"fechaHoraFinEvento"`
 }
 
 type EventoSignificativoResultado struct {
-	Company     *domain.Company
-	PointOfSale *domain.PointOfSale
-	Response    *ports.FiscalEventResult
+	Company     *domain.Company          `json:"company"`
+	PointOfSale *domain.PointOfSale      `json:"pos"`
+	Response    *ports.FiscalEventResult `json:"response"`
 }
 
 // RegistrarEventoSignificativo registra una contingencia ante el SIAT

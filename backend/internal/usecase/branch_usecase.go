@@ -18,14 +18,14 @@ func NewBranchUsecase(repo ports.BranchRepository, companyRepo ports.CompanyRepo
 }
 
 type CreateBranchRequest struct {
-	CompanyID      string `json:"company_id"`
-	CodigoSucursal int    `json:"codigo_sucursal"`
+	CompanyID      string `json:"companyId"`
+	CodigoSucursal int    `json:"codigoSucursal"`
 	Name           string `json:"name"`
 	Address        string `json:"address"`
 }
 
 type UpdateBranchRequest struct {
-	CodigoSucursal *int    `json:"codigo_sucursal,omitempty"`
+	CodigoSucursal *int    `json:"codigoSucursal,omitempty"`
 	Name           *string `json:"name,omitempty"`
 	Address        *string `json:"address,omitempty"`
 	Active         *bool   `json:"active,omitempty"`

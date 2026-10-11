@@ -28,20 +28,20 @@ type CreateApiKeyRequest struct {
 }
 
 type CreateApiKeyResponse struct {
-	APIKey    string `json:"api_key"`
-	KeyPrefix string `json:"key_prefix"`
+	APIKey    string `json:"apiKey"`
+	KeyPrefix string `json:"keyPrefix"`
 	ID        string `json:"id"`
 	Name      string `json:"name"`
-	CreatedAt string `json:"created_at"`
+	CreatedAt string `json:"createdAt"`
 }
 
 type ListApiKeyResponse struct {
 	ID         string  `json:"id"`
-	KeyPrefix  string  `json:"key_prefix"`
+	KeyPrefix  string  `json:"keyPrefix"`
 	Name       string  `json:"name"`
-	IsActive   bool    `json:"is_active"`
-	LastUsedAt *string `json:"last_used_at,omitempty"`
-	CreatedAt  string  `json:"created_at"`
+	IsActive   bool    `json:"isActive"`
+	LastUsedAt *string `json:"lastUsedAt,omitempty"`
+	CreatedAt  string  `json:"createdAt"`
 }
 
 func (uc *ApiKeyUsecase) Generate(tenantID, name string) (string, *domain.ApiKey, error) {
@@ -151,9 +151,9 @@ type BootstrapCompanyRequest struct {
 
 type BootstrapCompanyResponse struct {
 	Company   *domain.Company `json:"company"`
-	APIKey    string          `json:"api_key"`
-	KeyPrefix string          `json:"key_prefix"`
-	KeyID     string          `json:"key_id"`
+	APIKey    string          `json:"apiKey"`
+	KeyPrefix string          `json:"keyPrefix"`
+	KeyID     string          `json:"keyId"`
 }
 
 func (uc *ApiKeyUsecase) BootstrapCompany(req BootstrapCompanyRequest) (BootstrapCompanyResponse, error) {

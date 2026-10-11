@@ -8,9 +8,9 @@ import (
 	"github.com/brandsrx/supay/internal/adapters/siat"
 )
 
-func TestMinimalInvoiceRequestConservaPayloadExistente(t *testing.T) {
+func TestMinimalInvoiceRequestDecodesCamelCase(t *testing.T) {
 	var req MinimalInvoiceRequest
-	if err := json.Unmarshal([]byte(`{"point_of_sale_id":"pos-1","customer":{"document_type":"CI","document_number":"1234567","name":"Juan Perez"},"items":[{"sku":"SKU-001","description":"Servicio","codigo_actividad":"101010","codigo_producto_sin":5113100,"unidad_medida":58,"quantity":1,"price":100}],"invoice_type":"sale","sector":"auto","data":{}}`), &req); err != nil {
+	if err := json.Unmarshal([]byte(`{"posId":"pos-1","customer":{"documentType":"CI","documentNumber":"1234567","name":"Juan Perez"},"items":[{"sku":"SKU-001","description":"Servicio","codigoActividad":"101010","codigoProductoSin":5113100,"unidadMedida":58,"quantity":1,"price":100}],"invoiceType":"sale","sector":"auto","data":{}}`), &req); err != nil {
 		t.Fatal(err)
 	}
 	uc, _, _, _ := createTestUsecaseBuilder()

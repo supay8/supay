@@ -22,36 +22,36 @@ func NewCompanyUsecase(repo ports.CompanyRepository, cryptoSvc ports.SecretCiphe
 
 type RegisterCompanyRequest struct {
 	Nit                string                 `json:"nit"`
-	BusinessName       string                 `json:"business_name"`
-	AuthOrganizationID string                 `json:"auth_organization_id,omitempty"`
+	BusinessName       string                 `json:"businessName"`
+	AuthOrganizationID string                 `json:"authOrganizationId,omitempty"`
 	Ambiente           domain.SiatEnvironment `json:"ambiente"`
 	Modalidad          int                    `json:"modalidad,omitempty"`
-	UsuarioSiat        string                 `json:"usuario_siat,omitempty"`
+	UsuarioSiat        string                 `json:"usuarioSiat,omitempty"`
 	// Datos del emisor que viajan en la cabecera de la factura. Municipio y
 	// dirección deben coincidir con el padrón del SIAT.
 	Municipio             string  `json:"municipio,omitempty"`
 	Direccion             string  `json:"direccion,omitempty"`
 	Telefono              string  `json:"telefono,omitempty"`
-	CodigoActividad       *string `json:"codigo_actividad,omitempty"`
-	PiePagina             string  `json:"pie_pagina,omitempty"`
-	CertificateWebhookURL string  `json:"certificate_webhook_url,omitempty"`
-	InvoiceEmailEnabled   bool    `json:"invoice_email_enabled,omitempty"`
+	CodigoActividad       *string `json:"codigoActividad,omitempty"`
+	PiePagina             string  `json:"piePagina,omitempty"`
+	CertificateWebhookURL string  `json:"certificateWebhookUrl,omitempty"`
+	InvoiceEmailEnabled   bool    `json:"invoiceEmailEnabled,omitempty"`
 }
 
 type UpdateCompanyRequest struct {
 	Nit                   *string                 `json:"nit,omitempty"`
-	BusinessName          *string                 `json:"business_name,omitempty"`
+	BusinessName          *string                 `json:"businessName,omitempty"`
 	Ambiente              *domain.SiatEnvironment `json:"ambiente,omitempty"`
 	Modalidad             *int                    `json:"modalidad,omitempty"`
-	UsuarioSiat           *string                 `json:"usuario_siat,omitempty"`
+	UsuarioSiat           *string                 `json:"usuarioSiat,omitempty"`
 	Municipio             *string                 `json:"municipio,omitempty"`
 	Direccion             *string                 `json:"direccion,omitempty"`
 	Telefono              *string                 `json:"telefono,omitempty"`
-	CodigoActividad       *string                 `json:"codigo_actividad,omitempty"`
-	PiePagina             *string                 `json:"pie_pagina,omitempty"`
-	CertificateWebhookURL *string                 `json:"certificate_webhook_url,omitempty"`
-	InvoiceEmailEnabled   *bool                   `json:"invoice_email_enabled,omitempty"`
-	TokenDelegado         *string                 `json:"token_delegado,omitempty"`
+	CodigoActividad       *string                 `json:"codigoActividad,omitempty"`
+	PiePagina             *string                 `json:"piePagina,omitempty"`
+	CertificateWebhookURL *string                 `json:"certificateWebhookUrl,omitempty"`
+	InvoiceEmailEnabled   *bool                   `json:"invoiceEmailEnabled,omitempty"`
+	TokenDelegado         *string                 `json:"tokenDelegado,omitempty"`
 }
 
 func (uc *CompanyUsecase) Register(req RegisterCompanyRequest) (*domain.Company, error) {

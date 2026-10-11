@@ -38,9 +38,9 @@ type LoginRequest struct {
 
 type AuthResult struct {
 	User        *domain.User `json:"user"`
-	AccessToken string       `json:"access_token"`
-	TokenType   string       `json:"token_type"`
-	ExpiresAt   time.Time    `json:"expires_at"`
+	AccessToken string       `json:"accessToken"`
+	TokenType   string       `json:"tokenType"`
+	ExpiresAt   time.Time    `json:"expiresAt"`
 }
 
 func (uc *AuthUsecase) Signup(req SignupRequest) (*AuthResult, error) {

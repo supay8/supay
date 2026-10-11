@@ -20,24 +20,24 @@ var ErrTipoPuntoVentaInvalido = errors.New("código de tipo de punto de venta no
 
 type PointOfSale struct {
 	ID               string     `json:"id"`
-	CompanyId        string     `json:"company_id,omitempty"`
-	BranchId         string     `json:"branch_id,omitempty"`
-	CodigoSucursal   int        `json:"codigo_sucursal"`
-	CodigoPuntoVenta int        `json:"codigo_punto_venta"`
+	CompanyId        string     `json:"companyId,omitempty"`
+	BranchId         string     `json:"branchId,omitempty"`
+	CodigoSucursal   int        `json:"codigoSucursal"`
+	CodigoPuntoVenta int        `json:"codigoPuntoVenta"`
 	Name             string     `json:"name"`
 	Description      string     `json:"description"`
 	Cuis             *string    `json:"cuis,omitempty"`
-	CuisCreatedAt    *time.Time `json:"cuis_created_at,omitempty"`
-	CuisExpiresAt    *time.Time `json:"cuis_expires_at,omitempty"`
-	IsActive         bool       `json:"is_active"`
-	SiatCode         *int       `json:"siat_code,omitempty"`
+	CuisCreatedAt    *time.Time `json:"cuisCreatedAt,omitempty"`
+	CuisExpiresAt    *time.Time `json:"cuisExpiresAt,omitempty"`
+	IsActive         bool       `json:"isActive"`
+	SiatCode         *int       `json:"siatCode,omitempty"`
 	Status           string     `json:"status,omitempty"`
-	CreatedAt        time.Time  `json:"created_at"`
+	CreatedAt        time.Time  `json:"createdAt"`
 
 	// Datos del registro oficial ante el SIAT (operación registroPuntoVenta)
-	TipoPuntoVenta   *int            `json:"tipo_punto_venta,omitempty"`
-	SiatTransaccion  bool            `json:"siat_transaccion"`
-	SiatRegisteredAt *time.Time      `json:"siat_registered_at,omitempty"`
-	SiatResponse     json.RawMessage `json:"siat_response,omitempty"`
-	SiatError        *string         `json:"siat_error,omitempty"`
+	TipoPuntoVenta   *int            `json:"tipoPuntoVenta,omitempty"`
+	SiatTransaccion  bool            `json:"siatTransaccion"`
+	SiatRegisteredAt *time.Time      `json:"siatRegisteredAt,omitempty"`
+	SiatResponse     json.RawMessage `json:"siatResponse,omitempty"`
+	SiatError        *string         `json:"siatError,omitempty"`
 }

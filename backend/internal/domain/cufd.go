@@ -4,13 +4,13 @@ import "time"
 
 type Cufd struct {
 	ID            string    `json:"id"`
-	PointOfSaleID string    `json:"point_of_sale_id"`
+	PointOfSaleID string    `json:"posId"`
 	Cufd          string    `json:"cufd"`
-	ControlCode   string    `json:"control_code"`
+	ControlCode   string    `json:"controlCode"`
 	Direccion     string    `json:"direccion"`
-	CodigoQR      *string   `json:"codigo_qr,omitempty"`
-	ValidFrom     time.Time `json:"valid_from"`
-	ValidTo       time.Time `json:"valid_to"`
+	CodigoQR      *string   `json:"codigoQr,omitempty"`
+	ValidFrom     time.Time `json:"validFrom"`
+	ValidTo       time.Time `json:"validTo"`
 	Active        bool      `json:"active"`
-	CreatedAt     time.Time `json:"created_at"`
+	CreatedAt     time.Time `json:"createdAt"`
 }

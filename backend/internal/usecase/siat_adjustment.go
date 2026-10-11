@@ -28,9 +28,9 @@ type DocumentoAjusteInput struct {
 }
 
 type DocumentoAjusteResultado struct {
-	Company     *domain.Company
-	PointOfSale *domain.PointOfSale
-	Response    *ports.FiscalAdjustmentResult
+	Company     *domain.Company               `json:"company"`
+	PointOfSale *domain.PointOfSale           `json:"pos"`
+	Response    *ports.FiscalAdjustmentResult `json:"response"`
 }
 
 // EmitirDocumentoAjuste emite un documento de ajuste (nota de crédito o

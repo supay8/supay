@@ -10,11 +10,11 @@ import (
 // PaqueteInput y MasivaInput expresan únicamente la selección del consumidor.
 // Una selección omitida procesa las facturas pendientes aptas del punto de venta.
 type PaqueteInput struct {
-	FacturaIDs []string `json:"invoice_ids,omitempty"`
+	FacturaIDs []string `json:"invoiceIds,omitempty"`
 }
 
 type MasivaInput struct {
-	FacturaIDs []string `json:"invoice_ids,omitempty"`
+	FacturaIDs []string `json:"invoiceIds,omitempty"`
 }
 
 type ComprasInput struct {
@@ -37,28 +37,28 @@ type FirmaInput struct {
 }
 
 type BatchResultado struct {
-	BatchID    string                     `json:"batch_id,omitempty"`
-	InvoiceIDs []string                   `json:"invoice_ids"`
+	BatchID    string                     `json:"batchId,omitempty"`
+	InvoiceIDs []string                   `json:"invoiceIds"`
 	Status     domain.SentPackageStatus   `json:"status"`
 	Response   *ports.FiscalPackageResult `json:"response,omitempty"`
 	Error      string                     `json:"error,omitempty"`
 }
 
 type PaqueteResultado struct {
-	Batches     []BatchResultado
-	Company     *domain.Company
-	PointOfSale *domain.PointOfSale
-	Response    *ports.FiscalPackageResult
+	Batches     []BatchResultado           `json:"batches"`
+	Company     *domain.Company            `json:"company"`
+	PointOfSale *domain.PointOfSale        `json:"pos"`
+	Response    *ports.FiscalPackageResult `json:"response"`
 }
 
 type ComprasResultado struct {
-	Company     *domain.Company
-	PointOfSale *domain.PointOfSale
-	Response    *ports.FiscalPurchaseResult
+	Company     *domain.Company             `json:"company"`
+	PointOfSale *domain.PointOfSale         `json:"pos"`
+	Response    *ports.FiscalPurchaseResult `json:"response"`
 }
 
 type FirmaResultado struct {
-	Company     *domain.Company
-	PointOfSale *domain.PointOfSale
-	Response    *ports.FiscalSignResult
+	Company     *domain.Company         `json:"company"`
+	PointOfSale *domain.PointOfSale     `json:"pos"`
+	Response    *ports.FiscalSignResult `json:"response"`
 }

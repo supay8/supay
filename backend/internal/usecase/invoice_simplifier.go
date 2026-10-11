@@ -12,31 +12,30 @@ import (
 	"github.com/brandsrx/supay/internal/domain/fiscal"
 )
 
-// MinimalInvoiceRequest is the public v1 contract. Additional options are
-// optional so existing six-field clients remain compatible.
+// MinimalInvoiceRequest is the public camelCase contract for direct emission.
 type MinimalInvoiceRequest struct {
-	PointOfSaleID      string                 `json:"point_of_sale_id"`
+	PointOfSaleID      string                 `json:"posId"`
 	Customer           MinimalInvoiceCustomer `json:"customer"`
 	Items              []MinimalInvoiceItem   `json:"items"`
-	InvoiceType        string                 `json:"invoice_type,omitempty"`
+	InvoiceType        string                 `json:"invoiceType,omitempty"`
 	Sector             string                 `json:"sector,omitempty"`
 	Data               json.RawMessage        `json:"data,omitempty"`
 	Layout             string                 `json:"layout,omitempty"`
-	ReferenceInvoiceID *string                `json:"reference_invoice_id,omitempty"`
+	ReferenceInvoiceID *string                `json:"referenceInvoiceId,omitempty"`
 	Payment            *MinimalInvoicePayment `json:"payment,omitempty"`
 	Total              *float64               `json:"total,omitempty"`
 }
 
 type MinimalInvoicePayment struct {
-	MethodCode   int     `json:"method_code"`
-	CurrencyCode int     `json:"currency_code"`
-	ExchangeRate float64 `json:"exchange_rate"`
+	MethodCode   int     `json:"methodCode"`
+	CurrencyCode int     `json:"currencyCode"`
+	ExchangeRate float64 `json:"exchangeRate"`
 }
 
 type MinimalInvoiceCustomer struct {
 	ID             string  `json:"id,omitempty"`
-	DocumentType   string  `json:"document_type,omitempty"`
-	DocumentNumber string  `json:"document_number,omitempty"`
+	DocumentType   string  `json:"documentType,omitempty"`
+	DocumentNumber string  `json:"documentNumber,omitempty"`
 	Complement     *string `json:"complement,omitempty"`
 	Name           string  `json:"name,omitempty"`
 	Email          string  `json:"email,omitempty"`
@@ -45,9 +44,9 @@ type MinimalInvoiceCustomer struct {
 type MinimalInvoiceItem struct {
 	SKU               string          `json:"sku"`
 	Description       string          `json:"description"`
-	CodigoActividad   string          `json:"codigo_actividad"`
-	CodigoProductoSin int64           `json:"codigo_producto_sin"`
-	UnidadMedida      int             `json:"unidad_medida"`
+	CodigoActividad   string          `json:"codigoActividad"`
+	CodigoProductoSin int64           `json:"codigoProductoSin"`
+	UnidadMedida      int             `json:"unidadMedida"`
 	Quantity          float64         `json:"quantity"`
 	Price             float64         `json:"price"`
 	Discount          float64         `json:"discount,omitempty"`
@@ -57,25 +56,25 @@ type MinimalInvoiceItem struct {
 // InvoicePreview exposes the fields inferred by the API without persisting a
 // customer or an invoice.
 type InvoicePreview struct {
-	PointOfSaleID         string                 `json:"point_of_sale_id"`
+	PointOfSaleID         string                 `json:"posId"`
 	Customer              InvoicePreviewCustomer `json:"customer"`
 	Items                 []InvoicePreviewItem   `json:"items"`
-	InvoiceType           string                 `json:"invoice_type"`
-	CodigoDocumentoSector int                    `json:"codigo_documento_sector"`
-	CodigoMetodoPago      int                    `json:"codigo_metodo_pago"`
-	CodigoMoneda          int                    `json:"codigo_moneda"`
-	TipoCambio            float64                `json:"tipo_cambio"`
+	InvoiceType           string                 `json:"invoiceType"`
+	CodigoDocumentoSector int                    `json:"codigoDocumentoSector"`
+	CodigoMetodoPago      int                    `json:"codigoMetodoPago"`
+	CodigoMoneda          int                    `json:"codigoMoneda"`
+	TipoCambio            float64                `json:"tipoCambio"`
 	Subtotal              float64                `json:"subtotal"`
 	Total                 float64                `json:"total"`
 	Layout                string                 `json:"layout,omitempty"`
-	ReferenceInvoiceID    *string                `json:"reference_invoice_id,omitempty"`
+	ReferenceInvoiceID    *string                `json:"referenceInvoiceId,omitempty"`
 	Data                  json.RawMessage        `json:"data,omitempty"`
 }
 
 type InvoicePreviewCustomer struct {
 	ID             string  `json:"id,omitempty"`
-	DocumentType   string  `json:"document_type"`
-	DocumentNumber string  `json:"document_number"`
+	DocumentType   string  `json:"documentType"`
+	DocumentNumber string  `json:"documentNumber"`
 	Complement     *string `json:"complement,omitempty"`
 	Name           string  `json:"name"`
 	Email          string  `json:"email,omitempty"`
@@ -85,13 +84,13 @@ type InvoicePreviewItem struct {
 	SKU                   string  `json:"sku"`
 	Description           string  `json:"description"`
 	Quantity              float64 `json:"quantity"`
-	UnitPrice             float64 `json:"unit_price"`
+	UnitPrice             float64 `json:"unitPrice"`
 	Discount              float64 `json:"discount"`
 	Subtotal              float64 `json:"subtotal"`
-	CodigoActividad       string  `json:"codigo_actividad"`
-	CodigoProductoSin     int64   `json:"codigo_producto_sin"`
-	UnidadMedida          int     `json:"unidad_medida"`
-	CodigoDocumentoSector int     `json:"codigo_documento_sector"`
+	CodigoActividad       string  `json:"codigoActividad"`
+	CodigoProductoSin     int64   `json:"codigoProductoSin"`
+	UnidadMedida          int     `json:"unidadMedida"`
+	CodigoDocumentoSector int     `json:"codigoDocumentoSector"`
 }
 
 type SimplifiedInvoice struct {
@@ -119,7 +118,7 @@ func (s *InvoiceRequestSimplifier) Simplify(ctx context.Context, input MinimalIn
 
 	pointOfSaleID := strings.TrimSpace(input.PointOfSaleID)
 	if pointOfSaleID == "" {
-		return nil, domain.NewBadRequestError("point_of_sale_id es obligatorio")
+		return nil, domain.NewBadRequestError("posId es obligatorio")
 	}
 	pos, err := s.uc.posRepo.GetByID(pointOfSaleID)
 	if err != nil {
@@ -167,7 +166,7 @@ func (s *InvoiceRequestSimplifier) Simplify(ctx context.Context, input MinimalIn
 	}
 	if input.Payment != nil {
 		if input.Payment.MethodCode <= 0 || input.Payment.CurrencyCode <= 0 || input.Payment.ExchangeRate <= 0 {
-			return nil, domain.NewBadRequestError("payment requiere method_code, currency_code y exchange_rate mayores a cero")
+			return nil, domain.NewBadRequestError("payment requiere methodCode, currencyCode y exchangeRate mayores a cero")
 		}
 		request.CodigoMetodoPago = input.Payment.MethodCode
 		request.CodigoMoneda = input.Payment.CurrencyCode
@@ -205,7 +204,7 @@ func (s *InvoiceRequestSimplifier) Simplify(ctx context.Context, input MinimalIn
 			activity = strings.TrimSpace(*company.CodigoActividad)
 		}
 		if (activity == "" || item.CodigoProductoSin <= 0 || item.UnidadMedida <= 0) && !adjustmentSnapshot {
-			return nil, domain.NewBadRequestError(fmt.Sprintf("items[%d] requiere codigo_actividad, codigo_producto_sin y unidad_medida válidos", index))
+			return nil, domain.NewBadRequestError(fmt.Sprintf("items[%d] requiere codigoActividad, codigoProductoSin y unidadMedida válidos", index))
 		}
 		var sinCode string
 		var unit int
@@ -251,7 +250,7 @@ func (s *InvoiceRequestSimplifier) Simplify(ctx context.Context, input MinimalIn
 			return nil, domain.NewBadRequestError(err.Error())
 		}
 		if p.EsAjuste() && (request.ReferenciaFacturaId == nil || strings.TrimSpace(*request.ReferenciaFacturaId) == "") {
-			return nil, domain.NewBadRequestError("reference_invoice_id es obligatorio para documentos de ajuste")
+			return nil, domain.NewBadRequestError("referenceInvoiceId es obligatorio para documentos de ajuste")
 		}
 	}
 	reference, err := s.uc.autofillDocumentoAjusteDescuento(&request, company.ID)
@@ -294,13 +293,13 @@ func (s *InvoiceRequestSimplifier) Simplify(ctx context.Context, input MinimalIn
 		return nil, domain.NewBadRequestError("total es obligatorio para documentos sin detalle")
 	}
 	if profile.EsAjuste() && (request.ReferenciaFacturaId == nil || strings.TrimSpace(*request.ReferenciaFacturaId) == "") {
-		return nil, domain.NewBadRequestError("reference_invoice_id es obligatorio para documentos de ajuste")
+		return nil, domain.NewBadRequestError("referenceInvoiceId es obligatorio para documentos de ajuste")
 	}
 	if !profile.EsAjuste() && request.ReferenciaFacturaId != nil {
-		return nil, domain.NewBadRequestError("reference_invoice_id solo corresponde a documentos de ajuste")
+		return nil, domain.NewBadRequestError("referenceInvoiceId solo corresponde a documentos de ajuste")
 	}
 	if !profile.EsAjuste() && (request.InvoiceType == "credit_note" || request.InvoiceType == "debit_note") {
-		return nil, domain.NewBadRequestError("invoice_type de nota requiere un sector de documento de ajuste")
+		return nil, domain.NewBadRequestError("invoiceType de nota requiere un sector de documento de ajuste")
 	}
 	values, err := profile.PrepararDatosSector(fiscal.SolicitudFactura{DatosSector: request.DatosSector})
 	if err != nil {
@@ -374,7 +373,7 @@ func (s *InvoiceRequestSimplifier) resolveCustomer(_ string, input MinimalInvoic
 	documentNumber := strings.TrimSpace(input.DocumentNumber)
 	name := strings.TrimSpace(input.Name)
 	if documentNumber == "" || name == "" {
-		return InvoicePreviewCustomer{}, domain.NewBadRequestError("customer.document_number y customer.name son obligatorios")
+		return InvoicePreviewCustomer{}, domain.NewBadRequestError("customer.documentNumber y customer.name son obligatorios")
 	}
 	email := strings.TrimSpace(input.Email)
 	request.ClientDocumentType = documentType
@@ -415,7 +414,7 @@ func normalizeDocumentType(value string) (string, error) {
 	if result, ok := types[alias]; ok {
 		return result, nil
 	}
-	return "", domain.NewBadRequestError(fmt.Sprintf("customer.document_type %q no soportado", value))
+	return "", domain.NewBadRequestError(fmt.Sprintf("customer.documentType %q no soportado", value))
 }
 
 func normalizeInvoiceType(value string) (string, error) {
@@ -430,7 +429,7 @@ func normalizeInvoiceType(value string) (string, error) {
 	case "debit_note", "nota_debito":
 		return "debit_note", nil
 	default:
-		return "", domain.NewBadRequestError(fmt.Sprintf("invoice_type %q no soportado por el contrato mínimo", value))
+		return "", domain.NewBadRequestError(fmt.Sprintf("invoiceType %q no soportado por el contrato mínimo", value))
 	}
 }
 
@@ -483,7 +482,7 @@ func (uc *InvoiceUsecase) EmitSimplified(ctx context.Context, request MinimalInv
 		return nil, err
 	}
 	if sector == 30 {
-		return nil, domain.NewBadRequestError("el sector 30 requiere emisión masiva; use /v1/siat/masiva/{companyId}/{pointOfSaleId}")
+		return nil, domain.NewBadRequestError("el sector 30 requiere emisión masiva; use /v1/siat/bulk/{posId}")
 	}
 	invoice, err := uc.CreateSimplified(ctx, request)
 	if err != nil {
@@ -492,5 +491,10 @@ func (uc *InvoiceUsecase) EmitSimplified(ctx context.Context, request MinimalInv
 	if invoice.Status != domain.InvoicePending {
 		return invoice, nil
 	}
-	return uc.Emit(ctx, invoice.ID)
+	emitted, err := uc.Emit(ctx, invoice.ID)
+	if err != nil {
+		// Preserve the ID of the persisted invoice so callers can reconcile it.
+		return invoice, err
+	}
+	return emitted, nil
 }

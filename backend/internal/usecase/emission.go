@@ -66,7 +66,7 @@ func (uc *InvoiceUsecase) ProcessEmission(ctx context.Context, tenantID, id stri
 		return nil, err
 	}
 	if inv.CodigoDocumentoSector == 30 {
-		return nil, domain.NewBadRequestError("el sector 30 requiere emisión masiva; use /v1/siat/masiva/{companyId}/{pointOfSaleId}")
+		return nil, domain.NewBadRequestError("el sector 30 requiere emisión masiva; use /v1/siat/bulk/{posId}")
 	}
 	if inv.Status != domain.InvoicePending {
 		if inv.Status == domain.InvoiceSending {

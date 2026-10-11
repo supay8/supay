@@ -16,7 +16,7 @@ type SincronizacionOpResult struct {
 	Transaccion bool   `json:"transaccion"`
 	Codigos     int    `json:"codigos"`
 	Status      string `json:"status"`
-	RowsSaved   int    `json:"rows_saved"`
+	RowsSaved   int    `json:"rowsSaved"`
 	FechaHora   string `json:"fechaHora,omitempty"`
 }
 
@@ -26,10 +26,10 @@ type SincronizacionOpError struct {
 }
 
 type SincronizacionResultado struct {
-	Company     *domain.Company
-	PointOfSale *domain.PointOfSale
-	Operations  []SincronizacionOpResult
-	Errors      []SincronizacionOpError
+	Company     *domain.Company          `json:"company"`
+	PointOfSale *domain.PointOfSale      `json:"pos"`
+	Operations  []SincronizacionOpResult `json:"operations"`
+	Errors      []SincronizacionOpError  `json:"errors"`
 }
 
 const catalogSyncMaxAge = 24 * time.Hour

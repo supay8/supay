@@ -15,7 +15,7 @@ import (
 type CertificateInput struct {
 	Name        string `json:"name"`
 	Type        string `json:"type"` // P12
-	P12Password string `json:"p12_password"`
+	P12Password string `json:"p12Password"`
 	// P12Bytes son los bytes planos del .p12 recibidos via multipart p12_file (no JSON)
 	P12Bytes []byte `json:"-"`
 }

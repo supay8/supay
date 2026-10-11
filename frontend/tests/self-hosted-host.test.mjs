@@ -21,6 +21,30 @@ after(async () => {
   await server?.close()
 })
 
+test("self-hosted host preserves the proxy prefix for relative and absolute bases", async () => {
+  const previousWindow = globalThis.window
+  globalThis.window = { location: { origin: "https://supay.test" } }
+  try {
+    for (const baseUrl of ["/api", "https://supay.test/api/"]) {
+      const calls = []
+      const host = createSelfHostedHost({
+        baseUrl,
+        fetchImpl: async (url) => {
+          calls.push(String(url))
+          return new Response(JSON.stringify({ accessToken: "test", user: { id: "user-1" } }), {
+            headers: { "Content-Type": "application/json" },
+          })
+        },
+      })
+      await host.login("user@example.test", "password")
+      assert.equal(calls[0], "https://supay.test/api/v1/auth/login")
+    }
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+  }
+})
+
 test("self-hosted host sends session and company headers to the backend", async () => {
   const calls = []
   const host = createSelfHostedHost({
@@ -28,7 +52,7 @@ test("self-hosted host sends session and company headers to the backend", async 
     fetchImpl: async (url, options) => {
       calls.push({ url: String(url), options })
       const body = calls.length === 1
-        ? { access_token: "session-token", user: { id: "user-1" } }
+        ? { accessToken: "session-token", user: { id: "user-1" } }
         : { items: [] }
       return new Response(JSON.stringify(body), {
         status: 200,
@@ -48,7 +72,7 @@ test("self-hosted host sends session and company headers to the backend", async 
   assert.equal(calls[1].options.headers["X-Company-ID"], "company-1")
 })
 
-test("self-hosted host exposes v1 preview and SIN catalog without legacy 404s", async () => {
+test("self-hosted host rejects removed preview and reads the v1 SIN catalog", async () => {
   const calls = []
   const host = createSelfHostedHost({
     baseUrl: "http://backend.test:8081",
@@ -56,7 +80,7 @@ test("self-hosted host exposes v1 preview and SIN catalog without legacy 404s", 
       calls.push({ url: String(url), options })
       const u = String(url)
       const body = u.includes("/catalogs/productos-sin")
-        ? { items: [{ codigo_producto_sin: 1, codigo_actividad: 101010, descripcion: "Producto SIN" }], total: 1, limit: 50, offset: 0 }
+        ? { items: [{ codigoProductoSin: 1, codigoActividad: 101010, descripcion: "Producto SIN" }], total: 1, limit: 50, offset: 0 }
         : { total: 100 }
       return new Response(JSON.stringify(body), {
         status: 200,
@@ -65,23 +89,12 @@ test("self-hosted host exposes v1 preview and SIN catalog without legacy 404s", 
     },
   })
 
-  await host.previewInvoice({
-    point_of_sale_id: "pos-1",
-    customer: { document_type: "CI", document_number: "1", name: "Test" },
-    items: [{
-      sku: "SKU-1",
-      description: "Producto SIN",
-      codigo_producto_sin: 1,
-      unidad_medida: 58,
-      quantity: 1,
-      price: 10,
-    }],
-  })
-  assert.ok(calls[0].url.endsWith("/v1/invoices/preview"))
+  assert.throws(() => host.previewInvoice({}), /previsualización/)
+  assert.equal(calls.length, 0)
 
   const sin = await host.listSinProducts("company-1", "test")
   assert.equal(sin.items.length, 1)
-  assert.ok(calls[1].url.includes("/v1/companies/company-1/catalogs/productos-sin"))
+  assert.ok(calls[0].url.includes("/v1/companies/company-1/catalogs/productos-sin"))
 
   assert.throws(() => host.createCustomer({ name: "x" }), /POST \/customers/)
   assert.throws(() => host.createProduct({ name: "x" }), /POST \/products/)
@@ -184,8 +197,216 @@ test("dashboard critical flow emits, checks, downloads, and annuls with the v1 c
     "/v1/invoices/invoice-1/annul",
   ])
   assert.equal(calls[0].options.headers["Idempotency-Key"], undefined)
-  assert.equal(calls[4].options.body, JSON.stringify({ codigo_motivo: 90 }))
+  assert.equal(calls[4].options.body, JSON.stringify({ codigoMotivo: 90 }))
   for (const call of calls) {
     assert.equal(call.options.headers["X-API-Key"], "sup_pilot_secret")
   }
+})
+
+test("v1 credentials take precedence and logout removes every credential", async () => {
+  const calls = []
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", apiKey: "old-company-key", fetchImpl: async (url, options) => {
+    calls.push({ url: String(url), options })
+    return Response.json(String(url).endsWith("/login") ? { accessToken: "human-session", user: { id: "u" } } : { items: [] })
+  } })
+  await host.login("admin@test.invalid", "test")
+  host.setActiveCompanyId("company-2")
+  await host.listBranches("company-2")
+  assert.equal(calls[1].options.headers.Authorization, "Bearer human-session")
+  assert.equal(calls[1].options.headers["X-API-Key"], undefined)
+  assert.equal(new URL(calls[1].url).searchParams.get("companyId"), "company-2")
+  assert.equal(calls[1].options.cache, "no-store")
+  assert.equal(calls[1].options.redirect, "error")
+  host.logout()
+  await host.listMyCompanies()
+  assert.equal(host.getApiKey(), "")
+  assert.equal(host.getActiveCompanyId(), "")
+  assert.equal(calls[2].options.headers.Authorization, undefined)
+})
+
+test("v1 serializes nested invoice fields while preserving arbitrary fiscal data", async () => {
+  let payload
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async (_url, options) => {
+    payload = JSON.parse(options.body)
+    return Response.json({ id: "invoice-1", posId: "p", issueDate: "2026-10-10", siatMensajes: [{ codigo: 1, descripcion: "OK" }] })
+  } })
+  const invoice = await host.emitInvoiceDirect({
+    point_of_sale_id: "p", invoice_type: "sale", customer: { document_type: "ci", document_number: "123", name: "Ada" },
+    items: [{ sku: "s", description: "Item", codigo_producto_sin: 1, unidad_medida: 58, price: 5, quantity: 1, data: { codigo_especial: "unchanged" } }],
+    data: { campoFiscal: 1, campo_especial: 2 }, payment: { method_code: 1, currency_code: 1, exchange_rate: 1 },
+  })
+  assert.equal(payload.posId, "p")
+  assert.equal(payload.customer.documentType, "ci")
+  assert.equal(payload.items[0].codigoProductoSin, 1)
+  assert.deepEqual(payload.items[0].data, { codigo_especial: "unchanged" })
+  assert.deepEqual(payload.data, { campoFiscal: 1, campo_especial: 2 })
+  assert.deepEqual(payload.payment, { methodCode: 1, currencyCode: 1, exchangeRate: 1 })
+  assert.equal(invoice.point_of_sale_id, "p")
+  assert.deepEqual(invoice.siat_mensajes, [{ codigo: 1, descripcion: "OK" }])
+})
+
+test("company invoice overview aggregates required POS queries, pages, filters and sorts", async () => {
+  const calls = []
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async url => {
+    const parsed = new URL(url)
+    calls.push(parsed)
+    if (parsed.pathname === "/v1/pos") {
+      assert.equal(parsed.searchParams.get("companyId"), "c")
+      return Response.json({ items: [{ id: "p1" }, { id: "p2" }] })
+    }
+    const pos = parsed.searchParams.get("posId")
+    assert.ok(pos)
+    assert.equal(parsed.searchParams.get("status"), null)
+    const offset = Number(parsed.searchParams.get("offset"))
+    const item = { id: `${pos}-${offset}`, posId: pos, invoiceNumber: offset + 1, issueDate: pos === "p2" ? "2026-10-10" : "2026-10-09", status: offset ? "CANCELLED" : "OFFLINE", customer: { name: "Ada" }, total: 10 }
+    return Response.json({ items: [item], total: pos === "p1" ? 2 : 1, limit: 1, offset })
+  } })
+  host.setActiveCompanyId("c")
+  const result = await host.listInvoices({ status: ["OFFLINE", "ACCEPTED"], q: "ada", limit: 1, offset: 0 })
+  assert.equal(result.total, 2)
+  assert.equal(result.items[0].id, "p2-0")
+  assert.equal(calls.length, 4)
+})
+
+test("v1 SIAT routes use batch IDs, surface partial failures and submit purchases metadata", async () => {
+  const calls = []
+  let fail = false
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async (url, options) => {
+    calls.push({ path: new URL(url).pathname, options })
+    return Response.json({ batches: [{ batchId: "internal-batch", invoiceIds: ["i"], ...(fail ? { error: "SIAT down" } : {}) }], response: { codigoRecepcion: "receipt", transaccion: true } })
+  } })
+  const sent = await host.enviarPaquete("p", { invoice_ids: ["i"] })
+  assert.deepEqual(sent.batch_ids, ["internal-batch"])
+  assert.equal(sent.reception_code, "receipt")
+  await host.validarPaquete(sent.batch_ids[0])
+  await host.sincronizar("p")
+  await host.registrarEventoSignificativo("p", { codigoMotivoEvento: 1 })
+  await host.enviarMasiva("p", { invoice_ids: ["i"] })
+  await host.validarMasiva("internal-batch")
+  const purchase = { descripcion: "Octubre", tipo_compra: 1, archivo: "base64", hash_archivo: "sha256", cantidad_facturas: 1, gestion: 2026, periodo: 10, fecha_envio: "2026-10-10T00:00:00Z" }
+  await host.enviarCompras("p", purchase)
+  assert.deepEqual(calls.map(c => c.path), ["/v1/siat/packages/p", "/v1/siat/packages/internal-batch/validate", "/v1/siat/sync/p", "/v1/siat/events/p", "/v1/siat/bulk/p", "/v1/siat/bulk/internal-batch/validate", "/v1/siat/purchases/p"])
+  assert.deepEqual(JSON.parse(calls[0].options.body), { invoiceIds: ["i"] })
+  assert.equal(JSON.parse(calls[6].options.body).hashArchivo, "sha256")
+  assert.equal(JSON.parse(calls[6].options.body).invoiceIds, undefined)
+  fail = true
+  await assert.rejects(host.enviarPaquete("p", { invoice_ids: ["i"] }), { code: "SIAT_REJECTED" })
+})
+
+test("API errors retain field, corrective action and existing invoice identity", async () => {
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async () => Response.json({ error: {
+    code: "SIAT_UNAVAILABLE", message: "No se pudo emitir", field: "items[].sku", accion: "Consulte la factura", invoiceId: "created-invoice", sugerencias: ["No duplicar"],
+  } }, { status: 503 }) })
+  await assert.rejects(host.getInvoice("i"), error => error.code === "SIAT_UNAVAILABLE" && error.invoiceId === "created-invoice" && error.field === "items[].sku" && error.action === "Consulte la factura")
+})
+
+test("catalogs and certificates use camelCase responses and multipart stays intact", async () => {
+  const calls = []
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async (url, options) => {
+    calls.push({ path: new URL(url).pathname, options })
+    if (String(url).endsWith("/sectors")) return Response.json([{ codigo: 24, nombre: "Nota", layout: "nota_credito_debito", camposDatosSector: [{ json: "referencia", etiqueta: "Referencia", requerido: true, tipo: "string" }] }])
+    if (String(url).includes("certificates")) return Response.json({ data: { id: "cert", isActive: true, notAfter: "2027-01-01" } })
+    return Response.json({ items: [{ codigoCaeb: "620100", descripcion: "Servicios" }] })
+  } })
+  const activities = await host.listEconomicActivities("c")
+  assert.equal(activities[0].codigo_caeb, "620100")
+  const sectors = await host.listSectores("c")
+  assert.equal(sectors[0].label, "Nota")
+  assert.equal(sectors[0].campos[0].clave, "referencia")
+  const cert = await host.uploadCertificate("c", { file: new File(["certificate"], "test.p12"), password: "private" })
+  assert.equal(cert.is_active, true)
+  assert.equal(calls[2].options.headers["Content-Type"], undefined)
+  assert.equal(calls[2].options.body.get("p12_password"), "private")
+  assert.equal(calls[2].options.body.get("p12_file").name, "test.p12")
+})
+
+test("administrative adapter covers company, POS, branch, certificates, catalog and SIAT resources", async () => {
+  const calls = []
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async (url, options) => {
+    calls.push(`${options.method} ${new URL(url).pathname}`)
+    return Response.json({ items: [], data: { id: "cert" } })
+  } })
+  await host.getCompanyByNit("123456")
+  await host.createMyCompany({ nit: "123456", business_name: "Demo" })
+  await host.updateCompany("c", { business_name: "New" })
+  await host.deleteCompany("c")
+  await host.getBranch("b")
+  await host.createBranch({ company_id: "c", name: "Central", codigo_sucursal: 0 })
+  await host.updateBranch("b", { name: "Central" })
+  await host.deleteBranch("b")
+  await host.listPointsOfSale("c")
+  await host.getPointOfSale("p")
+  await host.createPointOfSale({ branch_id: "b", description: "Main" })
+  await host.updatePointOfSale("p", { is_active: false })
+  await host.deletePointOfSale("p")
+  await host.listCustomers("c")
+  await host.getCustomer("customer")
+  await host.listCertificates("c")
+  await host.getActiveCertificate("c")
+  await host.updateCertificate("c", "cert", { file: new File(["certificate"], "renewal.p12"), password: "private" })
+  await host.revokeCertificate("c", "cert")
+  await host.getCompanyActivities("c")
+  await host.getCompanyCatalog("c", "metodos-pago")
+  await host.getSectorProfile(24)
+  await host.getSiatCatalog("unidadMedida")
+  await host.setupPointOfSale("p")
+  await host.requestCuis("p")
+  await host.requestCufd("p")
+  await host.signXml("p", "<factura/>")
+  await host.emitAdjustment("p", { tipoNota: 1 })
+  assert.deepEqual(calls, [
+    "GET /v1/companies", "POST /v1/auth/companies", "PATCH /v1/companies/c", "DELETE /v1/companies/c",
+    "GET /v1/branches/b", "POST /v1/branches", "PUT /v1/branches/b", "DELETE /v1/branches/b",
+    "GET /v1/pos", "GET /v1/pos/p", "POST /v1/pos", "PATCH /v1/pos/p", "DELETE /v1/pos/p",
+    "GET /v1/customers", "GET /v1/customers/customer", "GET /v1/companies/c/certificates", "GET /v1/companies/c/certificates/active", "PATCH /v1/companies/c/certificates/cert", "DELETE /v1/companies/c/certificates/cert",
+    "GET /v1/companies/c/actividades-economicas", "GET /v1/companies/c/catalogs/metodos-pago", "GET /v1/catalogs/perfiles-documento-sector/24", "GET /v1/siat/catalogs/unidadMedida",
+    "POST /v1/siat/setup/p", "POST /v1/siat/cuis/p", "POST /v1/siat/cufd/p", "POST /v1/siat/sign/p", "POST /v1/siat/adjustments/p",
+  ])
+  const before = calls.length
+  assert.throws(() => host.bootstrapCompany({}), /Creá la empresa/)
+  assert.throws(() => host.createDraft({}), /emite directamente/)
+  assert.throws(() => host.emitInvoice("i"), /estado SIAT/)
+  assert.equal(calls.length, before)
+})
+
+test("browser credentials stay in session storage and legacy persistent secrets are removed", async () => {
+  const previous = { window: globalThis.window, localStorage: globalThis.localStorage, sessionStorage: globalThis.sessionStorage }
+  const storage = () => {
+    const values = new Map()
+    return { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) }
+  }
+  globalThis.localStorage = storage()
+  globalThis.sessionStorage = storage()
+  globalThis.window = { location: { origin: "https://panel.test" } }
+  localStorage.setItem("supay_api_key", "legacy-key")
+  localStorage.setItem("supay_access_token", "legacy-token")
+  try {
+    const module = await server.ssrLoadModule(new URL("../../packages/dashboard/src/hosts/self-hosted.ts?browser-storage", import.meta.url).pathname + "?browser-storage")
+    const host = module.createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async () => Response.json({ accessToken: "session-only", user: { id: "u" } }) })
+    assert.equal(localStorage.getItem("supay_api_key"), null)
+    assert.equal(localStorage.getItem("supay_access_token"), null)
+    await host.login("user@test.invalid", "password")
+    assert.equal(sessionStorage.getItem("supay_access_token"), "session-only")
+    assert.equal(localStorage.getItem("supay_access_token"), null)
+    host.logout()
+    assert.equal(sessionStorage.getItem("supay_access_token"), null)
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[key]
+      else globalThis[key] = value
+    }
+  }
+})
+
+test("date filters follow Bolivia days and failed synchronization is never reported as successful", async () => {
+  let requested
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async url => {
+    requested = new URL(url)
+    if (requested.pathname.includes("/sync/")) return Response.json({ success: false, errors: [{ operation: "catalog", error: "No disponible" }] })
+    return Response.json({ items: [], total: 0 })
+  } })
+  await host.listInvoices({ point_of_sale_id: "p", from: "2026-10-10", to: "2026-10-10" })
+  assert.equal(requested.searchParams.get("from"), "2026-10-10T04:00:00.000Z")
+  assert.equal(requested.searchParams.get("to"), "2026-10-11T03:59:59.999Z")
+  await assert.rejects(host.sincronizar("p"), { code: "SIAT_REJECTED" })
 })

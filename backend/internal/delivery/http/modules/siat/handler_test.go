@@ -17,6 +17,8 @@ import (
 )
 
 type mockSiatService struct {
+	validarComprasFunc               func(context.Context, string, string, usecase.ComprasValidacionInput) (*usecase.ComprasResultado, error)
+	anularCompraFunc                 func(context.Context, string, string, usecase.CompraAnulacionInput) (*usecase.ComprasResultado, error)
 	solicitarCUISFunc                func(context.Context, string, string) (*usecase.CuisResultado, error)
 	solicitarCUFDFunc                func(context.Context, string, string) (*usecase.CufdResultado, error)
 	registrarEventoFunc              func(context.Context, string, string, usecase.EventoSignificativoInput) (*usecase.EventoSignificativoResultado, error)
@@ -34,6 +36,14 @@ type mockSiatService struct {
 	catalogReadinessFunc             func(string, string) (*domain.CatalogReadiness, error)
 	listCatalogFunc                  func(string, string) (any, error)
 	emitirDocumentoAjusteFunc        func(context.Context, string, string, usecase.DocumentoAjusteInput) (*usecase.DocumentoAjusteResultado, error)
+}
+
+func (m *mockSiatService) ValidarCompras(ctx context.Context, companyID, posID string, body usecase.ComprasValidacionInput) (*usecase.ComprasResultado, error) {
+	return m.validarComprasFunc(ctx, companyID, posID, body)
+}
+
+func (m *mockSiatService) AnularCompra(ctx context.Context, companyID, posID string, body usecase.CompraAnulacionInput) (*usecase.ComprasResultado, error) {
+	return m.anularCompraFunc(ctx, companyID, posID, body)
 }
 
 func responseObjectID(response map[string]any, key string) string {

@@ -371,7 +371,7 @@
       ]
     },
     {
-      "name": "Etapa XI - Recepción de compras",
+      "name": "Etapa XII - Recepción de compras",
       "item": [
         {
           "name": "Enviar paquete de compras (recepcionPaqueteCompras)",
@@ -384,22 +384,22 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/siat/purchases/{{companyId}}/{{posId}}",
+              "raw": "{{baseUrl}}/v1/siat/purchases/{{posId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
+                "v1",
                 "siat",
                 "purchases",
-                "{{companyId}}",
                 "{{posId}}"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"descripcion\": \"RECEPCIÓN - INTERNO/ACTIVIDADES GRAVADAS\",\n  \"tipoCompra\": 1,\n  \"archivo\": \"<base64 del TAR.GZ con los registros de compra>\",\n  \"hashArchivo\": \"<SHA-256 del archivo>\",\n  \"cantidadFacturas\": 2,\n  \"gestion\": 2026,\n  \"periodo\": 8,\n  \"fechaEnvio\": \"2026-08-14T10:30:00\"\n}"
+              "raw": "{\n  \"descripcion\": \"RECEPCIÓN - INTERNO/ACTIVIDADES GRAVADAS\",\n  \"tipoCompra\": 1,\n  \"archivo\": \"<base64 del TAR.GZ con un XML registroCompra por factura>\",\n  \"hashArchivo\": \"<SHA-256 del TAR.GZ>\",\n  \"cantidadFacturas\": 2,\n  \"gestion\": 2026,\n  \"periodo\": 8,\n  \"fechaEnvio\": \"2026-08-14T10:30:00-04:00\"\n}"
             },
-            "description": "Registra un paquete de facturas de compras (recepcionPaqueteCompras). La solicitud envía: codigoAmbiente=2, archivo, periodo, codigoSistema, hashArchivo, codigoSucursal=0 (no aplica punto de venta), cantidadFacturas (menor a 10), gestion, cuis, fechaEnvio, codigoPuntoVenta=0 (no aplica), nit, cufd. La identidad del contribuyente se toma de la empresa/punto de venta; descripcion y tipoCompra quedan documentados en el lote (el SIAT los recibe dentro de los registros del archivo, no en la solicitud SOAP)."
+            "description": "Registra un paquete de XMLs registroCompra (recepcionPaqueteCompras), validados contra el XSD del SIN y empaquetados en TAR.GZ/Base64. X-API-Key identifica a la empresa. codigoSucursal y codigoPuntoVenta corresponden al POS solicitado y a sus CUIS/CUFD; se envía 0 solo cuando el POS es 0. Las credenciales se renuevan automáticamente cuando falta vigencia. La API admite lotes de 1 a 9 XMLs; hashArchivo es el SHA-256 de los bytes comprimidos. descripcion y tipoCompra no se envían como campos SOAP: tipoCompra está dentro de cada XML. Una recepción confirmada devuelve transaccion=true y codigo_recepcion; en piloto se verificó codigo_estado=5152, mensaje 2220 (Archivo registrado con éxito)."
           }
         }
       ]

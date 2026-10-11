@@ -3,14 +3,14 @@ package usecase
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/brandsrx/supay/internal/domain"
 	"github.com/brandsrx/supay/internal/ports"
 )
 
 // EnviarCompras registra en el SIAT un paquete de facturas de compras
-// (recepcionPaqueteCompras, Etapa XI). codigoPuntoVenta no aplica en el
-// servicio de compras.
+// (recepcionPaqueteCompras, Etapa XII) conservando la identidad fiscal del POS.
 func (uc *SiatUsecase) EnviarCompras(ctx context.Context, companyID, posID string, body ComprasInput) (*ComprasResultado, error) {
 	if err := uc.requireService(); err != nil {
 		return nil, err
@@ -23,12 +23,15 @@ func (uc *SiatUsecase) EnviarCompras(ctx context.Context, companyID, posID strin
 	if err != nil {
 		return nil, err
 	}
-	if pointOfSale.Cuis == nil || *pointOfSale.Cuis == "" {
-		return nil, domain.NewConflictError("El punto de venta no tiene CUIS activo")
+	if uc.credentials == nil {
+		return nil, domain.NewConflictError("El servicio de credenciales no está configurado")
 	}
-	cufd, err := uc.cufdRepo.GetActiveByPos(pointOfSale.ID)
+	if err := uc.credentials.EnsureCuis(ctx, company, pointOfSale); err != nil {
+		return nil, err
+	}
+	cufd, err := uc.credentials.EnsureCufd(ctx, company, pointOfSale)
 	if err != nil {
-		return nil, domain.NewConflictError("El punto de venta no tiene CUFD vigente")
+		return nil, err
 	}
 
 	req := ports.FiscalPurchase{
@@ -38,7 +41,7 @@ func (uc *SiatUsecase) EnviarCompras(ctx context.Context, companyID, posID strin
 		CodigoSistema:    "",
 		Nit:              company.Nit,
 		CodigoSucursal:   pointOfSale.CodigoSucursal,
-		CodigoPuntoVenta: 0,
+		CodigoPuntoVenta: pointOfSale.CodigoPuntoVenta,
 		Cuis:             *pointOfSale.Cuis,
 		Cufd:             cufd.Cufd,
 		Archivo:          body.Archivo,
@@ -57,7 +60,24 @@ func (uc *SiatUsecase) EnviarCompras(ctx context.Context, companyID, posID strin
 	if err != nil {
 		return nil, err
 	}
-	uc.persistSentPackage(company, pointOfSale, result.CodigoRecepcion, domain.PackageTypeCompras, 19, 0, body.CantidadFacturas)
+	if result.Transaccion && strings.TrimSpace(result.CodigoRecepcion) != "" {
+		if uc.sentPackageRepo == nil {
+			return nil, domain.NewConflictError("Compra recibida por SIAT (" + result.CodigoRecepcion + "), pero no hay repositorio para conservar la recepción")
+		}
+		// Estos códigos son metadatos internos requeridos por la base; no se
+		// envían al servicio de compras. Se conserva la identidad fiscal real.
+		pkg := &domain.SentPackage{
+			CompanyId: company.ID, PointOfSaleId: pointOfSale.ID,
+			CodigoRecepcion: result.CodigoRecepcion, Type: domain.PackageTypeCompras,
+			CodigoDocumentoSector: 19, CodigoTipoFactura: 1, CodigoEmision: 1,
+			CantidadFacturas: body.CantidadFacturas, HashArchivo: body.HashArchivo,
+			Cuis: *pointOfSale.Cuis, Cufd: cufd.Cufd,
+			Status: domain.PackageStatusPending, SentAt: time.Now(),
+		}
+		if err := uc.sentPackageRepo.Create(pkg); err != nil {
+			return nil, domain.NewConflictError("Compra recibida por SIAT (" + result.CodigoRecepcion + "), pero no se pudo conservar la recepción; no reenvíe el paquete")
+		}
+	}
 	return &ComprasResultado{Company: company, PointOfSale: pointOfSale, Response: &result}, nil
 }
 

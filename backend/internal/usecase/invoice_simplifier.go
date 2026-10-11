@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 
@@ -120,6 +121,7 @@ func (s *InvoiceRequestSimplifier) Simplify(ctx context.Context, input MinimalIn
 	if pointOfSaleID == "" {
 		return nil, domain.NewBadRequestError("posId es obligatorio")
 	}
+	log.Println("pointOfSaleID:", pointOfSaleID)
 	pos, err := s.uc.posRepo.GetByID(pointOfSaleID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {

@@ -25,8 +25,9 @@ func TestEnviarComprasPayload(t *testing.T) {
     <recepcionPaqueteComprasResponse>
       <RespuestaServicioFacturacion>
         <transaccion>true</transaccion>
-        <codigoEstado>904</codigoEstado>
-        <codigoRecepcion>RCV-ETAPA-XI</codigoRecepcion>
+        <codigoEstado>5152</codigoEstado>
+        <codigoRecepcion>RCV-ETAPA-XII</codigoRecepcion>
+        <mensajesList><codigo>2220</codigo><descripcion>Archivo registrado con éxito.</descripcion></mensajesList>
       </RespuestaServicioFacturacion>
     </recepcionPaqueteComprasResponse>
   </soapenv:Body>
@@ -43,7 +44,7 @@ func TestEnviarComprasPayload(t *testing.T) {
 		CodigoSistema:    "SYS-123",
 		Nit:              "1020304050",
 		CodigoSucursal:   0,
-		CodigoPuntoVenta: 0,
+		CodigoPuntoVenta: 1,
 		Cuis:             "CUIS-TEST-001",
 		Cufd:             "CUFD-TEST-001",
 		Archivo:          "H4sIAAAAAAACA...",
@@ -65,11 +66,14 @@ func TestEnviarComprasPayload(t *testing.T) {
 	if !result.Transaccion {
 		t.Fatal("se esperaba transaccion=true")
 	}
-	if result.CodigoEstado != 904 {
-		t.Fatalf("se esperaba codigoEstado 904, got %d", result.CodigoEstado)
+	if result.CodigoEstado != 5152 {
+		t.Fatalf("se esperaba codigoEstado 5152, got %d", result.CodigoEstado)
 	}
-	if result.CodigoRecepcion != "RCV-ETAPA-XI" {
+	if result.CodigoRecepcion != "RCV-ETAPA-XII" {
 		t.Fatalf("unexpected codigoRecepcion: %q", result.CodigoRecepcion)
+	}
+	if len(result.Mensajes) != 1 || result.Mensajes[0].Codigo != 2220 {
+		t.Fatalf("mensajes de recepción inesperados: %+v", result.Mensajes)
 	}
 
 	for _, want := range []string{
@@ -78,7 +82,7 @@ func TestEnviarComprasPayload(t *testing.T) {
 		"<codigoAmbiente>2</codigoAmbiente>",
 		"<codigoSistema>SYS-123</codigoSistema>",
 		"<codigoSucursal>0</codigoSucursal>",
-		"<codigoPuntoVenta>0</codigoPuntoVenta>",
+		"<codigoPuntoVenta>1</codigoPuntoVenta>",
 		"<cuis>CUIS-TEST-001</cuis>",
 		"<cufd>CUFD-TEST-001</cufd>",
 		"<nit>1020304050</nit>",
@@ -136,9 +140,9 @@ func TestEnviarComprasValidaLimite(t *testing.T) {
 	svc := newTestService(t, "http://localhost:9999")
 
 	req := validSolicitudCompras()
-	req.CantidadFacturas = 10
+	req.CantidadFacturas = MaxFacturasCompras + 1
 	if _, err := svc.EnviarCompras(t.Context(), req); err == nil {
-		t.Fatal("se esperaba error: cantidadFacturas debe ser menor a 10")
+		t.Fatal("se esperaba error: cantidadFacturas supera el límite")
 	}
 }
 
@@ -157,13 +161,18 @@ func TestEnviarComprasValidaPeriodo(t *testing.T) {
 	}
 }
 
-func TestEnviarComprasValidaPuntoVenta(t *testing.T) {
+func TestEnviarComprasRechazaCodigosNegativos(t *testing.T) {
 	svc := newTestService(t, "http://localhost:9999")
 
 	req := validSolicitudCompras()
-	req.CodigoPuntoVenta = 1
+	req.CodigoPuntoVenta = -1
 	if _, err := svc.EnviarCompras(t.Context(), req); err == nil {
-		t.Fatal("se esperaba error: codigoPuntoVenta no aplica (debe ser 0)")
+		t.Fatal("se esperaba error: codigoPuntoVenta negativo")
+	}
+	req.CodigoPuntoVenta = 0
+	req.CodigoSucursal = -1
+	if _, err := svc.EnviarCompras(t.Context(), req); err == nil {
+		t.Fatal("se esperaba error: codigoSucursal negativo")
 	}
 }
 

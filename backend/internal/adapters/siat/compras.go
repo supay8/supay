@@ -10,13 +10,12 @@ import (
 	"github.com/ron86i/go-siat/v2/pkg/models"
 )
 
-// MaxFacturasCompras es el tope de facturas por paquete de compras que admite el
-// SIN (cantidadFacturas menor a 10).
-const MaxFacturasCompras = 9
+// MaxFacturasCompras es el límite de facturas por paquete expuesto por este adaptador.
+const MaxFacturasCompras = 500
 
 // SolicitudCompras agrupa los datos de un paquete de facturas de compras para
-// recepcionPaqueteCompras. codigoPuntoVenta no aplica para el servicio de
-// compras del SIAT (debe ser 0); la identidad del contribuyente
+// recepcionPaqueteCompras. codigoPuntoVenta debe corresponder al CUIS y CUFD
+// utilizados (0 cuando no se utiliza un punto de venta); la identidad del contribuyente
 // (codigoAmbiente, codigoSistema, nit) se inyecta con withDynamicConfig.
 // Descripcion y TipoCompra son informativos del lote: el SIAT los recibe dentro
 // de los registros del archivo, no en la solicitud SOAP.
@@ -28,7 +27,7 @@ type SolicitudCompras struct {
 	CodigoSistema  string `json:"codigoSistema"`
 	Nit            string `json:"nit"`
 	CodigoSucursal int    `json:"codigoSucursal"`
-	// CodigoPuntoVenta no aplica en compras; el SIAT exige 0.
+	// CodigoPuntoVenta identifica el punto de venta de las credenciales.
 	CodigoPuntoVenta int    `json:"codigoPuntoVenta"`
 	Cuis             string `json:"cuis"`
 	Cufd             string `json:"cufd"`
@@ -43,10 +42,11 @@ type SolicitudCompras struct {
 
 // ResultadoCompras es la respuesta normalizada de recepcionPaqueteCompras.
 type ResultadoCompras struct {
-	Transaccion     bool      `json:"transaccion"`
-	CodigoEstado    int       `json:"codigo_estado"`
-	CodigoRecepcion string    `json:"codigo_recepcion"`
-	Mensajes        []Mensaje `json:"mensajes,omitempty"`
+	Transaccion       bool      `json:"transaccion"`
+	CodigoEstado      int       `json:"codigo_estado"`
+	CodigoDescripcion string    `json:"codigo_descripcion,omitempty"`
+	CodigoRecepcion   string    `json:"codigo_recepcion"`
+	Mensajes          []Mensaje `json:"mensajes,omitempty"`
 }
 
 // EnviarCompras envía al SIAT un paquete de facturas de compras
@@ -98,16 +98,17 @@ func (s *Service) EnviarCompras(ctx context.Context, req SolicitudCompras) (*Res
 	}
 
 	return &ResultadoCompras{
-		Transaccion:     transaccion,
-		CodigoEstado:    codigoEstado,
-		CodigoRecepcion: codigoRecepcion,
-		Mensajes:        mensajes,
+		Transaccion:       transaccion,
+		CodigoEstado:      codigoEstado,
+		CodigoDescripcion: resp.Body.Content.RespuestaRecepcion.CodigoDescripcion,
+		CodigoRecepcion:   codigoRecepcion,
+		Mensajes:          mensajes,
 	}, nil
 }
 
-// validate valida los prerrequisitos de la solicitud de compras contra los
-// lineamientos del SIN (cantidadFacturas menor a 10, periodo 1-12, gestión con
-// 4 dígitos y codigoPuntoVenta = 0).
+// validate valida los prerrequisitos de la solicitud de compras del adaptador
+// (cantidadFacturas hasta 500, periodo 1-12, gestión con
+// 4 dígitos y códigos de sucursal/punto de venta no negativos).
 func (s SolicitudCompras) validate() error {
 	if s.CodigoAmbiente != AmbienteProduccion && s.CodigoAmbiente != AmbientePruebas {
 		return fmt.Errorf("siat compras: codigoAmbiente inválido")
@@ -118,8 +119,8 @@ func (s SolicitudCompras) validate() error {
 	if strings.TrimSpace(s.Nit) == "" {
 		return fmt.Errorf("siat compras: nit es obligatorio")
 	}
-	if s.CodigoSucursal < 0 || s.CodigoPuntoVenta != 0 {
-		return fmt.Errorf("siat compras: codigoPuntoVenta no aplica y debe ser 0")
+	if s.CodigoSucursal < 0 || s.CodigoPuntoVenta < 0 {
+		return fmt.Errorf("siat compras: codigoSucursal y codigoPuntoVenta no pueden ser negativos")
 	}
 	if strings.TrimSpace(s.Cuis) == "" || strings.TrimSpace(s.Cufd) == "" {
 		return fmt.Errorf("siat compras: cuis y cufd son obligatorios")
@@ -131,7 +132,7 @@ func (s SolicitudCompras) validate() error {
 		return fmt.Errorf("siat compras: cantidadFacturas debe ser mayor a 0")
 	}
 	if s.CantidadFacturas > MaxFacturasCompras {
-		return fmt.Errorf("siat compras: cantidadFacturas debe ser menor a 10 (máximo %d)", MaxFacturasCompras)
+		return fmt.Errorf("siat compras: cantidadFacturas no puede superar %d", MaxFacturasCompras)
 	}
 	if s.Gestion < 2000 || s.Gestion > 2100 {
 		return fmt.Errorf("siat compras: gestion inválida (%d)", s.Gestion)
@@ -139,8 +140,8 @@ func (s SolicitudCompras) validate() error {
 	if s.Periodo < 1 || s.Periodo > 12 {
 		return fmt.Errorf("siat compras: periodo inválido (%d), debe estar entre 1 y 12", s.Periodo)
 	}
-	if s.TipoCompra <= 0 {
-		return fmt.Errorf("siat compras: tipoCompra es obligatorio (1 = INTERNO/ACTIVIDADES GRAVADAS)")
+	if s.TipoCompra < 1 || s.TipoCompra > 5 {
+		return fmt.Errorf("siat compras: tipoCompra debe estar entre 1 y 5")
 	}
 	return nil
 }
@@ -151,7 +152,7 @@ func (s SolicitudCompras) validate() error {
 // (con tag XML RespuestaServicioFacturacion) y no implementa common.Result.
 func extraerResultadoCompras(resp any) (transaccion bool, codigoEstado int, codigoRecepcion string, mensajes []Mensaje, err error) {
 	v := reflect.ValueOf(resp)
-	if !v.IsValid() || v.Kind() != reflect.Pointer {
+	if !v.IsValid() || v.Kind() != reflect.Pointer || v.IsNil() {
 		return false, 0, "", nil, fmt.Errorf("respuesta del SIAT inválida")
 	}
 	body := v.Elem().FieldByName("Body")

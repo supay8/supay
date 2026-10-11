@@ -492,10 +492,8 @@ type Certificate struct {
 	P12StorageRef        string `gorm:"type:text;not null;default:''"`
 	IsActive             bool   `gorm:"column:is_active;not null;default:true"`
 	UploadedAt           time.Time
-	RenewedFrom          *string `gorm:"type:uuid"`
 
-	Company           Company      `gorm:"foreignKey:CompanyId"`
-	RenewedFromRecord *Certificate `gorm:"foreignKey:CompanyId,RenewedFrom;references:CompanyId,ID"`
+	Company Company `gorm:"foreignKey:CompanyId"`
 }
 
 type CertificateNotification struct {

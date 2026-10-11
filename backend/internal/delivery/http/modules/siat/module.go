@@ -74,6 +74,8 @@ func (m *Module) RegisterV1Routes(r chi.Router) {
 		r.Post("/bulk/{posId}", m.h.enviarMasiva)
 		r.Post("/bulk/{batchId}/validate", m.h.validarMasiva)
 		r.Post("/purchases/{posId}", m.h.enviarCompras)
+		r.Post("/purchases/{posId}/validate", m.h.validarCompras)
+		r.Post("/purchases/{posId}/annul", m.h.anularCompra)
 		r.Post("/adjustments/{posId}", m.h.emitirDocumentoAjuste)
 		r.Get("/catalogs", m.h.getCatalog)
 		r.Get("/catalogs/{tipo}", m.h.getCatalog)

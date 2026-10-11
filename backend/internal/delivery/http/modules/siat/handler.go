@@ -28,6 +28,8 @@ type siatService interface {
 	EnviarMasiva(ctx context.Context, companyID, posID string, body usecase.MasivaInput) (*usecase.PaqueteResultado, error)
 	ValidarMasiva(ctx context.Context, companyID, posID string, body usecase.PaqueteValidacionInput) (*usecase.PaqueteResultado, error)
 	EnviarCompras(ctx context.Context, companyID, posID string, body usecase.ComprasInput) (*usecase.ComprasResultado, error)
+	ValidarCompras(ctx context.Context, companyID, posID string, body usecase.ComprasValidacionInput) (*usecase.ComprasResultado, error)
+	AnularCompra(ctx context.Context, companyID, posID string, body usecase.CompraAnulacionInput) (*usecase.ComprasResultado, error)
 	FirmarFactura(ctx context.Context, companyID, posID string, body usecase.FirmaInput) (*usecase.FirmaResultado, error)
 	Setup(ctx context.Context, companyID, posID string) (*usecase.SetupResultado, error)
 	Sincronizar(ctx context.Context, companyID, posID, opRaw string) (*usecase.SincronizacionResultado, error)

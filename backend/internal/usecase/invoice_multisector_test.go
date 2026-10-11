@@ -254,3 +254,33 @@ func TestV1BoletoIndividualFailsWithoutCreatingDraft(t *testing.T) {
 		t.Fatal("created draft for unsupported emission operation")
 	}
 }
+
+func TestV1Sector47CreditNoteLayout(t *testing.T) {
+	for _, layout := range []string{"", string(siat.LayoutNotaFiscalCreditoDebito)} {
+		t.Run("layout="+layout, func(t *testing.T) {
+			uc, repo, _, _ := createTestUsecaseBuilder()
+			ref := seedOriginalInvoice(repo)
+			input := minimalTestInvoice()
+			input.InvoiceType, input.Sector, input.Layout = "credit_note", "47", layout
+			input.ReferenceInvoiceID = &ref
+			input.Items = []MinimalInvoiceItem{{SKU: "SKU-001", Quantity: 1, Price: 1250}}
+			invoice, err := uc.CreateSimplified(t.Context(), input)
+			if layout != "" {
+				var bad *domain.BadRequestError
+				if !errors.As(err, &bad) || !strings.Contains(err.Error(), "layout") {
+					t.Fatalf("expected invalid layout error, got %v", err)
+				}
+				if len(repo.invoices) != 1 {
+					t.Fatal("invalid layout persisted a note")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if invoice.CodigoDocumentoSector != 47 || invoice.Layout != "" || invoice.CodigoTipoFactura != 3 {
+				t.Fatalf("sector 47 changed to sector 24 layout: %+v", invoice)
+			}
+		})
+	}
+}

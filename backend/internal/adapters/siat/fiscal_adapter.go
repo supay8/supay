@@ -555,10 +555,11 @@ func fromSiatResultadoCompras(r *ResultadoCompras) ports.FiscalPurchaseResult {
 		return ports.FiscalPurchaseResult{}
 	}
 	return ports.FiscalPurchaseResult{
-		Transaccion:     r.Transaccion,
-		CodigoEstado:    r.CodigoEstado,
-		CodigoRecepcion: r.CodigoRecepcion,
-		Mensajes:        fromSiatMensajes(r.Mensajes),
+		CodigoDescripcion: r.CodigoDescripcion,
+		Transaccion:       r.Transaccion,
+		CodigoEstado:      r.CodigoEstado,
+		CodigoRecepcion:   r.CodigoRecepcion,
+		Mensajes:          fromSiatMensajes(r.Mensajes),
 	}
 }
 

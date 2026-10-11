@@ -250,10 +250,37 @@ type FiscalPurchase struct {
 
 // FiscalPurchaseResult es la respuesta de recepción de compras.
 type FiscalPurchaseResult struct {
-	Transaccion     bool            `json:"transaccion"`
-	CodigoEstado    int             `json:"codigo_estado"`
-	CodigoRecepcion string          `json:"codigo_recepcion"`
-	Mensajes        []FiscalMessage `json:"mensajes,omitempty"`
+	Transaccion       bool            `json:"transaccion"`
+	CodigoEstado      int             `json:"codigo_estado"`
+	CodigoDescripcion string          `json:"codigo_descripcion,omitempty"`
+	CodigoRecepcion   string          `json:"codigo_recepcion"`
+	Mensajes          []FiscalMessage `json:"mensajes,omitempty"`
+}
+
+// FiscalPurchaseQuery conserva la misma identidad fiscal del POS en todo el ciclo RCV.
+type FiscalPurchaseQuery struct {
+	CodigoAmbiente   int
+	CodigoSistema    string
+	Nit              string
+	CodigoSucursal   int
+	CodigoPuntoVenta int
+	Cuis             string
+	Cufd             string
+	CodigoRecepcion  string
+}
+
+type FiscalPurchaseAnnulment struct {
+	FiscalPurchaseQuery
+	NroFactura      int64
+	NitProveedor    int64
+	CodAutorizacion string
+	NroDuiDim       string
+}
+
+// FiscalPurchaseLifecycle es una capacidad opcional para validar/anular compras.
+type FiscalPurchaseLifecycle interface {
+	ValidatePurchases(context.Context, FiscalPurchaseQuery) (FiscalPurchaseResult, error)
+	AnnulPurchase(context.Context, FiscalPurchaseAnnulment) (FiscalPurchaseResult, error)
 }
 
 // FiscalSignRequest contiene el XML a firmar digitalmente.

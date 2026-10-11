@@ -628,6 +628,7 @@ func (s *Service) VerificarEstado(ctx context.Context, req SolicitudDocumento) (
 			WithCuis(req.Cuis).
 			WithCufd(req.Cufd).
 			Build()
+		unwrapAdjustmentRequest(request.RequestWrapper).SolicitudServicioVerificacionEstado.CodigoModalidad = req.Modalidad
 		resp, err := s.sdk.DocumentoAjuste().VerificacionEstadoDocumentoAjuste(ctx, request)
 		if err != nil {
 			return nil, fmt.Errorf("siat verificacion: %w", err)
@@ -698,6 +699,7 @@ func (s *Service) AnularFactura(ctx context.Context, req SolicitudDocumento, cod
 			WithCufd(req.Cufd).
 			WithCodigoMotivo(codigoMotivo).
 			Build()
+		unwrapAdjustmentRequest(request.RequestWrapper).SolicitudServicioAnulacionDocumentoAjuste.CodigoModalidad = req.Modalidad
 		resp, err := s.sdk.DocumentoAjuste().AnulacionDocumentoAjuste(ctx, request)
 		if err != nil {
 			return nil, fmt.Errorf("siat anulacion: %w", err)
@@ -770,6 +772,7 @@ func (s *Service) RevertirAnulacion(ctx context.Context, req SolicitudDocumento)
 			WithCuis(req.Cuis).
 			WithCufd(req.Cufd).
 			Build()
+		unwrapAdjustmentRequest(request.RequestWrapper).SolicitudServicioReversionAnulacionDocumentoAjuste.CodigoModalidad = req.Modalidad
 		resp, err := s.sdk.DocumentoAjuste().ReversionAnulacionDocumentoAjuste(ctx, request)
 		if err != nil {
 			return nil, fmt.Errorf("siat reversion anulacion: %w", err)

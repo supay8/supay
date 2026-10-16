@@ -21,7 +21,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json && cp src/styles.css dist/styles.css",
     "lint": "eslint .",
-    "test": "node --test \"tests/validation.test.ts\" \"tests/display-names.test.ts\""
+    "test": "node --test \"tests/validation.test.ts\" \"tests/display-names.test.ts\" \"tests/invoice-filters.test.ts\""
   },
   "peerDependencies": {
     "react": "^19",

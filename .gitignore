@@ -30,3 +30,4 @@ dist
 /demo/
 # Reportes locales de pruebas SIAT (contienen identificadores fiscales).
 /tests/artifacts/
+j

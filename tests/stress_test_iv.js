@@ -5,8 +5,8 @@ import { randomIntBetween, randomItem } from 'https://jslib.k6.io/k6-utils/1.2.0
 import { textSummary } from 'https://jslib.k6.io/k6-summary/0.0.2/index.js';
 
 const BASE_URL = 'http://localhost:8081';
-const API_KEY = 'sup_live_a2f4da54_5068f3ea580c11fc36fda653d6c79c92';
-const POS_IDS = ["3a00e668-1178-4ccf-a17b-18d31a57b6b7", "5c798d8f-1fe4-4c25-a687-525c74f41199"];
+const API_KEY = 'sup_live_633bf1d8_63b762abb59022c195e58d90f51de752';
+const POS_IDS = ["d5888e34-ba98-4418-a89a-c19f46f16f10", "efdb6703-4ac7-47c6-8584-e5ae420edcb5"];
 
 const headers = {
   'Content-Type': 'application/json',

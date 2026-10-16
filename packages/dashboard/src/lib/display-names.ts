@@ -45,7 +45,7 @@ export function formatCompanyTitle(businessName: string, nit: string): string {
 export function certDisplayName(cert: { name?: string | null; subject?: string | null; created_at?: string }): string {
   if (cert.name?.trim()) return cert.name.trim()
   if (cert.subject?.trim()) return cert.subject.trim()
-  return `Certificado del ${cert.created_at ? new Date(cert.created_at).toLocaleDateString("es-BO") : "NIT"}`
+  return `Certificado del ${cert.created_at ? new Date(cert.created_at).toLocaleDateString("es-BO", { timeZone: "America/La_Paz" }) : "NIT"}`
 }
 
 export function certStatusLabel(status: string, isActive: boolean): string {

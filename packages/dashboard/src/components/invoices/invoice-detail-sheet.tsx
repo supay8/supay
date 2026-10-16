@@ -341,12 +341,12 @@ export function InvoiceDetailSheet({
                 {(invoice.status === "PENDING" || invoice.status === "SENDING") && (
                   <p className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Spinner className="size-4" />
-                    Enviando al SIAT…
+                    Pendiente de confirmación del SIAT. No vuelvas a emitir esta venta.
                   </p>
                 )}
                 {invoice.status === "OFFLINE" && (
                   <p className="text-sm text-muted-foreground">
-                    En contingencia: tu ERP/POS la reintenta sola; también podés reenviarla por paquete en Operación → Lotes.
+                    Emitida fuera de línea. Supay gestionará su envío y validación cuando se recupere el SIAT; puedes consultar los lotes en Operación → Lotes.
                   </p>
                 )}
               </div>

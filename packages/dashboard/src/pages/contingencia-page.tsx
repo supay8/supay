@@ -12,10 +12,11 @@ import {
 
 import { useDashboardHost } from "../host-context"
 import { useAuth } from "../auth-context"
+import { StatusBadge } from "../components/invoices/status-badge"
 import { SiatTools } from "../components/siat-tools"
 import { formatCurrency, formatDateTime } from "../lib/format"
 import { formatInvoiceTitle, formatPosShort } from "../lib/display-names"
-import { PageHeader, QueryErrorState } from "../components/shared/page-parts"
+import { QueryErrorState } from "../components/shared/page-parts"
 import {
   Dialog,
   DialogContent,
@@ -44,7 +45,7 @@ export function ContingenciaPage() {
 
   const offlineQuery = useQuery({
     queryKey: ["invoices", companyId, "contingencia"],
-    queryFn: () => host.listInvoices({ status: ["OFFLINE"], limit: 50 }),
+    queryFn: () => host.listInvoices({ status: ["OFFLINE", "SENDING", "SENT"], limit: 50 }),
     refetchInterval: 8000,
     retry: false,
     enabled: companyId !== "",
@@ -58,7 +59,7 @@ export function ContingenciaPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold tracking-tight">Contingencia SIAT</h1>
         <p className="text-sm text-muted-foreground">
-          Gestión de facturas emitidas fuera de línea por cortes de conexión con Impuestos Nacionales.
+          Seguimiento de facturas fuera de línea y emisiones pendientes de confirmación del SIAT.
         </p>
       </div>
 
@@ -66,16 +67,16 @@ export function ContingenciaPage() {
       <div className="flex items-start gap-3 rounded-md border border-border bg-muted/20 p-4">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
         <div className="text-sm text-muted-foreground leading-relaxed">
-          <strong className="font-medium text-foreground">¿Cómo funciona?</strong> Cuando el SIAT no responde, tu sistema cambia a modo local. 
-          Las facturas emitidas tienen validez bajo un <em>evento de contingencia</em>. 
-          El sistema intentará reenviarlas automáticamente, pero puedes forzar el envío masivo desde aquí.
+          <strong className="font-medium text-foreground">¿Cómo funciona?</strong> Si el SIAT deja de responder, Supay conserva las emisiones pendientes de confirmación y permite continuar fuera de línea con las credenciales de contingencia disponibles.
+          Al recuperarse el servicio, el proceso de recuperación verifica los CUF, registra el evento y envía las facturas para su validación.
+          La confirmación fiscal se muestra cuando el SIN responde. Si el problema persiste, contacta a soporte.
         </div>
       </div>
 
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <h3 className="text-sm font-medium">Facturas pendientes de envío</h3>
-          <p className="text-sm text-muted-foreground">Documentos en espera de sincronización con el SIAT.</p>
+          <h3 className="text-sm font-medium">Facturas pendientes de confirmación</h3>
+          <p className="text-sm text-muted-foreground">Documentos emitidos fuera de línea, en conciliación o pendientes de validación del SIAT.</p>
         </div>
 
         {offlineQuery.isPending && (
@@ -101,7 +102,7 @@ export function ContingenciaPage() {
                 <CheckCircle2 className="h-6 w-6 text-muted-foreground mb-3" />
                 <h3 className="text-sm font-medium text-foreground">Sincronización al día</h3>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  No hay facturas atrapadas en modo contingencia.
+                  No hay facturas fuera de línea ni pendientes de confirmación.
                 </p>
               </div>
             ) : (
@@ -112,18 +113,19 @@ export function ContingenciaPage() {
                     <WifiOff className="h-4 w-4 text-amber-500" />
                     <div className="flex flex-col">
                       <h4 className="text-sm font-medium text-foreground">
-                        Modo contingencia activo
+                        Regularización pendiente
                       </h4>
                       <p className="text-sm text-muted-foreground">
-                        Tienes {total} factura{total !== 1 ? 's' : ''} esperando ser enviada{total !== 1 ? 's' : ''}.
+                        Tienes {total} factura{total !== 1 ? 's' : ''} pendiente de confirmar{total !== 1 ? 's' : ''}.
                       </p>
                     </div>
                   </div>
                   <Button
                     variant="default"
+                    disabled={!offline.some(invoice => invoice.status === "OFFLINE")}
                     className="w-full sm:w-auto"
                     onClick={() => {
-                      const firstPos = offline[0]?.point_of_sale_id
+                      const firstPos = offline.find(invoice => invoice.status === "OFFLINE")?.point_of_sale_id
                       navigate(firstPos ? `/operation/lotes?pos=${firstPos}` : "/operation/lotes")
                     }}
                   >
@@ -142,6 +144,7 @@ export function ContingenciaPage() {
                           <TableHead className="text-xs uppercase tracking-wider text-muted-foreground">Cliente</TableHead>
                           <TableHead className="hidden text-xs uppercase tracking-wider text-muted-foreground md:table-cell">Punto de Venta</TableHead>
                           <TableHead className="hidden text-xs uppercase tracking-wider text-muted-foreground lg:table-cell">Emisión</TableHead>
+                          <TableHead className="text-xs uppercase tracking-wider text-muted-foreground">Estado</TableHead>
                           <TableHead className="text-right text-xs uppercase tracking-wider text-muted-foreground">Total</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -165,6 +168,7 @@ export function ContingenciaPage() {
                             <TableCell className="hidden text-sm text-muted-foreground lg:table-cell">
                               {formatDateTime(invoice.issue_date)}
                             </TableCell>
+                            <TableCell><StatusBadge status={invoice.status} /></TableCell>
                             <TableCell className="text-right font-mono text-sm tracking-tight">
                               {formatCurrency(invoice.total)}
                             </TableCell>
@@ -206,8 +210,8 @@ export function ContingenciaPage() {
             Herramientas Avanzadas del SIAT
           </h4>
           <p className="text-sm text-muted-foreground">
-            El registro del evento significativo es manejado automáticamente en segundo plano. 
-            Solo abre estas herramientas si soporte técnico te lo indica.
+            La recuperación automática requiere que el proceso de trabajo de Supay esté activo.
+            Usa estas herramientas con soporte si hay eventos o lotes que requieren revisión.
           </p>
         </div>
         <div className="shrink-0">

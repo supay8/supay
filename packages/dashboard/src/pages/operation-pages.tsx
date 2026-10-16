@@ -9,7 +9,7 @@ import { ApiError } from "../host"
 import { useAuth } from "../auth-context"
 import { formatCurrency, formatDateTime } from "../lib/format"
 import { formatInvoiceTitle, formatPosShort } from "../lib/display-names"
-import { PageHeader, QueryErrorState } from "../components/shared/page-parts"
+import { QueryErrorState } from "../components/shared/page-parts"
 import { Button } from "../components/ui/button"
 import { Input } from "../components/ui/input"
 import { Label } from "../components/ui/label"
@@ -40,7 +40,6 @@ export function LotesPage() {
   const [selected, setSelected] = useState<Record<string, boolean>>({})
   const [batchId, setBatchId] = useState("")
   const [batchIds, setBatchIds] = useState<string[]>([])
-  const [lastReception, setLastReception] = useState<string | null>(null)
   const [mode, setMode] = useState<"paquete" | "masiva">("paquete")
 
   const posQuery = useQuery({
@@ -84,7 +83,6 @@ export function LotesPage() {
       return host.enviarMasiva(effectivePos, { point_of_sale_id: effectivePos, invoice_ids: ids })
     },
     onSuccess: async (res) => {
-      setLastReception(res.reception_code ?? null)
       setBatchIds(res.batch_ids ?? [])
       setBatchId(res.batch_ids?.[0] ?? "")
       toast.success(res.reception_code ? `Lote enviado: ${res.reception_code}` : "Lote enviado")

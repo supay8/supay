@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom"
-import { Book, Check, ChevronsUpDown, ExternalLink, LogOut, MessageSquarePlus, Monitor, Moon, Settings, Sun, User } from "lucide-react"
+import { Book, Check, ChevronsUpDown, ExternalLink, LogOut, MessageSquarePlus, Monitor, Moon, Sun, User } from "lucide-react"
 
 import { useTheme } from "../../components/theme-provider"
 import { useAuth } from "../../auth-context"

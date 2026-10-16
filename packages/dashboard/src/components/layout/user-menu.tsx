@@ -1,5 +1,16 @@
 import { useNavigate } from "react-router-dom"
-import { Book, Check, ChevronsUpDown, ExternalLink, LogOut, MessageSquarePlus, Monitor, Moon, Sun, User } from "lucide-react"
+import {
+  Book,
+  Check,
+  ChevronsUpDown,
+  ExternalLink,
+  LogOut,
+  MessageSquarePlus,
+  Monitor,
+  Moon,
+  Sun,
+  User,
+} from "lucide-react"
 
 import { useTheme } from "../../components/theme-provider"
 import { useAuth } from "../../auth-context"
@@ -40,37 +51,40 @@ export function SidebarUserMenu() {
         ? "Administrador"
         : "Miembro"
 
-  const avatarInitials = name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p[0] ?? "")
-    .join("")
-    .toUpperCase() || "?"
+  const avatarInitials =
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((p) => p[0] ?? "")
+      .join("")
+      .toUpperCase() || "?"
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger >
-        <button
-          type="button"
-          className="flex w-full items-center justify-between gap-2 overflow-hidden rounded-md p-2 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label="Menú de usuario"
-        >
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-xs font-semibold text-primary">
-              {avatarInitials}
-            </div>
-            <div className="flex flex-col min-w-0">
-              <span className="truncate text-sm font-medium leading-tight text-foreground">
-                {name}
-              </span>
-              <span className="truncate text-xs text-muted-foreground">
-                {email || roleLabel}
-              </span>
-            </div>
+      <DropdownMenuTrigger
+        render={
+          <button
+            type="button"
+            className="flex w-full items-center justify-between gap-2 overflow-hidden rounded-md p-2 text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Menú de usuario"
+          />
+        }
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-xs font-semibold text-primary">
+            {avatarInitials}
           </div>
-          <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground/50" />
-        </button>
+          <div className="flex min-w-0 flex-col">
+            <span className="truncate text-sm leading-tight font-medium text-foreground">
+              {name}
+            </span>
+            <span className="truncate text-xs text-muted-foreground">
+              {email || roleLabel}
+            </span>
+          </div>
+        </div>
+        <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground/50" />
       </DropdownMenuTrigger>
 
       {/* Se usa el ancho del trigger para que el menú encaje perfecto en el sidebar */}
@@ -86,8 +100,12 @@ export function SidebarUserMenu() {
               {avatarInitials}
             </div>
             <div className="grid flex-1 text-left text-sm leading-tight">
-              <span className="truncate font-semibold text-foreground">{name}</span>
-              <span className="truncate text-xs text-muted-foreground">{email || roleLabel}</span>
+              <span className="truncate font-semibold text-foreground">
+                {name}
+              </span>
+              <span className="truncate text-xs text-muted-foreground">
+                {email || roleLabel}
+              </span>
             </div>
           </div>
         </DropdownMenuLabel>
@@ -95,7 +113,10 @@ export function SidebarUserMenu() {
         <DropdownMenuSeparator />
 
         <DropdownMenuGroup>
-          <DropdownMenuItem onClick={() => navigate("/account")} className="cursor-pointer">
+          <DropdownMenuItem
+            onClick={() => navigate("/account")}
+            className="cursor-pointer"
+          >
             <User className="mr-2 h-4 w-4 text-muted-foreground" />
             Mi cuenta
           </DropdownMenuItem>
@@ -122,7 +143,7 @@ export function SidebarUserMenu() {
         <DropdownMenuSeparator />
 
         <DropdownMenuGroup>
-          <DropdownMenuLabel className="text-xs uppercase tracking-wider text-muted-foreground font-medium">
+          <DropdownMenuLabel className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
             Apariencia
           </DropdownMenuLabel>
           {THEME_OPTIONS.map((option) => (

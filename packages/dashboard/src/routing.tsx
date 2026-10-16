@@ -1,5 +1,6 @@
 import * as React from "react"
 import { Navigate, Route, Routes, Outlet } from "react-router-dom"
+import { SettingsLayout } from "./components/layout/settings-layout"
 import { AppShell } from "./components/layout/app-shell"
 import { PlaceholderPage } from "./pages/placeholder-page"
 import { Button } from "./components/ui/button"
@@ -13,26 +14,79 @@ export interface DashboardRoute {
 }
 
 // Lazy loading centralizado (se mantiene igual, es la mejor forma para bundlers)
-const InvoicesPage = React.lazy(() => import("./pages/invoices-page").then((m) => ({ default: m.InvoicesPage })))
-const DashboardHomePage = React.lazy(() => import("./pages/dashboard-home-page").then((m) => ({ default: m.DashboardHomePage })))
-const SetupPage = React.lazy(() => import("./pages/setup-page").then((m) => ({ default: m.SetupPage })))
-const CompanyPage = React.lazy(() => import("./pages/company-page").then((m) => ({ default: m.CompanyPage })))
-const BranchesPage = React.lazy(() => import("./pages/branches-page").then((m) => ({ default: m.BranchesPage })))
-const PointsOfSalePage = React.lazy(() => import("./pages/points-of-sale-page").then((m) => ({ default: m.PointsOfSalePage })))
-const SectorsPage = React.lazy(() => import("./pages/sectors-page").then((m) => ({ default: m.SectorsPage })))
-const SiatConnectionPage = React.lazy(() => import("./pages/siat-page").then((m) => ({ default: m.SiatConnectionPage })))
-const CustomersPage = React.lazy(() => import("./pages/customers-page").then((m) => ({ default: m.CustomersPage })))
-const CatalogsPage = React.lazy(() => import("./pages/catalogs-page").then(m => ({ default: m.CatalogsPage })))
-const ProductsPage = React.lazy(() => import("./pages/products-page").then((m) => ({ default: m.ProductsPage })))
-const ContingenciaPage = React.lazy(() => import("./pages/contingencia-page").then((m) => ({ default: m.ContingenciaPage })))
-const LotesPage = React.lazy(() => import("./pages/operation-pages").then((m) => ({ default: m.LotesPage })))
-const ComprasPage = React.lazy(() => import("./pages/operation-pages").then((m) => ({ default: m.ComprasPage })))
-const SignupPage = React.lazy(() => import("./pages/signup-page").then((m) => ({ default: m.SignupPage })))
-const LoginPage = React.lazy(() => import("./pages/login-page").then((m) => ({ default: m.default })))
-const CompaniesPage = React.lazy(() => import("./pages/companies-page").then((m) => ({ default: m.CompaniesPage })))
-const ApiKeysPage = React.lazy(() => import("./pages/api-keys-page").then((m) => ({ default: m.ApiKeysPage })))
-const CertificatePage = React.lazy(() => import("./pages/certificate-page").then((m) => ({ default: m.CertificatePage })))
-const AccountPage = React.lazy(() => import("./pages/account-page").then((m) => ({ default: m.AccountPage })))
+const InvoicesPage = React.lazy(() =>
+  import("./pages/invoices-page").then((m) => ({ default: m.InvoicesPage }))
+)
+const DashboardHomePage = React.lazy(() =>
+  import("./pages/dashboard-home-page").then((m) => ({
+    default: m.DashboardHomePage,
+  }))
+)
+const SetupPage = React.lazy(() =>
+  import("./pages/setup-page").then((m) => ({ default: m.SetupPage }))
+)
+const CompanyPage = React.lazy(() =>
+  import("./pages/company-page").then((m) => ({ default: m.CompanyPage }))
+)
+const CompanyPreferencesPage = React.lazy(() =>
+  import("./pages/company-preferences-page").then((m) => ({
+    default: m.CompanyPreferencesPage,
+  }))
+)
+const BranchesPage = React.lazy(() =>
+  import("./pages/branches-page").then((m) => ({ default: m.BranchesPage }))
+)
+const PointsOfSalePage = React.lazy(() =>
+  import("./pages/points-of-sale-page").then((m) => ({
+    default: m.PointsOfSalePage,
+  }))
+)
+const SectorsPage = React.lazy(() =>
+  import("./pages/sectors-page").then((m) => ({ default: m.SectorsPage }))
+)
+const SiatConnectionPage = React.lazy(() =>
+  import("./pages/siat-page").then((m) => ({ default: m.SiatConnectionPage }))
+)
+const CustomersPage = React.lazy(() =>
+  import("./pages/customers-page").then((m) => ({ default: m.CustomersPage }))
+)
+const CatalogsPage = React.lazy(() =>
+  import("./pages/catalogs-page").then((m) => ({ default: m.CatalogsPage }))
+)
+const ProductsPage = React.lazy(() =>
+  import("./pages/products-page").then((m) => ({ default: m.ProductsPage }))
+)
+const ContingenciaPage = React.lazy(() =>
+  import("./pages/contingencia-page").then((m) => ({
+    default: m.ContingenciaPage,
+  }))
+)
+const LotesPage = React.lazy(() =>
+  import("./pages/operation-pages").then((m) => ({ default: m.LotesPage }))
+)
+const ComprasPage = React.lazy(() =>
+  import("./pages/operation-pages").then((m) => ({ default: m.ComprasPage }))
+)
+const SignupPage = React.lazy(() =>
+  import("./pages/signup-page").then((m) => ({ default: m.SignupPage }))
+)
+const LoginPage = React.lazy(() =>
+  import("./pages/login-page").then((m) => ({ default: m.default }))
+)
+const CompaniesPage = React.lazy(() =>
+  import("./pages/companies-page").then((m) => ({ default: m.CompaniesPage }))
+)
+const ApiKeysPage = React.lazy(() =>
+  import("./pages/api-keys-page").then((m) => ({ default: m.ApiKeysPage }))
+)
+const CertificatePage = React.lazy(() =>
+  import("./pages/certificate-page").then((m) => ({
+    default: m.CertificatePage,
+  }))
+)
+const AccountPage = React.lazy(() =>
+  import("./pages/account-page").then((m) => ({ default: m.AccountPage }))
+)
 
 function RouteLoader() {
   return (
@@ -73,28 +127,65 @@ function CompanyGate({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
-export function DashboardRoutes({ extraRoutes = [] }: { extraRoutes?: DashboardRoute[] }) {
+export function DashboardRoutes({
+  extraRoutes = [],
+}: {
+  extraRoutes?: DashboardRoute[]
+}) {
   const { sessionError, logout } = useAuth()
-  if (sessionError) return <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center gap-4 p-6">
-    <h1 className="text-xl font-semibold">No se pudo conectar con Supay</h1>
-    <p role="alert" className="text-sm text-muted-foreground">{sessionError}</p>
-    <div className="flex gap-3"><Button onClick={() => window.location.reload()}>Reintentar conexión</Button><Button variant="outline" onClick={logout}>Volver al acceso</Button></div>
-  </main>
+  if (sessionError)
+    return (
+      <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center gap-4 p-6">
+        <h1 className="text-xl font-semibold">No se pudo conectar con Supay</h1>
+        <p role="alert" className="text-sm text-muted-foreground">
+          {sessionError}
+        </p>
+        <div className="flex gap-3">
+          <Button onClick={() => window.location.reload()}>
+            Reintentar conexión
+          </Button>
+          <Button variant="outline" onClick={logout}>
+            Volver al acceso
+          </Button>
+        </div>
+      </main>
+    )
   return (
     <Routes>
       {/* Rutas Públicas (Envueltas en un único Suspense) */}
       <Route element={<SuspenseLayout />}>
-        <Route path="/login" element={<PublicOnlyRoute><LoginPage /></PublicOnlyRoute>} />
-        <Route path="/signup" element={<PublicOnlyRoute><SignupPage /></PublicOnlyRoute>} />
+        <Route
+          path="/login"
+          element={
+            <PublicOnlyRoute>
+              <LoginPage />
+            </PublicOnlyRoute>
+          }
+        />
+        <Route
+          path="/signup"
+          element={
+            <PublicOnlyRoute>
+              <SignupPage />
+            </PublicOnlyRoute>
+          }
+        />
       </Route>
 
       {/* Selector de Compañías (Protegida, sin AppShell aún) */}
       <Route element={<SuspenseLayout />}>
-        <Route path="/companies" element={<ProtectedRoute><CompaniesPage /></ProtectedRoute>} />
+        <Route
+          path="/companies"
+          element={
+            <ProtectedRoute>
+              <CompaniesPage />
+            </ProtectedRoute>
+          }
+        />
       </Route>
 
       {/* Rutas del Dashboard Principal (Protegidas, con AppShell y CompanyGate) */}
-      <Route 
+      <Route
         element={
           <ProtectedRoute>
             <CompanyGate>
@@ -112,18 +203,37 @@ export function DashboardRoutes({ extraRoutes = [] }: { extraRoutes?: DashboardR
           <Route path="/setup" element={<SetupPage />} />
           <Route path="/account" element={<AccountPage />} />
           <Route path="/invoices" element={<InvoicesPage />} />
-          <Route path="/invoices/new" element={<Navigate to="/invoices" replace />} />
+          <Route
+            path="/invoices/new"
+            element={<Navigate to="/invoices" replace />}
+          />
           <Route path="/customers" element={<CustomersPage />} />
-          <Route path="/products" element={<ProductsPage />} />
-          <Route path="/catalogs" element={<CatalogsPage />} />
-          <Route path="/company" element={<CompanyPage />} />
-          <Route path="/company/api-keys" element={<ApiKeysPage />} />
-          <Route path="/company/certificates" element={<CertificatePage />} />
-          <Route path="/company/branches" element={<BranchesPage />} />
-          <Route path="/company/points-of-sale" element={<PointsOfSalePage />} />
-          <Route path="/company/sectors" element={<SectorsPage />} />
-          <Route path="/company/siat" element={<SiatConnectionPage />} />
-          <Route path="/operation/contingencia" element={<ContingenciaPage />} />
+          <Route element={<SettingsLayout />}>
+            <Route path="/company" element={<CompanyPage />} />
+            <Route
+              path="/company/fiscal"
+              element={<CompanyPreferencesPage section="siat" />}
+            />
+            <Route
+              path="/company/integration"
+              element={<CompanyPreferencesPage section="integration" />}
+            />
+            <Route path="/company/api-keys" element={<ApiKeysPage />} />
+            <Route path="/company/certificates" element={<CertificatePage />} />
+            <Route path="/company/branches" element={<BranchesPage />} />
+            <Route
+              path="/company/points-of-sale"
+              element={<PointsOfSalePage />}
+            />
+            <Route path="/company/sectors" element={<SectorsPage />} />
+            <Route path="/company/siat" element={<SiatConnectionPage />} />
+            <Route path="/products" element={<ProductsPage />} />
+            <Route path="/catalogs" element={<CatalogsPage />} />
+          </Route>
+          <Route
+            path="/operation/contingencia"
+            element={<ContingenciaPage />}
+          />
           <Route path="/operation/lotes" element={<LotesPage />} />
           <Route path="/operation/compras" element={<ComprasPage />} />
 
@@ -132,9 +242,14 @@ export function DashboardRoutes({ extraRoutes = [] }: { extraRoutes?: DashboardR
             <Route key={r.path} path={r.path} element={r.element} />
           ))}
 
-          <Route 
-            path="*" 
-            element={<PlaceholderPage title="Página no encontrada" description="La ruta solicitada no existe." />} 
+          <Route
+            path="*"
+            element={
+              <PlaceholderPage
+                title="Página no encontrada"
+                description="La ruta solicitada no existe."
+              />
+            }
           />
         </Route>
       </Route>

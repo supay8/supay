@@ -9,6 +9,7 @@ import { useFeedback } from "../../components/feedback/feedback-provider"
 import { findActiveNav } from "../../lib/nav-config"
 import { useDashboardExtensions } from "../../dashboard-context"
 import { formatDateTime } from "../../lib/format"
+import { NavigationSearch } from "./navigation-search"
 import { OrganizationSwitcher } from "../../components/layout/organization-switcher"
 import { Badge } from "../../components/ui/badge"
 import { Button } from "../../components/ui/button"
@@ -53,30 +54,49 @@ function NotificationsMenu() {
       >
         <Bell className="size-4" />
         {total > 0 && (
-          <span
-            className="bg-destructive absolute top-1.5 right-1.5 size-1.5 rounded-full"
-            style={{
-              boxShadow:
-                "0 0 6px color-mix(in srgb, var(--destructive) 55%, transparent)",
-            }}
-          />
+          <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-destructive" />
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" sideOffset={10} className="w-80 max-w-[calc(100vw-2rem)] p-0">
+      <DropdownMenuContent
+        align="end"
+        sideOffset={10}
+        className="w-80 max-w-[calc(100vw-2rem)] p-0"
+      >
         <div className="flex items-center justify-between border-b border-border/60 px-4 py-3">
           <span className="text-sm font-semibold tracking-tight">
             Notificaciones
           </span>
           <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
-            {total} {total === 1 ? "nueva" : "nuevas"}
+            {rejectedQuery.isSuccess
+              ? `${total} ${total === 1 ? "nueva" : "nuevas"}`
+              : "—"}
           </Badge>
         </div>
 
-        {items.length === 0 ? (
+        {rejectedQuery.isPending || rejectedQuery.isError ? (
+          <div
+            className="px-4 py-6 text-sm text-muted-foreground"
+            role="status"
+          >
+            {rejectedQuery.isPending
+              ? "Consultando notificaciones…"
+              : "No se pudieron consultar las notificaciones."}
+            {rejectedQuery.isError && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                onClick={() => rejectedQuery.refetch()}
+              >
+                Reintentar
+              </Button>
+            )}
+          </div>
+        ) : items.length === 0 ? (
           <div className="flex flex-col items-center py-8 text-center">
-            <Bell className="text-muted-foreground/20 mb-3 size-8" />
+            <Bell className="mb-3 size-8 text-muted-foreground/20" />
             <span className="text-[13px] font-medium">Todo al día</span>
-            <span className="text-muted-foreground mt-1 text-xs">
+            <span className="mt-1 text-xs text-muted-foreground">
               No tienes alertas de facturación pendientes.
             </span>
           </div>
@@ -86,15 +106,18 @@ function NotificationsMenu() {
               {items.map((invoice) => (
                 <DropdownMenuItem
                   key={invoice.id}
-                  onClick={() => navigate("/invoices?status=REJECTED")}
+                  onClick={() =>
+                    navigate(
+                      `/invoices?status=REJECTED&invoice=${encodeURIComponent(invoice.id)}`
+                    )
+                  }
                   className="flex-col items-start gap-0.5 px-4 py-2.5"
                 >
                   <span className="w-full text-[13px] font-medium">
-                    Factura{" "}
-                    {String(invoice.invoice_number).padStart(6, "0")} rechazada
-                    por el SIAT
+                    Factura {String(invoice.invoice_number).padStart(6, "0")}{" "}
+                    rechazada por el SIAT
                   </span>
-                  <span className="text-muted-foreground w-full text-xs">
+                  <span className="w-full text-xs text-muted-foreground">
                     {invoice.customer.name} ·{" "}
                     {formatDateTime(invoice.issue_date)}
                   </span>
@@ -121,64 +144,85 @@ function NotificationsMenu() {
 
 export function AppHeader() {
   const location = useLocation()
-  const { navSections } = useDashboardExtensions()
+  const { navSections, slots } = useDashboardExtensions()
+  const { activeCompany } = useAuth()
   const { openFeedback } = useFeedback()
   const crumbs = findActiveNav(location.pathname, navSections)
+  const environment = activeCompany?.company.ambiente
 
   return (
-    <header className="bg-background/95 supports-[backdrop-filter]:bg-background/60 sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 backdrop-blur sm:px-4">
-      <div className="flex min-w-0 items-center gap-2">
+    <header className="sticky top-0 z-20 grid min-h-16 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b bg-background px-4 py-3 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-2 lg:flex-nowrap">
         <SidebarTrigger />
         <OrganizationSwitcher />
+        {environment && (
+          <Badge
+            variant="outline"
+            className="shrink-0 gap-1.5 px-2 py-1 text-[10px] font-medium"
+          >
+            <span
+              aria-hidden="true"
+              className={`size-1.5 rounded-full ${environment === "PRODUCCION" ? "bg-success" : "bg-warning"}`}
+            />
+            {environment === "PRODUCCION" ? "Producción" : "Piloto"}
+          </Badge>
+        )}
       </div>
 
-      <div>
-        {crumbs && (
-        <nav aria-label="breadcrumb" className="hidden min-w-0 flex-1 items-center gap-1.5 sm:flex">
-          <span className="text-border h-4 w-px shrink-0" />
-          <ol className="flex min-w-0 items-center gap-1.5">
+      {crumbs?.child && (
+        <nav
+          aria-label="Ruta de navegación"
+          className="col-span-2 col-start-1 row-start-2 flex min-w-0 justify-center lg:col-span-1 lg:col-start-2 lg:row-start-1"
+        >
+          <ol className="flex min-w-0 items-center justify-center gap-1.5 text-[13px]">
             {crumbs.parent && crumbs.child !== crumbs.parent && (
               <li className="flex min-w-0 items-center gap-1.5">
-                {crumbs.parentTo ? (
+                {crumbs.parentTo && crumbs.parentTo !== crumbs.childTo ? (
                   <Link
                     to={crumbs.parentTo}
-                    className="truncate text-[13px] font-medium tracking-tight text-muted-foreground hover:text-foreground"
+                    className="truncate rounded font-medium text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {crumbs.parent}
                   </Link>
                 ) : (
-                  <span className="truncate text-[13px] font-medium tracking-tight text-muted-foreground">
+                  <span className="truncate font-medium text-muted-foreground">
                     {crumbs.parent}
                   </span>
                 )}
-                <span className="text-muted-foreground/60 shrink-0 text-[13px]" aria-hidden="true">/</span>
-              </li>
-            )}
-            {crumbs.child && (
-              <li className="min-w-0">
-                <span aria-current="page" className="block truncate text-[13px] font-medium tracking-tight">
-                  {crumbs.child}
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 text-muted-foreground/60"
+                >
+                  /
                 </span>
               </li>
             )}
+            <li className="min-w-0">
+              <span
+                aria-current="page"
+                title={crumbs.child}
+                className="block truncate font-medium"
+              >
+                {crumbs.child}
+              </span>
+            </li>
           </ol>
         </nav>
       )}
-      </div>
 
-      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-    
-
-        <button
-          type="button"
-          onClick={openFeedback}
+      <div className="col-start-2 row-start-1 flex items-center gap-1.5 justify-self-end sm:gap-2 lg:col-start-3">
+        <NavigationSearch />
+        {slots?.headerActions}
+        <Button
+          variant="ghost"
+          size="sm"
           aria-label="Enviar feedback"
-          className="hover:bg-accent hover:text-foreground focus-visible:ring-primary/40 hidden h-8 items-center gap-2 rounded-md  px-2.5 text-xs font-medium  transition-all outline-none focus-visible:ring-2 lg:flex"
+          className="h-9 gap-2 px-2.5"
+          onClick={openFeedback}
         >
-          <MessageSquarePlus className="size-3.5" />
-          <span className="hidden md:inline">Feedback</span>
-        </button>
-
+          <MessageSquarePlus className="size-4" />
+          <span>Feedback</span>
+        </Button>
         <NotificationsMenu />
       </div>
     </header>

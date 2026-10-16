@@ -34,3 +34,5 @@ func (a *App) Server() *http.Server                            { return a.server
 func (a *App) InvoiceRepo() ports.InvoiceRepository            { return a.invoiceRepo }
 func (a *App) MaintenanceService() *usecase.MaintenanceService { return a.maintenanceService }
 func (a *App) EmissionQueue() *emissionqueue.Service           { return a.emissionQueue }
+
+func (a *App) ContingencyRecovery() *usecase.ContingencyRecoveryService { return a.contingencyRecovery }

@@ -7,6 +7,7 @@ import "time"
 // que devuelve registroEventoSignificativo y que el envío de paquetes debe usar
 // como codigoEvento en recepcionPaqueteFactura.
 type ContingencyEvent struct {
+	CufdID        *string    `json:"cufd_id,omitempty"`
 	ID            string     `json:"id"`
 	PointOfSaleID string     `json:"point_of_sale_id"`
 	Reason        string     `json:"reason"`

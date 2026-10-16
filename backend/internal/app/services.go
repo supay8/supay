@@ -10,6 +10,7 @@ import (
 )
 
 type services struct {
+	contingencyRecovery *usecase.ContingencyRecoveryService
 	// Usecases
 	companyUsecase     *usecase.CompanyUsecase
 	apiKeyUsecase      *usecase.ApiKeyUsecase
@@ -91,6 +92,7 @@ func configureServices(c *App) {
 		c.invoiceRepo, c.siatProvider,
 	)
 	c.siatUsecase.SetFileService(c.invoiceFileService)
+	c.contingencyRecovery = usecase.NewContingencyRecoveryService(postgres.NewPostgresContingencyRecoveryRepository(c.db), c.invoiceUsecase, c.siatUsecase, c.credentialService)
 	if c.cfg.InvoiceEmail.Enabled {
 		c.siatUsecase.SetEmailDispatcher(c.emailDispatcher)
 	}

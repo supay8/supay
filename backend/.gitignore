@@ -6,6 +6,6 @@ firma_digital/
 *.key
 
 **/graphify-out
-
+/output/
 /storage/
 tmp/

@@ -68,16 +68,16 @@
    ------------------------------------------------------------ */
 :root {
   --background: #ffffff;
-  --surface: #f4f4f5;
-  --surface-muted: #e4e4e7;
-  --border: #d4d4d8;
+  --surface: #fafafa;
+  --surface-muted: #f4f4f5;
+  --border: #e4e4e7;
   --text: #09090b;
-  --muted: #71717a;
+  --muted: #52525b;
   --accent: #27272a;
 
-  --card: var(--surface);
+  --card: var(--background);
   --card-foreground: var(--text);
-  --popover: var(--surface);
+  --popover: var(--background);
   --popover-foreground: var(--text);
 
   /* Rojo principal adaptado para contraste en modo claro */
@@ -96,15 +96,15 @@
   --sidebar-foreground: var(--text);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: #e11d1d1a;
-  --sidebar-accent-foreground: var(--primary);
+  --sidebar-accent: var(--surface-muted);
+  --sidebar-accent-foreground: var(--text);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--primary);
 
   /* Semánticos */
-  --success: #16a34a;
+  --success: #15803d;
   --success-foreground: #ffffff;
-  --warning: #d97706;
+  --warning: #a16207;
   --warning-foreground: #ffffff;
   --info: #2563eb;
   --info-foreground: #ffffff;
@@ -146,8 +146,8 @@
   --sidebar-foreground: var(--text);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent:  #e11d1d1a;
-  --sidebar-accent-foreground: var(--primary);
+  --sidebar-accent: var(--surface-muted);
+  --sidebar-accent-foreground: var(--text);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--primary);
 
@@ -239,19 +239,19 @@
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.3s ease-out both;
+  animation: fadeIn 0.16s ease-out both;
 }
 
 .animate-slide-up {
-  animation: slideUp 0.35s ease-out both;
+  animation: slideUp 0.18s ease-out both;
 }
 
 .animate-slide-down {
-  animation: slideDown 0.3s ease-out both;
+  animation: slideDown 0.18s ease-out both;
 }
 
 .animate-scale-in {
-  animation: scaleIn 0.25s ease-out both;
+  animation: scaleIn 0.16s ease-out both;
 }
 
 .animate-pulse-dot {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useDashboardHost } from "../host-context"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useNavigate, useSearchParams } from "react-router-dom"
@@ -25,7 +25,9 @@ import { formatCurrency, formatDateTime, formatTime } from "../lib/format"
 import { INVOICE_STATUSES, type InvoiceStatus } from "../lib/types"
 import { StatusBadge } from "../components/invoices/status-badge"
 import { InvoiceDetailSheet } from "../components/invoices/invoice-detail-sheet"
-import { QueryErrorState } from "../components/shared/page-parts"
+import { patchInvoiceFilters, readInvoiceFilters } from "../lib/invoice-filters"
+import type { InvoiceFilterPatch } from "../lib/invoice-filters"
+import { PageHeader, QueryErrorState } from "../components/shared/page-parts"
 import { Badge } from "../components/ui/badge"
 import { Button } from "../components/ui/button"
 import {
@@ -49,7 +51,11 @@ import {
   InputGroupInput,
 } from "../components/ui/input-group"
 import { Calendar } from "../components/ui/calendar"
-import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "../components/ui/popover"
 import {
   Select,
   SelectContent,
@@ -82,7 +88,7 @@ function RowActions({
     <Button
       variant="ghost"
       size="icon-sm"
-      aria-label="Ver detalle"
+      aria-label={`Ver detalle de factura ${invoice.invoice_number}`}
       onClick={(e) => {
         e.stopPropagation()
         onOpenDetail(invoice.id)
@@ -98,40 +104,56 @@ export function InvoicesPage() {
   const { activeCompany } = useAuth()
   const companyId = activeCompany?.company.id ?? ""
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
-  const initialStatus = searchParams.get("status")
-  const [posFilter, setPosFilter] = useState<string>("all")
-  const [statuses, setStatuses] = useState<InvoiceStatus[]>(
-    initialStatus && INVOICE_STATUSES.includes(initialStatus as InvoiceStatus)
-      ? [initialStatus as InvoiceStatus]
-      : []
-  )
-  const [range, setRange] = useState<DateRange | undefined>(undefined)
-  const [inputValue, setInputValue] = useState("")
-  const [q, setQ] = useState("")
-  const [page, setPage] = useState(0)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { posFilter, statuses, range, q, page, selectedId, from, to } =
+    readInvoiceFilters(searchParams, INVOICE_STATUSES)
+  const [searchDraft, setSearchDraft] = useState({ query: q, value: q })
+  // Synchronize only when navigation changes the canonical query (including Back).
+  if (searchDraft.query !== q) setSearchDraft({ query: q, value: q })
+  const inputValue = searchDraft.value
   const isMobile = useIsMobile()
 
+  const updateFilters = useCallback(
+    (patch: InvoiceFilterPatch, replace = false) => {
+      setSearchParams((current) => patchInvoiceFilters(current, patch), {
+        replace,
+        preventScrollReset: true,
+      })
+    },
+    [setSearchParams]
+  )
+
+  function setSelectedId(id: string | null) {
+    updateFilters({ invoice: id }, id === null)
+  }
+
   const hasActiveFilters =
-    posFilter !== "all" || statuses.length > 0 || range !== undefined || inputValue.trim() !== ""
+    posFilter !== "all" ||
+    statuses.length > 0 ||
+    range !== undefined ||
+    inputValue.trim() !== ""
 
   function clearFilters() {
-    setPosFilter("all")
-    setStatuses([])
-    setRange(undefined)
-    setInputValue("")
-    setQ("")
-    setPage(0)
+    setSearchDraft({ query: q, value: "" })
+    updateFilters({
+      pos: null,
+      status: null,
+      from: null,
+      to: null,
+      q: null,
+      page: null,
+      invoice: null,
+    })
   }
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setQ(inputValue.trim())
-      setPage(0)
-    }, 300)
+    if (inputValue.trim() === q) return
+    const timer = setTimeout(
+      () => updateFilters({ q: inputValue.trim() || null, page: null }, true),
+      300
+    )
     return () => clearTimeout(timer)
-  }, [inputValue])
+  }, [inputValue, q, updateFilters])
 
   const posQuery = useQuery({
     queryKey: ["point-of-sales", companyId],
@@ -140,11 +162,13 @@ export function InvoicesPage() {
     enabled: companyId !== "",
   })
 
-  const from = range?.from ? format(range.from, "yyyy-MM-dd") : undefined
-  const to = range?.to ? format(range.to, "yyyy-MM-dd") : undefined
-
   const listQuery = useQuery({
-    queryKey: ["invoices", companyId, "list", { posFilter, statuses, from, to, q, page }],
+    queryKey: [
+      "invoices",
+      companyId,
+      "list",
+      { posFilter, statuses, from, to, q, page },
+    ],
     queryFn: () =>
       host.listInvoices({
         // NOTE: el backend resuelve el tenant por X-Company-ID; el filtro POS es opcional.
@@ -160,9 +184,7 @@ export function InvoicesPage() {
     placeholderData: keepPreviousData,
     enabled: companyId !== "",
     refetchInterval: (query) =>
-      query.state.data?.items.some((i) =>
-        TRANSIENT_STATUSES.includes(i.status)
-      )
+      query.state.data?.items.some((i) => TRANSIENT_STATUSES.includes(i.status))
         ? 5000
         : false,
   })
@@ -175,34 +197,68 @@ export function InvoicesPage() {
   )
 
   function toggleStatus(status: InvoiceStatus) {
-    setStatuses((current) =>
-      current.includes(status)
-        ? current.filter((s) => s !== status)
-        : [...current, status]
-    )
-    setPage(0)
+    updateFilters({
+      status: statuses.includes(status)
+        ? statuses.filter((s) => s !== status)
+        : [...statuses, status],
+      page: null,
+    })
   }
 
   function selectRange(selected: DateRange | undefined) {
-    setRange(selected)
-    setPage(0)
+    updateFilters({
+      from: selected?.from ? format(selected.from, "yyyy-MM-dd") : null,
+      to: selected?.to ? format(selected.to, "yyyy-MM-dd") : null,
+      page: null,
+    })
   }
 
+  const quickViews = [
+    { label: "Todas", statuses: [] },
+    { label: "En proceso", statuses: ["PENDING", "SENDING"] },
+    { label: "Aceptadas", statuses: ["ACCEPTED"] },
+    { label: "Rechazadas", statuses: ["REJECTED"] },
+    { label: "Contingencia", statuses: ["OFFLINE"] },
+  ]
+
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">Facturas</h1>
-        <p className="text-sm text-muted-foreground">
-          Lo emitido por tu empresa, con su estado real ante el SIAT.
-        </p>
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title="Facturas"
+        description="Consulta lo emitido por tu empresa y su estado ante el SIAT."
+      />
+      <div
+        role="group"
+        aria-label="Vistas de facturas"
+        className="flex gap-1 overflow-x-auto border-b pb-0.5"
+      >
+        {quickViews.map((view) => {
+          const active =
+            view.statuses.length === statuses.length &&
+            view.statuses.every((status) =>
+              statuses.includes(status as InvoiceStatus)
+            )
+          return (
+            <button
+              key={view.label}
+              type="button"
+              aria-pressed={active}
+              onClick={() =>
+                updateFilters({ status: view.statuses, page: null })
+              }
+              className={`shrink-0 border-b-2 px-3 py-3 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${active ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+            >
+              {view.label}
+            </button>
+          )
+        })}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <Select
           value={posFilter}
           onValueChange={(v) => {
-            setPosFilter(v ?? "Todos los puntos")
-            setPage(0)
+            updateFilters({ pos: !v || v === "all" ? null : v, page: null })
           }}
         >
           <SelectTrigger
@@ -222,10 +278,17 @@ export function InvoicesPage() {
         </Select>
 
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="outline" className="h-9 min-h-9 text-xs" />}>
+          <DropdownMenuTrigger
+            render={
+              <Button variant="outline" className="h-9 min-h-9 text-xs" />
+            }
+          >
             Estado
             {statuses.length > 0 && (
-              <Badge variant="secondary" className="ml-1 h-4 px-1.5 text-[10px]">
+              <Badge
+                variant="secondary"
+                className="ml-1 h-4 px-1.5 text-[10px]"
+              >
                 {statuses.length}
               </Badge>
             )}
@@ -259,7 +322,10 @@ export function InvoicesPage() {
                 ? `Desde ${format(range.from, "dd/MM")}`
                 : "Fechas"}
           </PopoverTrigger>
-          <PopoverContent className="w-auto max-w-[calc(100vw-2rem)] overflow-x-auto p-0" align="start">
+          <PopoverContent
+            className="w-auto max-w-[calc(100vw-2rem)] overflow-x-auto p-0"
+            align="start"
+          >
             <Calendar
               mode="range"
               numberOfMonths={isMobile ? 1 : 2}
@@ -284,20 +350,28 @@ export function InvoicesPage() {
         ))}
 
         {hasActiveFilters && (
-          <Button variant="ghost" size="sm" className="min-h-9" onClick={clearFilters}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="min-h-9"
+            onClick={clearFilters}
+          >
             Limpiar todo
           </Button>
         )}
 
-        <InputGroup className="ml-auto h-9 w-full max-w-56">
+        <InputGroup className="order-first h-9 w-full sm:order-none sm:mr-auto sm:max-w-72">
           <InputGroupAddon>
             <Search className="size-3.5" />
           </InputGroupAddon>
           <InputGroupInput
             className="text-xs"
-            placeholder="N°, NIT o CUF…"
+            placeholder="Buscar por N°, NIT o CUF…"
+            aria-label="Buscar facturas por número, NIT o CUF"
             value={inputValue}
-            onChange={(event) => setInputValue(event.target.value)}
+            onChange={(event) =>
+              setSearchDraft({ query: q, value: event.target.value })
+            }
           />
         </InputGroup>
 
@@ -325,26 +399,29 @@ export function InvoicesPage() {
         />
       )}
 
-      <div className="animate-fade-in overflow-x-auto rounded-lg border">
-        <Table>
+      <div
+        className="overflow-x-auto rounded-xl border bg-card"
+        aria-busy={listQuery.isFetching}
+      >
+        <Table aria-label="Facturas de la empresa">
           <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="text-muted-foreground text-xs font-medium">
+            <TableRow className="bg-surface/70 hover:bg-surface/70">
+              <TableHead className="text-xs font-medium text-muted-foreground">
                 N°
               </TableHead>
-              <TableHead className="text-muted-foreground text-xs font-medium">
+              <TableHead className="text-xs font-medium text-muted-foreground">
                 Cliente
               </TableHead>
-              <TableHead className="text-muted-foreground text-xs font-medium hidden md:table-cell">
+              <TableHead className="hidden text-xs font-medium text-muted-foreground md:table-cell">
                 Punto de venta
               </TableHead>
-              <TableHead className="text-muted-foreground text-right text-[11px] font-medium tracking-wider uppercase">
+              <TableHead className="text-right text-xs font-medium text-muted-foreground">
                 Total
               </TableHead>
-              <TableHead className="text-muted-foreground text-xs font-medium">
+              <TableHead className="text-xs font-medium text-muted-foreground">
                 Fecha
               </TableHead>
-              <TableHead className="text-muted-foreground text-xs font-medium">
+              <TableHead className="text-xs font-medium text-muted-foreground">
                 Estado
               </TableHead>
               <TableHead className="w-10" />
@@ -355,7 +432,10 @@ export function InvoicesPage() {
               [...Array(8)].map((_, i) => (
                 <TableRow key={i}>
                   {[...Array(7)].map((_, j) => (
-                    <TableCell key={j} className={j === 2 ? "hidden md:table-cell" : ""}>
+                    <TableCell
+                      key={j}
+                      className={j === 2 ? "hidden md:table-cell" : ""}
+                    >
                       <Skeleton className="h-5 w-full max-w-32" />
                     </TableCell>
                   ))}
@@ -368,34 +448,52 @@ export function InvoicesPage() {
                   className="cursor-pointer"
                   onClick={() => setSelectedId(invoice.id)}
                 >
-                  <TableCell className="font-mono text-muted-foreground text-xs">
-                    {String(invoice.invoice_number).padStart(6, "0")}
+                  <TableCell className="font-mono text-xs">
+                    <button
+                      type="button"
+                      aria-label={`Ver factura ${invoice.invoice_number} de ${invoice.customer.name}`}
+                      className="rounded py-2 font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setSelectedId(invoice.id)
+                      }}
+                    >
+                      {String(invoice.invoice_number).padStart(6, "0")}
+                    </button>
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-col">
-                      <span className="font-medium">{invoice.customer.name}</span>
-                      <span className="text-muted-foreground text-[11px] md:hidden">
-                        {invoice.point_of_sale ? formatPosShort(invoice.point_of_sale) : "—"}
+                      <span className="font-medium">
+                        {invoice.customer.name}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground md:hidden">
+                        {invoice.point_of_sale
+                          ? formatPosShort(invoice.point_of_sale)
+                          : "—"}
                       </span>
                     </div>
                   </TableCell>
-                  <TableCell className="text-muted-foreground text-xs hidden md:table-cell">
+                  <TableCell className="hidden text-xs text-muted-foreground md:table-cell">
                     <span className="inline-flex items-center gap-1.5">
-                      <span className={`size-1.5 rounded-full ${invoice.point_of_sale?.cuis ? "bg-success" : "bg-warning"}`} />
-                      {invoice.point_of_sale ? formatPosShort(invoice.point_of_sale) : "—"}
+                      {invoice.point_of_sale
+                        ? formatPosShort(invoice.point_of_sale)
+                        : "—"}
                     </span>
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {formatCurrency(invoice.total)}
                   </TableCell>
-                  <TableCell className="text-muted-foreground text-xs">
+                  <TableCell className="text-xs text-muted-foreground">
                     {formatDateTime(invoice.issue_date)}
                   </TableCell>
                   <TableCell>
                     <StatusBadge status={invoice.status} />
                   </TableCell>
                   <TableCell>
-                    <RowActions invoice={invoice} onOpenDetail={setSelectedId} />
+                    <RowActions
+                      invoice={invoice}
+                      onOpenDetail={setSelectedId}
+                    />
                   </TableCell>
                 </TableRow>
               ))}
@@ -407,16 +505,31 @@ export function InvoicesPage() {
           invoices.length === 0 && (
             <Empty className="border-t">
               <EmptyHeader>
-                <EmptyTitle>Sin facturas este período</EmptyTitle>
+                <EmptyTitle>
+                  {hasActiveFilters
+                    ? "Sin resultados con estos filtros"
+                    : "Todavía no hay facturas"}
+                </EmptyTitle>
                 <EmptyDescription>
-                  Ajustá los filtros. Las facturas aparecen aquí cuando tu ERP/POS emite vía API (<span className="font-mono">POST /v1/invoices/emit</span>).
+                  {hasActiveFilters
+                    ? "Prueba con otro período, estado o término de búsqueda."
+                    : "Las facturas aparecerán aquí cuando tu ERP o punto de venta las envíe a Supay."}
                 </EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
-                <Button variant="outline" onClick={() => navigate("/company/api-keys")}>
-                  <KeyRound data-icon="inline-start" />
-                  Ver API keys para integrar
-                </Button>
+                {hasActiveFilters ? (
+                  <Button variant="outline" onClick={clearFilters}>
+                    Limpiar filtros
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    onClick={() => navigate("/company/api-keys")}
+                  >
+                    <KeyRound data-icon="inline-start" />
+                    Configurar integración
+                  </Button>
+                )}
               </EmptyContent>
             </Empty>
           )}
@@ -424,25 +537,39 @@ export function InvoicesPage() {
 
       <div className="flex items-center justify-between text-sm text-muted-foreground">
         <span>
-          {listQuery.isPending ? "…" : `${total} facturas`}
+          {listQuery.isPending
+            ? "Cargando…"
+            : listQuery.isError && !listQuery.data
+              ? "Conteo no disponible"
+              : `${total} facturas`}
           {hasTransient && " · actualización automática activa"}
         </span>
         <div className="flex items-center gap-1">
           <Button
             variant="outline"
             size="icon-sm"
-            disabled={page === 0 || listQuery.isPending}
-            onClick={() => setPage((p) => Math.max(0, p - 1))}
+            disabled={
+              page === 0 || listQuery.isPending || listQuery.isPlaceholderData
+            }
+            onClick={() =>
+              updateFilters({ page: page > 1 ? String(page) : null })
+            }
             aria-label="Página anterior"
           >
             <ChevronLeft />
           </Button>
-          <span className="px-2 tabular-nums">{page + 1} / {totalPages}</span>
+          <span className="px-2 tabular-nums">
+            {page + 1} / {totalPages}
+          </span>
           <Button
             variant="outline"
             size="icon-sm"
-            disabled={(page + 1) * PAGE_SIZE >= total || listQuery.isPending}
-            onClick={() => setPage((p) => p + 1)}
+            disabled={
+              (page + 1) * PAGE_SIZE >= total ||
+              listQuery.isPending ||
+              listQuery.isPlaceholderData
+            }
+            onClick={() => updateFilters({ page: String(page + 2) })}
             aria-label="Página siguiente"
           >
             <ChevronRight />

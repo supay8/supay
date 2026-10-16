@@ -9,7 +9,14 @@ import { Button } from "./ui/button"
 import { Input } from "./ui/input"
 import { Label } from "./ui/label"
 
-export function CompanySettings({ company }: { company: Company }) {
+export function CompanySettings({
+  company,
+  section = "siat",
+}: {
+  company: Company
+  section?: "siat" | "integration"
+}) {
+  const isSiat = section === "siat"
   const host = useDashboardHost()
   const { refreshCompanies } = useAuth()
   const [environment, setEnvironment] = useState(company.ambiente)
@@ -24,116 +31,142 @@ export function CompanySettings({ company }: { company: Company }) {
     environment === "PRODUCCION" && company.ambiente !== environment
   const save = useMutation({
     mutationFn: () =>
-      host.updateCompany(company.id, {
-        ambiente: environment,
-        modalidad: mode,
-        usuario_siat: user.trim(),
-        pie_pagina: footer.trim(),
-        certificate_webhook_url: webhook.trim(),
-        invoice_email_enabled: email,
-        ...(token.trim() ? { token_delegado: token.trim() } : {})
-      }),
+      host.updateCompany(
+        company.id,
+        isSiat
+          ? {
+              ambiente: environment,
+              modalidad: mode,
+              usuario_siat: user.trim(),
+              pie_pagina: footer.trim(),
+              ...(token.trim() ? { token_delegado: token.trim() } : {}),
+            }
+          : {
+              certificate_webhook_url: webhook.trim(),
+              invoice_email_enabled: email,
+            }
+      ),
     onSuccess: async () => {
       setToken("")
       await refreshCompanies()
-      toast.success("Configuración SIAT guardada")
+      toast.success(
+        isSiat
+          ? "Configuración SIAT guardada"
+          : "Preferencias de integración guardadas"
+      )
     },
-    onError: (error) => toast.error(error.message)
+    onError: (error) => toast.error(error.message),
   })
   return (
     <FormSection
-      title="Configuración SIAT"
-      description="Administrá el ambiente, modalidad y datos operativos de la empresa. El token delegado se actualiza sin mostrar su valor guardado."
+      title={
+        isSiat ? "Configuración de facturación" : "Entrega y notificaciones"
+      }
+      description={
+        isSiat
+          ? "El token delegado se actualiza sin mostrar su valor guardado."
+          : "Configura la entrega de facturas por correo y las notificaciones del certificado a tu sistema."
+      }
     >
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          if (!productionChange || confirmed) save.mutate()
+          if (!isSiat || !productionChange || confirmed) save.mutate()
         }}
       >
         <fieldset disabled={save.isPending} className="grid gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="grid gap-2">
-              <Label htmlFor="settings-env">Ambiente</Label>
-              <select
-                id="settings-env"
-                value={environment}
-                onChange={(e) => {
-                  setEnvironment(e.target.value as Company["ambiente"])
-                  setConfirmed(false)
-                }}
-                className="h-10 rounded-md border bg-background px-3 text-sm"
-              >
-                <option value="PILOTO">Piloto (pruebas)</option>
-                <option value="PRODUCCION">Producción</option>
-              </select>
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="settings-mode">Modalidad</Label>
-              <select
-                id="settings-mode"
-                value={mode}
-                onChange={(e) => setMode(Number(e.target.value))}
-                className="h-10 rounded-md border bg-background px-3 text-sm"
-              >
-                <option value={1}>Electrónica en línea</option>
-                <option value={2}>Computarizada en línea</option>
-              </select>
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="settings-user">Usuario SIAT</Label>
-              <Input
-                id="settings-user"
-                required
-                value={user}
-                onChange={(e) => setUser(e.target.value)}
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="settings-footer">Pie de página de factura</Label>
-              <Input
-                id="settings-footer"
-                value={footer}
-                onChange={(e) => setFooter(e.target.value)}
-              />
-            </div>
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="settings-webhook">
-              URL de notificación del certificado (opcional)
-            </Label>
-            <Input
-              id="settings-webhook"
-              type="url"
-              value={webhook}
-              onChange={(e) => setWebhook(e.target.value)}
-              placeholder="https://tu-sistema.com/certificados"
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="settings-token">
-              Nuevo token delegado SIAT (opcional)
-            </Label>
-            <Input
-              id="settings-token"
-              type="password"
-              autoComplete="new-password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="Dejá vacío para conservar el actual"
-            />
-          </div>
-          <label className="flex items-center gap-3 text-sm">
-            <input
-              type="checkbox"
-              checked={email}
-              onChange={(e) => setEmail(e.target.checked)}
-              className="size-4 accent-primary"
-            />
-            Enviar facturas por correo electrónico
-          </label>
-          {productionChange && (
-            <label className="flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">
+          {isSiat && (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-2">
+                  <Label htmlFor="settings-env">Ambiente</Label>
+                  <select
+                    id="settings-env"
+                    value={environment}
+                    onChange={(e) => {
+                      setEnvironment(e.target.value as Company["ambiente"])
+                      setConfirmed(false)
+                    }}
+                    className="h-10 rounded-md border bg-background px-3 text-sm"
+                  >
+                    <option value="PILOTO">Piloto (pruebas)</option>
+                    <option value="PRODUCCION">Producción</option>
+                  </select>
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="settings-mode">Modalidad</Label>
+                  <select
+                    id="settings-mode"
+                    value={mode}
+                    onChange={(e) => setMode(Number(e.target.value))}
+                    className="h-10 rounded-md border bg-background px-3 text-sm"
+                  >
+                    <option value={1}>Electrónica en línea</option>
+                    <option value={2}>Computarizada en línea</option>
+                  </select>
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="settings-user">Usuario SIAT</Label>
+                  <Input
+                    id="settings-user"
+                    required
+                    value={user}
+                    onChange={(e) => setUser(e.target.value)}
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="settings-footer">
+                    Pie de página de factura
+                  </Label>
+                  <Input
+                    id="settings-footer"
+                    value={footer}
+                    onChange={(e) => setFooter(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="settings-token">
+                  Nuevo token delegado SIAT (opcional)
+                </Label>
+                <Input
+                  id="settings-token"
+                  type="password"
+                  autoComplete="new-password"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  placeholder="Dejá vacío para conservar el actual"
+                />
+              </div>
+            </>
+          )}
+          {!isSiat && (
+            <>
+              <div className="grid gap-2">
+                <Label htmlFor="settings-webhook">
+                  URL de notificación del certificado (opcional)
+                </Label>
+                <Input
+                  id="settings-webhook"
+                  type="url"
+                  value={webhook}
+                  onChange={(e) => setWebhook(e.target.value)}
+                  placeholder="https://tu-sistema.com/certificados"
+                />
+              </div>
+              <label className="flex items-center gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={email}
+                  onChange={(e) => setEmail(e.target.checked)}
+                  className="size-4 accent-primary"
+                />
+                Enviar facturas por correo electrónico
+              </label>
+            </>
+          )}
+          {isSiat && productionChange && (
+            <label className="border-warning/30 bg-warning/5 flex items-start gap-3 rounded-lg border p-3 text-sm">
               <input
                 type="checkbox"
                 required
@@ -146,10 +179,16 @@ export function CompanySettings({ company }: { company: Company }) {
           )}
           <Button
             type="submit"
-            disabled={save.isPending || (productionChange && !confirmed)}
+            disabled={
+              save.isPending || (isSiat && productionChange && !confirmed)
+            }
             className="justify-self-end"
           >
-            {save.isPending ? "Guardando…" : "Guardar configuración SIAT"}
+            {save.isPending
+              ? "Guardando…"
+              : isSiat
+                ? "Guardar configuración SIAT"
+                : "Guardar preferencias"}
           </Button>
         </fieldset>
       </form>

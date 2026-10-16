@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { useDashboardHost } from "../host-context"
 import { useAuth } from "../auth-context"
 import { useMutation, useQuery } from "@tanstack/react-query"
@@ -15,7 +15,7 @@ import {
   TooltipTrigger,
 } from "../components/ui/tooltip"
 import { Badge } from "../components/ui/badge"
-import { QueryErrorState } from "../components/shared/page-parts"
+import { PageHeader, QueryErrorState } from "../components/shared/page-parts"
 import { Button } from "../components/ui/button"
 import { Input } from "../components/ui/input"
 import { Label } from "../components/ui/label"
@@ -26,20 +26,20 @@ const STEPS = [
   { short: "Empresa", title: "Datos de la empresa" },
   { short: "Punto de venta", title: "Sucursal y punto de venta" },
   { short: "Actividad", title: "Actividad económica" },
-  { short: "Certificado", title: "Certificado digital" },
+  { short: "Conexión", title: "Certificado y conexión SIAT" },
 ] as const
 
 const CHECKLIST = [
   { label: "Registro de tu empresa en Supay", hint: null },
-  { label: "Código de autorización diario", hint: "CUIS" },
+  { label: "Código de inicio de vigencia", hint: "CUIS" },
   { label: "Catálogos oficiales sincronizados", hint: null },
-  { label: "Código de firma del día", hint: "CUFD" },
+  { label: "Código de facturación diaria", hint: "CUFD" },
 ] as const
 
 function TechHint({ term }: { term: string }) {
   const explanations: Record<string, string> = {
     CUIS: "Código Único de Inicio de Vigencia que entrega el SIAT a cada punto de venta. Se renueva periódicamente.",
-    CUFD: "Código Único de Facturación Diaria: firma con la que se emiten las facturas del día.",
+    CUFD: "Código Único de Facturación Diaria que autoriza la emisión durante su período de vigencia.",
   }
   return (
     <Tooltip>
@@ -50,9 +50,7 @@ function TechHint({ term }: { term: string }) {
       >
         ({term})
       </TooltipTrigger>
-      <TooltipContent className="max-w-64">
-        {explanations[term]}
-      </TooltipContent>
+      <TooltipContent className="max-w-64">{explanations[term]}</TooltipContent>
     </Tooltip>
   )
 }
@@ -60,43 +58,50 @@ function TechHint({ term }: { term: string }) {
 function Stepper({
   step,
   onStepClick,
+  completed,
 }: {
   step: number
+  completed: number[]
   onStepClick: (index: number) => void
 }) {
   return (
-    <ol aria-label="Progreso de configuración" className="flex flex-wrap items-center gap-2">
+    <ol
+      aria-label="Progreso de configuración"
+      className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+    >
       {STEPS.map((s, i) => {
-        const done = i < step
+        const done = completed.includes(i)
         const current = i === step
         return (
           <li key={s.short} className="flex items-center gap-2">
             <button
               type="button"
-              disabled={i >= step}
+              disabled={i > step && !done}
               aria-current={current ? "step" : undefined}
               aria-label={`Paso ${i + 1} de ${STEPS.length}: ${s.title}${done ? " (completado)" : ""}`}
               onClick={() => onStepClick(i)}
               className={cn(
-                "flex items-center gap-2 rounded-md px-1 py-1 text-xs font-medium",
+                "flex min-h-11 w-full items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                current && "border-foreground/30 bg-surface",
                 i < step && "cursor-pointer"
               )}
             >
               <span
                 className={cn(
                   "flex size-5 shrink-0 items-center justify-center rounded-full text-[10px]",
-                  done && "bg-success text-white",
+                  done && !current && "bg-muted text-foreground",
                   current && "bg-primary text-primary-foreground",
                   !done && !current && "border text-muted-foreground"
                 )}
               >
                 {done ? <Check className="size-3" /> : i + 1}
               </span>
-              <span className={cn(!current && !done && "text-muted-foreground")}>
+              <span
+                className={cn(!current && !done && "text-muted-foreground")}
+              >
                 {s.short}
               </span>
             </button>
-            {i < STEPS.length - 1 && <span className="h-px w-6 bg-border" />}
           </li>
         )
       })}
@@ -109,12 +114,26 @@ export function SetupPage() {
   const { activeCompany, createCompany } = useAuth()
   const navigate = useNavigate()
   const [step, setStep] = useState(0)
+  const [completed, setCompleted] = useState<number[]>([])
+  function markCompleted(index: number) {
+    setCompleted((current) =>
+      current.includes(index) ? current : [...current, index]
+    )
+  }
 
-  const [businessName, setBusinessName] = useState(activeCompany?.company.business_name ?? "")
+  const [businessName, setBusinessName] = useState(
+    activeCompany?.company.business_name ?? ""
+  )
   const [nit, setNit] = useState(activeCompany?.company.nit ?? "")
-  const [municipio, setMunicipio] = useState(activeCompany?.company.municipio ?? "")
-  const [direccion, setDireccion] = useState(activeCompany?.company.direccion ?? "")
-  const [telefono, setTelefono] = useState(activeCompany?.company.telefono ?? "")
+  const [municipio, setMunicipio] = useState(
+    activeCompany?.company.municipio ?? ""
+  )
+  const [direccion, setDireccion] = useState(
+    activeCompany?.company.direccion ?? ""
+  )
+  const [telefono, setTelefono] = useState(
+    activeCompany?.company.telefono ?? ""
+  )
 
   const [branchName, setBranchName] = useState("Casa Matriz")
   const [posDescription, setPosDescription] = useState("Caja 1")
@@ -122,6 +141,7 @@ export function SetupPage() {
     activeCompany?.company.id ?? null
   )
   const [posId, setPosId] = useState<string | null>(null)
+  const [branchId, setBranchId] = useState<string | null>(null)
 
   const [sectorCodigo, setSectorCodigo] = useState<number | null>(null)
   const [certFile, setCertFile] = useState<File | null>(null)
@@ -140,14 +160,9 @@ export function SetupPage() {
     () => (sectoresQuery.data ?? []).filter((s) => s.habilitado),
     [sectoresQuery]
   )
-  const selectedSector: SectorInfo | undefined =
-    sectores.find((s) => s.codigo === sectorCodigo)
-
-  useEffect(() => {
-    if (connectPhase !== "success") return
-    const timer = setTimeout(() => navigate("/invoices"), 1800)
-    return () => clearTimeout(timer)
-  }, [connectPhase, navigate])
+  const selectedSector: SectorInfo | undefined = sectores.find(
+    (s) => s.codigo === sectorCodigo
+  )
 
   const companyMutation = useMutation({
     mutationFn: async (): Promise<Company> => {
@@ -173,11 +188,14 @@ export function SetupPage() {
     },
     onSuccess: (company) => {
       setCompanyId(company.id)
+      markCompleted(0)
       setStep(1)
     },
     onError: (error) =>
       toast.error(
-        error instanceof ApiError ? error.message : "No se pudo guardar la empresa"
+        error instanceof ApiError
+          ? error.message
+          : "No se pudo guardar la empresa"
       ),
   })
 
@@ -196,27 +214,40 @@ export function SetupPage() {
       return host.updateCompany(companyId, { codigo_actividad: String(codigo) })
     },
     onError: (error) =>
-      toast.error(error instanceof ApiError ? error.message : "No se pudo guardar la actividad"),
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : "No se pudo guardar la actividad"
+      ),
   })
 
   const locationMutation = useMutation({
     mutationFn: async () => {
-      const branch = await host.createBranch({
+      const branchPayload = {
         company_id: companyId!,
         name: branchName.trim(),
         address: direccion.trim() || branchName.trim(),
         active: true,
-      })
-      const pos = await host.createPointOfSale({
+      }
+      const branch = branchId
+        ? await host.updateBranch(branchId, branchPayload)
+        : await host.createBranch(branchPayload)
+      // Keep the created branch if creating the point of sale fails and is retried.
+      setBranchId(branch.id)
+      const posPayload = {
         branch_id: branch.id,
         name: posDescription.trim(),
         description: posDescription.trim(),
         is_active: true,
-      })
+      }
+      const pos = posId
+        ? await host.updatePointOfSale(posId, posPayload)
+        : await host.createPointOfSale(posPayload)
       return pos
     },
     onSuccess: (pos) => {
       setPosId(pos.id)
+      markCompleted(1)
       setStep(2)
     },
     onError: (error) =>
@@ -239,7 +270,10 @@ export function SetupPage() {
       }
       return host.setupPointOfSale(posId)
     },
-    onSuccess: () => setConnectPhase("success"),
+    onSuccess: () => {
+      markCompleted(3)
+      setConnectPhase("success")
+    },
     onError: (error) => {
       setConnectPhase("error")
       toast.error(
@@ -252,7 +286,9 @@ export function SetupPage() {
   const nitError = nit.trim() !== "" && !nitValid ? NIT_ERROR : null
   const step1Valid = businessName.trim() !== "" && nitValid
   const step2Valid =
-    companyId !== null && branchName.trim() !== "" && posDescription.trim() !== ""
+    companyId !== null &&
+    branchName.trim() !== "" &&
+    posDescription.trim() !== ""
   const step3Valid = sectorCodigo !== null
   const certFileError = (() => {
     if (!certFile) return hasActiveCert ? null : "Seleccioná el .p12"
@@ -264,7 +300,9 @@ export function SetupPage() {
     return null
   })()
   const step4Valid =
-    (certFile !== null && certPassword.trim() !== "" && certFileError === null) ||
+    (certFile !== null &&
+      certPassword.trim() !== "" &&
+      certFileError === null) ||
     (hasActiveCert && certFile === null)
   const certName = certFile?.name ?? ""
 
@@ -275,22 +313,42 @@ export function SetupPage() {
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-8 pb-16">
-      <div className="flex flex-col gap-3">
-        <h1 className="text-lg font-semibold tracking-tight">
-          Configurar tu empresa
-        </h1>
-        <p className="text-muted-foreground -mt-2 text-sm">
-          Paso {step + 1} de {STEPS.length}: {STEPS[step].title}. Podés reintentar la conexión con
-          seguridad: nunca se duplica nada.
-        </p>
-        <Stepper step={step} onStepClick={setStep} />
+      <PageHeader
+        title="Configura tu empresa"
+        description="Sigue estos pasos para preparar la integración de tu sistema con el SIAT."
+      />
+      <div className="flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+          <span>
+            Paso {step + 1} de {STEPS.length}
+          </span>
+          <span>
+            {completed.length} de {STEPS.length} pasos guardados
+          </span>
+        </div>
+        <div
+          role="progressbar"
+          aria-label="Pasos guardados"
+          aria-valuemin={0}
+          aria-valuemax={STEPS.length}
+          aria-valuenow={completed.length}
+          className="h-1 overflow-hidden rounded-full bg-muted"
+        >
+          <div
+            className="h-full bg-foreground transition-[width] duration-150"
+            style={{ width: `${(completed.length / STEPS.length) * 100}%` }}
+          />
+        </div>
+        <Stepper step={step} completed={completed} onStepClick={setStep} />
+        <h2 className="pt-2 text-base font-semibold">{STEPS[step].title}</h2>
       </div>
 
       {step === 0 && (
-        <section className="flex flex-col gap-4 rounded-lg border p-6">
+        <section className="flex flex-col gap-4 rounded-xl border bg-card p-5 sm:p-6">
           {companyId !== null && (
             <p className="rounded-md border border-primary/20 bg-primary/5 p-3 text-xs">
-              Esta empresa ya existe: acá solo revisás sus datos antes de seguir con sucursal y punto de venta.
+              Esta empresa ya existe: acá solo revisás sus datos antes de seguir
+              con sucursal y punto de venta.
             </p>
           )}
           <div className="flex flex-col gap-1.5">
@@ -316,7 +374,9 @@ export function SetupPage() {
                 placeholder="1020304015"
               />
               {nitError && (
-                <p role="alert" className="text-destructive text-xs">{nitError}</p>
+                <p role="alert" className="text-xs text-destructive">
+                  {nitError}
+                </p>
               )}
             </div>
             <div className="flex flex-col gap-1.5">
@@ -362,7 +422,7 @@ export function SetupPage() {
       )}
 
       {step === 1 && (
-        <section className="flex flex-col gap-4 rounded-lg border p-6">
+        <section className="flex flex-col gap-4 rounded-xl border bg-card p-5 sm:p-6">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="setup-branch">Sucursal *</Label>
@@ -382,8 +442,9 @@ export function SetupPage() {
               />
             </div>
           </div>
-          <p className="text-muted-foreground text-xs">
-            El código de sucursal y de punto de venta se asignan
+          <p className="text-xs text-muted-foreground">
+            Una sucursal es la ubicación de tu negocio; un punto de venta es la
+            caja o sistema que emite desde ella. Sus códigos se asignan
             automáticamente.
           </p>
           <div className="flex items-center justify-between pt-1">
@@ -404,8 +465,8 @@ export function SetupPage() {
       )}
 
       {step === 2 && (
-        <section className="flex flex-col gap-4 rounded-lg border p-6">
-          <p className="text-muted-foreground text-xs">
+        <section className="flex flex-col gap-4 rounded-xl border bg-card p-5 sm:p-6">
+          <p className="text-xs text-muted-foreground">
             Elegí el rubro que corresponde a tu actividad. Define qué campos te
             pedirá el sistema al facturar.
           </p>
@@ -416,17 +477,31 @@ export function SetupPage() {
             </div>
           )}
           {sectoresQuery.isError && (
-            <QueryErrorState error={sectoresQuery.error} onRetry={() => sectoresQuery.refetch()} />
+            <QueryErrorState
+              error={sectoresQuery.error}
+              onRetry={() => sectoresQuery.refetch()}
+            />
           )}
-          {!sectoresQuery.isPending && !sectoresQuery.isError && sectores.length === 0 && (
-            <div className="rounded-md border border-dashed p-6 text-center">
-              <p className="text-sm font-medium">Sin actividades habilitadas</p>
-              <p className="text-muted-foreground mt-1 text-xs">Sincronizá catálogos en Conexión SIAT y volvé a este paso.</p>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => navigate("/company/siat")}>
-                Ir a Conexión SIAT
-              </Button>
-            </div>
-          )}
+          {!sectoresQuery.isPending &&
+            !sectoresQuery.isError &&
+            sectores.length === 0 && (
+              <div className="rounded-md border border-dashed p-6 text-center">
+                <p className="text-sm font-medium">
+                  Sin actividades habilitadas
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Sincronizá catálogos en Conexión SIAT y volvé a este paso.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-3"
+                  onClick={() => navigate("/company/siat")}
+                >
+                  Ir a Conexión SIAT
+                </Button>
+              </div>
+            )}
           <div className="grid max-h-80 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
             {sectores.map((sector) => {
               const selected = sectorCodigo === sector.codigo
@@ -438,13 +513,13 @@ export function SetupPage() {
                   className={cn(
                     "rounded-md border p-3 text-left text-sm transition-colors",
                     selected
-                      ? "border-ring ring-ring ring-1"
+                      ? "border-ring ring-1 ring-ring"
                       : "hover:bg-muted/50"
                   )}
                 >
                   <span className="font-medium">{sector.label}</span>
                   {sector.campos && sector.campos.length > 0 && (
-                    <span className="text-muted-foreground mt-1 block text-xs">
+                    <span className="mt-1 block text-xs text-muted-foreground">
                       Te pedirá:{" "}
                       {sector.campos
                         .filter((c) => c.requerido)
@@ -470,6 +545,7 @@ export function SetupPage() {
                     return
                   }
                 }
+                markCompleted(2)
                 setStep(3)
               }}
             >
@@ -480,18 +556,19 @@ export function SetupPage() {
       )}
 
       {step === 3 && (
-        <section className="flex flex-col gap-4 rounded-lg border p-6">
+        <section className="flex flex-col gap-4 rounded-xl border bg-card p-5 sm:p-6">
           <label
             className={cn(
-              "flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed p-8 text-center transition-colors hover:bg-muted/50",
+              "flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed p-8 text-center transition-colors focus-within:ring-2 focus-within:ring-ring hover:bg-muted/50",
               certName && "border-solid"
             )}
           >
-            <FileKey2 className="text-muted-foreground size-6" />
+            <FileKey2 className="size-6 text-muted-foreground" />
             <input
               type="file"
               accept=".p12,.pfx"
-              className="hidden"
+              className="sr-only"
+              aria-label="Seleccionar certificado digital"
               onChange={(e) => setCertFile(e.target.files?.[0] ?? null)}
             />
             {certName ? (
@@ -501,8 +578,9 @@ export function SetupPage() {
                 <span className="text-sm font-medium">
                   Cargá tu certificado digital (.p12 / .pfx)
                 </span>
-                <span className="text-muted-foreground text-xs">
-                  Es el archivo que te dio Impuestos para firmar facturas.
+                <span className="text-xs text-muted-foreground">
+                  Selecciona el archivo de firma digital de tu empresa. Máximo 5
+                  MB.
                 </span>
               </>
             )}
@@ -515,20 +593,23 @@ export function SetupPage() {
               value={certPassword}
               onChange={(e) => setCertPassword(e.target.value)}
               autoComplete="off"
-              placeholder="La que te dio Impuestos"
+              placeholder="Contraseña del certificado"
             />
           </div>
           {certFile && certFileError && (
-            <p className="text-destructive text-xs">{certFileError}</p>
-          )}
-          {hasActiveCert && !certFile && (
-            <p className="rounded-md border border-success/20 bg-success/5 p-3 text-xs text-success">
-              Ya tenés un certificado activo. Podés conectar directamente o subir uno nuevo para reemplazarlo.
+            <p role="alert" className="text-xs text-destructive">
+              {certFileError}
             </p>
           )}
-          <p className="text-muted-foreground text-xs">
-            Se sube cifrado a Seguridad &gt; Certificado digital (un activo por
-            NIT) antes de conectar con SIAT.
+          {hasActiveCert && !certFile && (
+            <p className="border-success/20 bg-success/5 text-success rounded-md border p-3 text-xs">
+              Ya tenés un certificado activo. Podés conectar directamente o
+              subir uno nuevo para reemplazarlo.
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            Usaremos el certificado para firmar las facturas de tu empresa.
+            Puedes gestionarlo después en Empresa → Certificado digital.
           </p>
 
           <ul className="flex flex-col gap-2 border-t pt-4 text-sm">
@@ -552,21 +633,24 @@ export function SetupPage() {
             connectPhase === "success" ||
             connectPhase === "error") && (
             <ul className="flex flex-col gap-2 rounded-lg bg-surface p-4 text-sm">
-              {CHECKLIST.map((item, i) => {
+              {CHECKLIST.map((item) => {
                 return (
                   <li key={item.label} className="flex items-center gap-2">
                     {connectPhase === "success" ? (
                       <Check className="text-success size-4" />
                     ) : connectPhase === "connecting" ? (
-                      <LoaderCircle className="text-muted-foreground size-4 animate-spin" />
-                    ) : connectPhase === "error" && i === 1 ? (
-                      <span className="bg-destructive size-1.5 rounded-full" />
+                      <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
+                    ) : connectPhase === "error" ? (
+                      <span className="size-1.5 rounded-full bg-destructive" />
                     ) : (
-                      <span className="bg-border size-1.5 rounded-full" />
+                      <span className="size-1.5 rounded-full bg-border" />
                     )}
-                    <span className={cn(connectPhase !== "success" && "text-muted-foreground")}>
-                      {item.label}{" "}
-                      {item.hint && <TechHint term={item.hint} />}
+                    <span
+                      className={cn(
+                        connectPhase !== "success" && "text-muted-foreground"
+                      )}
+                    >
+                      {item.label} {item.hint && <TechHint term={item.hint} />}
                     </span>
                   </li>
                 )
@@ -575,9 +659,10 @@ export function SetupPage() {
           )}
 
           {connectPhase === "error" && (
-            <p className="text-destructive text-xs">
-              Algo falló durante la conexión. Podés reintentar con seguridad:
-              no se duplicará nada.
+            <p role="alert" className="text-xs text-destructive">
+              {connectMutation.error instanceof Error
+                ? connectMutation.error.message
+                : "No se pudo completar la conexión. Revisa tus datos y vuelve a intentarlo."}
             </p>
           )}
 
@@ -597,7 +682,14 @@ export function SetupPage() {
                   Lista para facturar
                 </Badge>
                 <Button size="sm" onClick={() => navigate("/company/api-keys")}>
-                  Crear API key para mi ERP
+                  Configurar integración
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigate("/dashboard")}
+                >
+                  Ir al resumen
                 </Button>
               </div>
             ) : (
@@ -616,7 +708,7 @@ export function SetupPage() {
       )}
 
       {step === 0 && companyId !== null && (
-        <p className="text-muted-foreground text-center text-xs">
+        <p className="text-center text-xs text-muted-foreground">
           Empresa guardada. Los cambios se actualizan sobre el mismo registro.
         </p>
       )}

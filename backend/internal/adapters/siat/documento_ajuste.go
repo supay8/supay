@@ -110,7 +110,7 @@ func (s *Service) EmitirDocumentoAjuste(ctx context.Context, req SolicitudDocume
 
 	datos, err := json.Marshal(map[string]any{
 		"numero_autorizacion_cuf":       strings.TrimSpace(req.CufFacturaOriginal),
-		"fecha_emision_factura":         req.FechaEmision.Format("2006-01-02"),
+		"fecha_emision_factura":         req.FechaEmision.In(LaPaz).Format("2006-01-02"),
 		"monto_total_original":          req.MontoTotal,
 		"monto_total_devuelto":          req.MontoTotal,
 		"monto_efectivo_credito_debito": req.MontoTotal,

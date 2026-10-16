@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -53,6 +54,17 @@ func (uc *InvoiceUsecase) dispatchInvoiceEmission(ctx context.Context, inv *doma
 		return ports.FiscalResult{}, fmt.Errorf("persistir XML antes del envío: %w", err)
 	}
 	inv.XmlHash = &file.SHA256
+	if len(inv.FiscalRequest) == 0 {
+		snapshot := doc
+		snapshot.XML = ""
+		snapshot.Archivo = ""
+		snapshot.HashArchivo = ""
+		snapshot.Cuf = ""
+		inv.FiscalRequest, err = json.Marshal(snapshot)
+		if err != nil {
+			return ports.FiscalResult{}, err
+		}
+	}
 	if err = store.StorePreparedEmission(ctx, inv); err != nil {
 		if created {
 			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -65,7 +77,11 @@ func (uc *InvoiceUsecase) dispatchInvoiceEmission(ctx context.Context, inv *doma
 		return ports.FiscalResult{}, err
 	}
 	dispatched = true
-	return pipeline.DispatchEmission(ctx, doc, prepared)
+	result, err = pipeline.DispatchEmission(ctx, doc, prepared)
+	if err != nil {
+		err = &emissionDispatchError{err}
+	}
+	return result, err
 }
 
 // applyEmissionArtifacts is a pure projection: it never reads storage or sends requests.
@@ -127,34 +143,13 @@ func restoreEmissionArtifacts(inv *domain.Invoice) (ports.FiscalResult, error) {
 	return ports.FiscalResult{Cuf: *inv.Cuf, Xml: string(xml), Archivo: inv.Archivo, XmlHash: inv.HashArchivo}, nil
 }
 
-// discardOnlinePreparation releases the immutable online file before replacing
-// it with the distinct offline CUF. The atomic SENDING claim owns this operation.
-func (uc *InvoiceUsecase) discardOnlinePreparation(ctx context.Context, inv *domain.Invoice) error {
-	if inv.Archivo == "" {
-		return nil
-	}
-	store, ok := uc.invoiceRepo.(ports.EmissionPreparationStore)
-	if !ok {
-		return nil
-	} // legacy adapters do not stage online artifacts
-	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	_, file, err := uc.fileService.ReadAll(cleanupCtx, inv.CompanyId, inv.ID, "xml")
-	if err != nil && !errors.Is(err, domain.ErrNotFound) {
-		return err
-	}
-	if err == nil {
-		if err = uc.fileService.RemoveCreated(cleanupCtx, file); err != nil {
-			return err
-		}
-	}
-	inv.Cuf, inv.Xml, inv.XmlHash = nil, nil, nil
-	inv.Archivo, inv.HashArchivo = "", ""
-	return store.StorePreparedEmission(cleanupCtx, inv)
-}
-
 type emissionPreparationError struct{ err error }
 
 func (e *emissionPreparationError) Error() string { return e.err.Error() }
 
 func (e *emissionPreparationError) Unwrap() error { return e.err }
+
+type emissionDispatchError struct{ err error }
+
+func (e *emissionDispatchError) Error() string { return e.err.Error() }
+func (e *emissionDispatchError) Unwrap() error { return e.err }

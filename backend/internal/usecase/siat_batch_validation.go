@@ -72,6 +72,17 @@ func (uc *SiatUsecase) validateInvoiceBatch(ctx context.Context, companyID, posI
 		return nil, err
 	}
 	req := fiscalBatchRequest(pkg, company, pos)
+	if uc.credentials != nil && kind == domain.PackageTypePaquete {
+		if err := uc.credentials.EnsureCuis(ctx, company, pos); err != nil {
+			return nil, err
+		}
+		current, err := uc.credentials.EnsureCufd(ctx, company, pos)
+		if err != nil {
+			return nil, err
+		}
+		req.Cuis, req.Cufd = *pos.Cuis, current.Cufd
+	}
+
 	var result ports.FiscalPackageResult
 	if kind == domain.PackageTypeMasiva {
 		result, err = svc.ValidateBulk(ctx, req, pkg.CodigoRecepcion)

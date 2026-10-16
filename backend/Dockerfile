@@ -18,6 +18,7 @@ COPY --from=builder /app/supay-email-dispatcher /app/supay-email-dispatcher
 RUN mkdir -p /app/storage/pdfs
 # Se mantiene root para que los bind mounts/volúmenes del compose self-hosted
 # sigan siendo escribibles en instalaciones existentes.
+ENV TZ=America/La_Paz
 ENV PORT=8080
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \

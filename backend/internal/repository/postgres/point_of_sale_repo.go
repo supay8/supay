@@ -80,7 +80,7 @@ func (r *PostgresPointOfSaleRepository) Create(pos *domain.PointOfSale) error {
 
 func (r *PostgresPointOfSaleRepository) GetByID(id string) (*domain.PointOfSale, error) {
 	if _, err := uuid.Parse(id); err != nil {
-		return nil, repositoryError(domain.NewBadRequestError("posOfSaleId debe ser un UUID válido"))
+		return nil, repositoryError(domain.NewBadRequestError("point_of_sale_id debe ser un UUID válido"))
 	}
 	var dbModel models.PointOfSale
 	log.Println("GetByID: id =", id)

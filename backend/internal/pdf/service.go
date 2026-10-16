@@ -69,10 +69,13 @@ func (s *Service) GenerateInvoicePDFWithContext(ctx context.Context, invoiceID s
 	}
 
 	var inv models.Invoice
-	if err := s.db.Preload("Items").Preload("PointOfSale").
+	if err := s.db.Preload("Items").Preload("PointOfSale.Branch").
 		Preload("Company.Config").Preload("CufdRecord").
 		First(&inv, "id = ?", invoiceID).Error; err != nil {
 		return nil, fmt.Errorf("pdf: factura no encontrada: %w", err)
+	}
+	if inv.Status == models.StatusSending {
+		return nil, domain.NewConflictError("la factura está pendiente de confirmación del SIAT; espere antes de descargar su PDF")
 	}
 	if reader, ok := s.files.(FileReader); ok {
 		body, _, err := reader.Open(ctx, inv.CompanyId, inv.ID, "pdf")
@@ -85,10 +88,7 @@ func (s *Service) GenerateInvoicePDFWithContext(ctx context.Context, invoiceID s
 		}
 	}
 
-	data := InvoicePDFData{
-		Invoice: &inv,
-		QRImage: DecodeQR(inv.CufdRecord.CodigoQR),
-	}
+	data := InvoicePDFData{Invoice: &inv}
 	pdfBytes, err := Generate(data)
 	if err != nil {
 		return nil, err

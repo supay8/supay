@@ -19,21 +19,22 @@ var ErrSiatNoDisponible = errors.New("el servicio SIAT no está disponible")
 // significativos, paquetes/lotes, compras, sincronización de catálogos y
 // documentos de ajuste. Los handlers HTTP solo decodifican/encodean.
 type SiatUsecase struct {
-	companyRepo     ports.CompanyRepository
-	pointOfSaleRepo ports.PointOfSaleRepository
-	cufdRepo        ports.CufdRepository
-	tipoPVRepo      ports.TipoPuntoVentaRepository
-	catalogRepo     ports.CatalogRepository
-	sinProductRepo  ports.SinProductRepository
-	syncStateRepo   ports.CatalogSyncStateRepository
-	contingencyRepo ports.ContingencyEventRepository
-	sentPackageRepo ports.SentPackageRepository
-	actividadRepo   ports.SiatActividadRepository
-	leyendaRepo     ports.SiatLeyendaRepository
-	docSectorRepo   ports.SiatActividadDocSectorRepository
-	invoiceRepo     ports.InvoiceRepository
-	fileService     *InvoiceFileService
-	emailDispatcher ports.InvoiceEmailTaskDispatcher
+	recoveryRepository ports.ContingencyRecoveryRepository
+	companyRepo        ports.CompanyRepository
+	pointOfSaleRepo    ports.PointOfSaleRepository
+	cufdRepo           ports.CufdRepository
+	tipoPVRepo         ports.TipoPuntoVentaRepository
+	catalogRepo        ports.CatalogRepository
+	sinProductRepo     ports.SinProductRepository
+	syncStateRepo      ports.CatalogSyncStateRepository
+	contingencyRepo    ports.ContingencyEventRepository
+	sentPackageRepo    ports.SentPackageRepository
+	actividadRepo      ports.SiatActividadRepository
+	leyendaRepo        ports.SiatLeyendaRepository
+	docSectorRepo      ports.SiatActividadDocSectorRepository
+	invoiceRepo        ports.InvoiceRepository
+	fileService        *InvoiceFileService
+	emailDispatcher    ports.InvoiceEmailTaskDispatcher
 
 	siatService  ports.FiscalOperations
 	siatProvider ports.FiscalServiceProvider

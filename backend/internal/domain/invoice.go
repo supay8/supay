@@ -52,9 +52,10 @@ type InvoiceItem struct {
 }
 
 type Invoice struct {
-	ID         string `json:"id"`
-	CompanyId  string `json:"companyId"`
-	CustomerId string `json:"customerId"`
+	FiscalRequest json.RawMessage `json:"-"`
+	ID            string          `json:"id"`
+	CompanyId     string          `json:"companyId"`
+	CustomerId    string          `json:"customerId"`
 	// Customer es el snapshot fiscal inmutable del receptor. CustomerId solo
 	// enlaza la fila histórica usada para analítica y no es fuente fiscal.
 	PointOfSaleId         string          `json:"posId"`

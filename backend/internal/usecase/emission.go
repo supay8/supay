@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/brandsrx/supay/internal/domain"
 	"github.com/brandsrx/supay/internal/domain/fiscal"
@@ -65,6 +66,8 @@ func (uc *InvoiceUsecase) ProcessEmission(ctx context.Context, tenantID, id stri
 		}
 		return nil, err
 	}
+	snapshot := *inv
+	inv = &snapshot
 	if inv.CodigoDocumentoSector == 30 {
 		return nil, domain.NewBadRequestError("el sector 30 requiere emisión masiva; use /v1/siat/bulk/{posId}")
 	}
@@ -80,13 +83,44 @@ func (uc *InvoiceUsecase) ProcessEmission(ctx context.Context, tenantID, id stri
 	if err := uc.validateEmissionPayload(inv); err != nil {
 		return nil, err
 	}
-	if inv.Archivo == "" {
+	active, err := uc.activeContingency(ctx, inv.PointOfSaleId)
+	if err != nil {
+		return nil, err
+	}
+	if active != nil && inv.Archivo == "" {
+		if inv.PointOfSale.Cuis == nil || (inv.PointOfSale.CuisExpiresAt != nil && !inv.PointOfSale.CuisExpiresAt.After(time.Now())) {
+			return nil, domain.NewConflictError("el punto de venta no conserva un CUIS utilizable para contingencia")
+		}
+		if active.CufdID == nil {
+			return nil, domain.NewConflictError("la contingencia no conserva su CUFD original")
+		}
+		cufd, err := historicalContingencyCufd(uc.cufdRepo, active)
+		if err != nil {
+			return nil, err
+		}
+		if !contingencyCufdUsable(cufd, active, inv.IssueDate) {
+			return nil, domain.NewConflictError("el CUFD de contingencia está fuera del periodo autorizado; requiere atención")
+		}
+		inv.CufdId, inv.CufdRecord = cufd.ID, *cufd
+		inv.ContingencyEventId = &active.ID
+		inv.EmissionType = "OFFLINE"
+	} else if inv.Archivo == "" {
 		if err := uc.prepareCredentialsForEmission(ctx, inv); err != nil {
 			return nil, err
 		}
 	}
 	// Claim atómico PENDING->SENDING: evita emisiones duplicadas concurrentes.
-	claimed, err := uc.invoiceRepo.ClaimForEmission(tenantID, id)
+	var claimed bool
+	if active != nil && inv.Archivo == "" {
+		if store, ok := uc.invoiceRepo.(ports.ContingencyClaimStore); ok {
+			claimed, err = store.ClaimContingencyEmission(ctx, inv, active.ID)
+		} else {
+			event := invoiceTransitionEvent(inv, domain.InvoicePending, domain.InvoiceSending, domain.TransitionEmissionStart, map[string]any{"source": "OfflineEmission"})
+			claimed, err = uc.invoiceRepo.TransitionStatus(tenantID, id, domain.InvoicePending, domain.InvoiceSending, domain.TransitionEmissionStart, map[string]any{"contingency_event_id": active.ID, "cufd_id": inv.CufdId}, event)
+		}
+	} else {
+		claimed, err = uc.invoiceRepo.ClaimForEmission(tenantID, id)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +139,16 @@ func (uc *InvoiceUsecase) ProcessEmission(ctx context.Context, tenantID, id stri
 		inv.Status = domain.InvoicePending
 	}
 
-	req, err := uc.buildSolicitudFactura(ctx, inv)
+	var req *ports.FiscalDocument
+	if active != nil && inv.Archivo == "" {
+		// Existing fiscal snapshots and cached credentials; never contact SIN here.
+		local := *uc
+		local.credentials = nil
+		local.cufdRepo = nil
+		req, err = local.buildSolicitudFactura(ctx, inv)
+	} else {
+		req, err = uc.buildSolicitudFactura(ctx, inv)
+	}
 	if err != nil {
 		rollback()
 		return nil, err
@@ -115,8 +158,19 @@ func (uc *InvoiceUsecase) ProcessEmission(ctx context.Context, tenantID, id stri
 		rollback()
 		return nil, err
 	}
+	if active != nil && inv.Archivo == "" {
+		offline, err := uc.processOfflineContingency(ctx, inv, svc, *req)
+		if err != nil {
+			rollback()
+		}
+		return offline, err
+	}
 	result, err := uc.dispatchInvoiceEmission(ctx, inv, svc, *req)
 	if err != nil {
+		var dispatched *emissionDispatchError
+		if errors.As(err, &dispatched) {
+			return uc.preserveUncertainEmission(ctx, inv, err)
+		}
 		if isSIATConnectivityError(err) {
 			offline, contingencyErr := uc.processOfflineContingency(ctx, inv, svc, *req)
 			if contingencyErr == nil {
@@ -127,6 +181,21 @@ func (uc *InvoiceUsecase) ProcessEmission(ctx context.Context, tenantID, id stri
 		}
 		rollback()
 		return nil, fmt.Errorf("error de emisión: %w", err)
+	}
+	if !result.Transaccion {
+		unavailable := isSIATUnavailableCode(result.CodigoEstado)
+		duplicate := result.CodigoEstado == 952 || result.CodigoEstado == 1000
+		for _, m := range result.Mensajes {
+			unavailable = unavailable || isSIATUnavailableCode(m.Codigo)
+			duplicate = duplicate || m.Codigo == 952 || m.Codigo == 1000
+		}
+		if inv.Archivo != "" && (unavailable || duplicate) {
+			cause := errors.New("respuesta SIAT pendiente de conciliación")
+			if unavailable {
+				cause = errors.New("HTTP 503: SIAT no disponible")
+			}
+			return uc.preserveUncertainEmission(ctx, inv, cause)
+		}
 	}
 	applyEmissionArtifacts(inv, result)
 	if result.CodigoRecepcion != "" {

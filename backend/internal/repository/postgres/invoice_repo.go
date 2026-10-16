@@ -268,6 +268,7 @@ func (r *PostgresInvoiceRepository) ReleaseStaleSending(olderThan time.Duration)
 		var invoices []models.Invoice
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 			Where("status = ? AND (updated_at IS NULL OR updated_at < ?)", models.StatusSending, cutoff).
+			Where("cuf IS NULL OR archivo = '' OR archivo IS NULL").
 			Where("NOT EXISTS (SELECT 1 FROM sent_package_invoices b JOIN sent_packages p ON p.id = b.sent_package_id WHERE b.invoice_id = invoices.id AND p.status <> 'REJECTED')").
 			Order("id").Find(&invoices).Error; err != nil {
 			return err
@@ -331,6 +332,7 @@ func (r *PostgresInvoiceRepository) GetByIDs(tenantID string, ids []string) ([]*
 
 func toModelInvoice(inv *domain.Invoice) models.Invoice {
 	m := models.Invoice{
+		FiscalRequest:          datatypes.JSON(inv.FiscalRequest),
 		ID:                     inv.ID,
 		CompanyId:              inv.CompanyId,
 		CustomerId:             inv.CustomerId,
@@ -401,6 +403,7 @@ func toModelInvoice(inv *domain.Invoice) models.Invoice {
 
 func toDomainInvoice(m *models.Invoice) *domain.Invoice {
 	inv := &domain.Invoice{
+		FiscalRequest:         json.RawMessage(m.FiscalRequest),
 		ID:                    m.ID,
 		CompanyId:             m.CompanyId,
 		CustomerId:            m.CustomerId,

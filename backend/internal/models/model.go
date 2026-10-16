@@ -323,6 +323,7 @@ type Customer struct {
 }
 
 type Invoice struct {
+	FiscalRequest          datatypes.JSON  `gorm:"type:jsonb"`
 	ID                     string          `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	CompanyId              string          `gorm:"column:tenant_id;type:uuid;not null"`
 	CustomerId             string          `gorm:"type:uuid;index;not null"`

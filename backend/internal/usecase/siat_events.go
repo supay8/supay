@@ -2,7 +2,9 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"github.com/google/uuid"
 	"log/slog"
 	"strings"
 	"time"
@@ -30,6 +32,29 @@ type EventoSignificativoResultado struct {
 // (registroEventoSignificativo). El CUFD vigente se usa como cufdEvento salvo
 // que el input lo sobrescriba (p.ej. el CUFD vencido durante la contingencia).
 func (uc *SiatUsecase) RegistrarEventoSignificativo(ctx context.Context, companyID, posID string, body EventoSignificativoInput) (*EventoSignificativoResultado, error) {
+	if uc.recoveryRepository == nil {
+		return uc.registerSignificantEvent(ctx, companyID, posID, body)
+	}
+	target := ports.RecoveryTarget{CompanyID: companyID, PointOfSaleID: posID}
+	owner := "manual:" + uuid.NewString()
+	claimed, _, err := uc.recoveryRepository.Claim(ctx, target, owner, time.Now(), 2*time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	if !claimed {
+		return nil, domain.NewConflictError("la recuperación de este punto de venta está en curso; espere el próximo intento")
+	}
+	result, err := uc.registerSignificantEvent(ctx, companyID, posID, body)
+	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	message := ""
+	if err != nil {
+		message = err.Error()
+	}
+	finishErr := uc.recoveryRepository.Finish(finishCtx, target, owner, time.Now().Add(30*time.Second), message)
+	return result, errors.Join(err, finishErr)
+}
+func (uc *SiatUsecase) registerSignificantEvent(ctx context.Context, companyID, posID string, body EventoSignificativoInput) (*EventoSignificativoResultado, error) {
 	if err := uc.requireService(); err != nil {
 		return nil, err
 	}
@@ -45,22 +70,36 @@ func (uc *SiatUsecase) RegistrarEventoSignificativo(ctx context.Context, company
 		return nil, domain.NewConflictError("El punto de venta no tiene CUFD vigente")
 	}
 
+	var pendingLocalEvent *domain.ContingencyEvent
+	if uc.contingencyRepo != nil {
+		if latest, latestErr := uc.contingencyRepo.GetLatestByPointOfSale(pointOfSale.ID); latestErr == nil && latest != nil && !latest.IsSynced {
+			pendingLocalEvent = latest
+		}
+	}
+
 	codigoMotivo := body.CodigoMotivoEvento
 	if codigoMotivo <= 0 {
 		codigoMotivo = fiscal.MotivoCorteInternet
+		if pendingLocalEvent != nil && pendingLocalEvent.Reason == "FALLA_SERVIDOR_SIN" {
+			codigoMotivo = 2
+		}
 	}
 	descripcion := strings.TrimSpace(body.Descripcion)
 	if descripcion == "" {
 		descripcion = "Corte del servicio de internet"
+		if codigoMotivo == 2 {
+			descripcion = "Inaccesibilidad al servicio web del SIN"
+		}
 	}
 	cufdEvento := strings.TrimSpace(body.CufdEvento)
 	if cufdEvento == "" {
 		cufdEvento = cufd.Cufd
-	}
-	var pendingLocalEvent *domain.ContingencyEvent
-	if uc.contingencyRepo != nil {
-		if latest, latestErr := uc.contingencyRepo.GetLatestByPointOfSale(pointOfSale.ID); latestErr == nil && latest != nil && !latest.IsSynced && latest.EndDate == nil {
-			pendingLocalEvent = latest
+		if pendingLocalEvent != nil && pendingLocalEvent.CufdID != nil {
+			historical, err := historicalContingencyCufd(uc.cufdRepo, pendingLocalEvent)
+			if err != nil {
+				return nil, err
+			}
+			cufdEvento = historical.Cufd
 		}
 	}
 
@@ -75,6 +114,9 @@ func (uc *SiatUsecase) RegistrarEventoSignificativo(ctx context.Context, company
 		// El inicio debe abarcar las facturas offline ya vinculadas al evento.
 		inicio = pendingLocalEvent.StartDate
 		fin = time.Now().In(fiscal.LaPaz)
+		if pendingLocalEvent.EndDate != nil {
+			fin = *pendingLocalEvent.EndDate
+		}
 		if !fin.After(inicio) {
 			fin = inicio.Add(time.Second)
 		}
@@ -145,7 +187,31 @@ func (uc *SiatUsecase) RegistrarEventoSignificativo(ctx context.Context, company
 	if err != nil {
 		return nil, err
 	}
-	result, err := svc.RegisterSignificantEvent(ctx, req)
+	if pendingLocalEvent != nil && pendingLocalEvent.EndDate == nil && uc.recoveryRepository != nil {
+		closed, err := uc.recoveryRepository.CloseEvent(ctx, pendingLocalEvent, fin)
+		if err != nil {
+			return nil, err
+		}
+		if !closed {
+			return nil, domain.NewConflictError("hay emisiones en curso; espere antes de cerrar el evento")
+		}
+		fin = *pendingLocalEvent.EndDate
+		req.FechaHoraFinEvento = fin
+	}
+	var result ports.FiscalEventResult
+	if lookup, ok := svc.(ports.FiscalEventLookup); ok {
+		previous, err := lookup.FindSignificantEvent(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		if previous != nil {
+			result = *previous
+		} else {
+			result, err = svc.RegisterSignificantEvent(ctx, req)
+		}
+	} else {
+		result, err = svc.RegisterSignificantEvent(ctx, req)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -182,6 +248,9 @@ func (uc *SiatUsecase) RegistrarEventoSignificativo(ctx context.Context, company
 // motivoEventoAReason traduce el codigoMotivoEvento del catálogo del SIAT a la
 // razón de contingencia local (razón definida por el dominio).
 func motivoEventoAReason(motivo int) string {
+	if motivo == 2 {
+		return "FALLA_SERVIDOR_SIN"
+	}
 	if motivo == fiscal.MotivoCorteInternet {
 		return "FALLA_CONEXION_INTERNET"
 	}

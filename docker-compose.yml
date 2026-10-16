@@ -20,9 +20,12 @@ services:
     mem_limit: ${POSTGRES_MEMORY:-1g}
     pids_limit: 256
     environment:
+      TZ: America/La_Paz
+      PGTZ: America/La_Paz
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-supay}
+    command: ["postgres", "-c", "timezone=America/La_Paz", "-c", "log_timezone=America/La_Paz"]
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -49,6 +52,7 @@ services:
       - path: ./backend/.env
         required: false
     environment:
+      TZ: America/La_Paz
       DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-supay}?sslmode=disable
       DEPLOYMENT_MODE: ${DEPLOYMENT_MODE:-selfhosted}
       RUN_MODE: both
@@ -84,6 +88,7 @@ services:
     mem_limit: ${FRONTEND_MEMORY:-128m}
     pids_limit: 128
     environment:
+      TZ: America/La_Paz
       NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: "1"
     ports:
       - "${FRONTEND_BIND:-127.0.0.1}:${FRONTEND_PORT:-3000}:80"

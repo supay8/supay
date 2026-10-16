@@ -5,7 +5,7 @@ node_modules
 #ignore graphify-out folder
 backend/graphify-out/
 **/graphify-out/
-/tests
+/tests/
 # environment
 .env
 .env.*

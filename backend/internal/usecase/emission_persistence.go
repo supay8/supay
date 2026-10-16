@@ -40,8 +40,8 @@ func (uc *InvoiceUsecase) prepareCredentialsForEmission(ctx context.Context, inv
 // ante fallos transitorios del repositorio. Es crítico: el SIAT ya aceptó (o
 // rechazó) la factura, así que perder el CUF dejaría la factura irrecuperable
 // por API. Si aun así falla, se loguea a nivel crítico con los datos para
-// conciliar manualmente (el reaper devolverá la factura a PENDING y el reenvío
-// con el mismo numeroFactura/CUF es idempotente ante el SIAT).
+// conciliar. Las preparaciones firmadas quedan SENDING y el proceso de
+// recuperación verifica su CUF antes de autorizar cualquier nuevo envío.
 func (uc *InvoiceUsecase) persistResultadoConReintentos(inv *domain.Invoice, result ports.FiscalResult, reason domain.InvoiceTransitionReason) error {
 	const maxIntentos = 3
 	var err error

@@ -3,14 +3,18 @@ package pdf
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/brandsrx/supay/internal/adapters/siat"
 	"github.com/brandsrx/supay/internal/models"
+	corepdf "github.com/gpdf-dev/gpdf/pdf"
 	"github.com/shopspring/decimal"
 )
 
@@ -65,6 +69,131 @@ func TestGenerate_Validaciones(t *testing.T) {
 	}
 	if _, err := Generate(InvoicePDFData{Invoice: &models.Invoice{}}); err == nil {
 		t.Fatal("se esperaba error con factura sin datos precargados")
+	}
+}
+
+func TestInvoiceQRURL(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		config models.SiatEnvironment
+		legacy models.SiatEnvironment
+		host   string
+	}{
+		{"produccion", models.EnvironmentProduccion, "", "siat.impuestos.gob.bo"},
+		{"piloto", models.EnvironmentPiloto, "", "pilotosiat.impuestos.gob.bo"},
+		{"config tiene prioridad", models.EnvironmentPiloto, models.EnvironmentProduccion, "pilotosiat.impuestos.gob.bo"},
+		{"compatibilidad", "", models.EnvironmentPiloto, "pilotosiat.impuestos.gob.bo"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inv := sampleInvoice()
+			inv.Company.Config.Ambiente = tc.config
+			inv.Company.Ambiente = tc.legacy
+			pos := 7
+			inv.PointOfSale.SiatCode = &pos
+			u, err := url.Parse(invoiceQRURL(inv))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if u.Scheme != "https" || u.Host != tc.host || u.Path != "/consulta/QR" {
+				t.Fatalf("destino SIAT incorrecto: %s", u)
+			}
+			q := u.Query()
+			if q.Get("nit") != inv.Company.Nit || q.Get("cuf") != *inv.Cuf || q.Get("numero") != "1001" {
+				t.Fatalf("el QR no identifica la factura: %s", u)
+			}
+			if q.Get("t") != "2" || len(q) != 4 {
+				t.Fatalf("t debe indicar media hoja, independientemente del punto de venta: %s", u)
+			}
+		})
+	}
+}
+
+func TestInvoiceQRURLNoPublicaFacturasIncompletas(t *testing.T) {
+	for _, mutate := range []func(*models.Invoice){
+		func(inv *models.Invoice) { inv.Cuf = nil },
+		func(inv *models.Invoice) { empty := "  "; inv.Cuf = &empty },
+		func(inv *models.Invoice) { inv.Company.Nit = "" },
+		func(inv *models.Invoice) { inv.InvoiceNumber = 0 },
+	} {
+		inv := sampleInvoice()
+		mutate(inv)
+		if got := invoiceQRURL(inv); got != "" {
+			t.Fatalf("QR incompleto: %s", got)
+		}
+	}
+}
+
+func TestInvoiceQRURLEscapaParametros(t *testing.T) {
+	inv := sampleInvoice()
+	cuf := " A+B&C?D "
+	inv.Cuf = &cuf
+	u, err := url.Parse(invoiceQRURL(inv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := u.Query().Get("cuf"); got != "A+B&C?D" {
+		t.Fatalf("CUF modificado: %q", got)
+	}
+}
+
+func TestFiscalRightLabel(t *testing.T) {
+	if got := fiscalRightLabel(1); got != "Con derecho a crédito fiscal" {
+		t.Fatal(got)
+	}
+	if got := fiscalRightLabel(2); got != "Sin derecho a crédito fiscal" {
+		t.Fatal(got)
+	}
+}
+
+func TestGenerateNumeracionMultipagina(t *testing.T) {
+	inv := sampleInvoice()
+	item := inv.Items[0]
+	inv.Items = make([]models.InvoiceItem, 40)
+	for i := range inv.Items {
+		inv.Items[i] = item
+	}
+	data, err := Generate(InvoicePDFData{Invoice: inv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := corepdf.NewReader(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count, err := reader.PageCount()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count < 2 {
+		t.Fatal("la factura de prueba debería ocupar varias páginas")
+	}
+	for i := 0; i < count; i++ {
+		page, err := reader.PageDict(i)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents, err := reader.Resolve(page[corepdf.Name("Contents")])
+		if err != nil {
+			t.Fatal(err)
+		}
+		streams, ok := contents.(corepdf.Array)
+		if !ok {
+			t.Fatalf("página %d sin streams de contenido", i+1)
+		}
+		want := []byte(fmt.Sprintf("(%d / %d) Tj", i+1, count))
+		found := false
+		for _, ref := range streams {
+			obj, err := reader.Resolve(ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stream, ok := obj.(corepdf.Stream); ok && bytes.Contains(stream.Content, want) {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("página %d sin su numeración correcta de %d páginas", i+1, count)
+		}
 	}
 }
 
@@ -191,5 +320,16 @@ func sampleInvoice() *models.Invoice {
 				Subtotal:        decimal.NewFromFloat(50.25),
 			},
 		},
+	}
+}
+
+func TestOfflineDocumentNotice(t *testing.T) {
+	for _, emission := range []models.EmissionType{models.EmissionOffline, models.EmissionContingencia} {
+		if got := documentNotice(emission); !strings.Contains(got, "fuera de línea") || strings.Contains(got, "en línea") {
+			t.Fatal(got)
+		}
+	}
+	if got := documentNotice(models.EmissionEnLinea); got != digitalDocumentNotice {
+		t.Fatal(got)
 	}
 }

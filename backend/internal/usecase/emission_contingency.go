@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"regexp"
 	"strings"
 	"time"
 
@@ -14,6 +15,8 @@ import (
 	"github.com/brandsrx/supay/internal/domain/fiscal"
 	"github.com/brandsrx/supay/internal/ports"
 )
+
+var siatHTTPUnavailable = regexp.MustCompile(`(?i)(?:http(?: status)?(?: code)?|status(?: code)?)\s*[:=]?\s*(?:500|502|503|504)\b`)
 
 func isSIATConnectivityError(err error) bool {
 	var preparation *emissionPreparationError
@@ -30,9 +33,12 @@ func isSIATConnectivityError(err error) bool {
 	// Algunos clientes SOAP pierden el tipo concreto al envolver el error de
 	// transporte. Se limita el fallback a mensajes inequívocos de conectividad.
 	message := strings.ToLower(err.Error())
+	if siatHTTPUnavailable.MatchString(message) {
+		return true
+	}
 	for _, marker := range []string{
 		"connection refused", "connection reset", "network is unreachable",
-		"no such host", "i/o timeout", "tls handshake timeout",
+		"no such host", "i/o timeout", "tls handshake timeout", "java.lang.nullpointerexception", "service unavailable",
 	} {
 		if strings.Contains(message, marker) {
 			return true
@@ -55,13 +61,14 @@ func (uc *InvoiceUsecase) processOfflineContingency(
 		return nil, errors.New("repositorio de contingencias no configurado")
 	}
 
-	if err := uc.discardOnlinePreparation(ctx, inv); err != nil {
-		return nil, fmt.Errorf("retirar preparación online: %w", err)
+	if inv.Archivo != "" {
+		return nil, errors.New("la preparación online requiere verificar su CUF antes de generar otra identidad fiscal")
 	}
 
 	// El contexto HTTP puede haber vencido precisamente por el timeout del
 	// SIAT. La construccion, firma y persistencia offline son operaciones locales.
-	offlineCtx := context.WithoutCancel(ctx)
+	offlineCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
 	result, err := preparer.PrepareOffline(offlineCtx, req)
 	if err != nil {
 		return nil, fmt.Errorf("generar factura offline: %w", err)
@@ -137,7 +144,8 @@ func (uc *InvoiceUsecase) openConnectivityContingency(inv *domain.Invoice) (*dom
 	}
 	event := &domain.ContingencyEvent{
 		PointOfSaleID: inv.PointOfSaleId,
-		Reason:        "FALLA_CONEXION_INTERNET",
+		Reason:        "FALLA_SERVIDOR_SIN",
+		CufdID:        &inv.CufdId,
 		Description:   &description,
 		StartDate:     start,
 		IsSynced:      false,
@@ -146,4 +154,59 @@ func (uc *InvoiceUsecase) openConnectivityContingency(inv *domain.Invoice) (*dom
 		return nil, err
 	}
 	return event, nil
+}
+
+func (uc *InvoiceUsecase) activeContingency(ctx context.Context, posID string) (*domain.ContingencyEvent, error) {
+	if uc.contingencyRepo == nil {
+		return nil, nil
+	}
+	var e *domain.ContingencyEvent
+	var err error
+	if reader, ok := uc.contingencyRepo.(ports.ActiveContingencyReader); ok {
+		e, err = reader.GetActiveByPointOfSale(ctx, posID)
+	} else {
+		e, err = uc.contingencyRepo.GetLatestByPointOfSale(posID)
+	}
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if e == nil || e.IsSynced || e.EndDate != nil {
+		return nil, nil
+	}
+	return e, nil
+}
+
+func (uc *InvoiceUsecase) preserveUncertainEmission(ctx context.Context, inv *domain.Invoice, cause error) (*domain.Invoice, error) {
+	localCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if isSIATConnectivityError(cause) && uc.contingencyRepo != nil {
+		e, err := uc.openConnectivityContingency(inv)
+		if err != nil {
+			return nil, err
+		}
+		inv.ContingencyEventId = &e.ID
+	}
+	msg, _ := marshalMensajes([]ports.FiscalMessage{{Codigo: 0, Descripcion: "Respuesta del SIAT no confirmada. Se verificará automáticamente el CUF original; no vuelva a emitir esta venta."}})
+	inv.SiatMensajes = &msg
+	inv.Status = domain.InvoiceSending
+	store, ok := uc.invoiceRepo.(ports.EmissionPreparationStore)
+	if !ok {
+		return nil, errors.New("persistencia de emisión incierta no configurada")
+	}
+	if err := store.StorePreparedEmission(localCtx, inv); err != nil {
+		return nil, err
+	}
+	return inv, nil
+}
+
+func isSIATUnavailableCode(code int) bool {
+	switch code {
+	case 967, 991, 992, 995, 999:
+		return true
+	default:
+		return false
+	}
 }

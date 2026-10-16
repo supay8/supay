@@ -890,3 +890,46 @@ func newSignedTestService(t *testing.T, baseURL string) *Service {
 	}
 	return svc
 }
+
+// Simula fechas recuperadas de PostgreSQL en UTC, incluyendo el cambio de día.
+func TestBuildFacturaNormalizaFechaBolivia(t *testing.T) {
+	for _, modalidad := range []int{ModalidadComputarizada, ModalidadElectronica} {
+		for _, emision := range []int{goSiat.EmisionOnline, goSiat.EmisionOffline} {
+			for _, instante := range []string{"2026-10-11T22:54:50.778Z", "2026-10-12T02:54:50.778Z"} {
+				utc, err := time.Parse(time.RFC3339Nano, instante)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req := baseItemConstruyeFactura(t)
+				req.Modalidad = modalidad
+				req.FechaEmision = utc.In(LaPaz)
+				local, wantCUF, _, err := buildFacturaSDK(req, emision)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantXML, err := xml.Marshal(local)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, zona := range []*time.Location{time.UTC, time.FixedZone("UTC+9", 9*3600)} {
+					req.FechaEmision = utc.In(zona)
+					factura, cuf, _, err := buildFacturaSDK(req, emision)
+					if err != nil {
+						t.Fatal(err)
+					}
+					data, err := xml.Marshal(factura)
+					if err != nil {
+						t.Fatal(err)
+					}
+					wantFecha := "<fechaEmision>" + utc.In(LaPaz).Format("2006-01-02T15:04:05.000") + "</fechaEmision>"
+					if !strings.Contains(string(data), wantFecha) {
+						t.Fatalf("fecha boliviana ausente: %s", wantFecha)
+					}
+					if cuf != wantCUF || !bytes.Equal(data, wantXML) {
+						t.Fatalf("XML/CUF cambian según zona %s (modalidad=%d emisión=%d)", zona, modalidad, emision)
+					}
+				}
+			}
+		}
+	}
+}

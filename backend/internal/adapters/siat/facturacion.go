@@ -435,6 +435,9 @@ func descuentoPtr(v *float64) *float64 {
 // la emisión individual y EmisionOffline para facturas que viajan en paquete o
 // emisión masiva.
 func buildFacturaSDK(req SolicitudFactura, codigoEmision int) (factura any, cuf string, tipoDoc int, err error) {
+	// PostgreSQL puede devolver el instante en UTC. XML y CUF deben usar
+	// la misma hora de Bolivia, independientemente de la zona del servidor.
+	req.FechaEmision = req.FechaEmision.In(LaPaz)
 	defer func() {
 		// La capa reflexiva (builder_reflex.go) reporta incompatibilidades de
 		// campos con panics: se convierten en errores normales aquí.

@@ -36,6 +36,8 @@ func run() (err error) {
 	defer func() { err = errors.Join(err, application.Close()) }()
 
 	if cfg.RunMode.RunsWorker() {
+		stopContingency := app.StartContingencyRecovery(ctx, application.ContingencyRecovery())
+		defer stopContingency()
 		stopMaintenance := app.StartMaintenanceScheduler(ctx, application.MaintenanceService(), cfg.Maintenance)
 		defer stopMaintenance()
 		stopReaper := app.StartStaleEmissionReaper(ctx, application.InvoiceRepo())

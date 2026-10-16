@@ -188,3 +188,56 @@ func (s SolicitudEventoSignificativo) validate() error {
 	}
 	return nil
 }
+
+// FindSignificantEvent matches the exact interval and reason, never a merely
+// overlapping event. This reconciles lost registration responses safely.
+func (s *Service) FindSignificantEvent(ctx context.Context, req SolicitudEventoSignificativo) (*ResultadoEventoSignificativo, error) {
+	if s.sdk == nil {
+		return nil, fmt.Errorf("SIAT no inicializado")
+	}
+	request := models.NewConsultaEventoSignificativoBuilder().WithCodigoSucursal(req.CodigoSucursal).WithCodigoPuntoVenta(req.CodigoPuntoVenta).WithCuis(req.Cuis).WithFechaEvento(req.FechaHoraInicioEvento.In(LaPaz)).Build()
+	system := req.CodigoSistema
+	if system == "" {
+		system = s.CodigoSistema()
+	}
+	ctx = withDynamicConfig(ctx, s.sdk.Config(), req.CodigoAmbiente, system, req.Nit)
+	response, err := s.sdk.Operaciones().ConsultaEventosSignificativos(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	result := response.Body.Content.Respuesta
+	if !result.Transaccion {
+		absent := len(result.MensajesList) > 0
+		for _, message := range result.MensajesList {
+			if message.Codigo != 957 {
+				absent = false
+			}
+		}
+		if absent && len(result.ListaCodigos) == 0 {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("consulta de eventos no confirmada: %v", result.MensajesList)
+	}
+	for _, event := range result.ListaCodigos {
+		start, err := parseEventInstant(event.FechaInicio)
+		if err != nil {
+			return nil, err
+		}
+		end, err := parseEventInstant(event.FechaFin)
+		if err != nil {
+			return nil, err
+		}
+		if event.CodigoEvento == req.CodigoMotivoEvento && start.Equal(req.FechaHoraInicioEvento.Truncate(time.Millisecond)) && end.Equal(req.FechaHoraFinEvento.Truncate(time.Millisecond)) && event.CodigoRecepcionEventoSignificativo > 0 {
+			return &ResultadoEventoSignificativo{Transaccion: true, CodigoRecepcion: fmt.Sprint(event.CodigoRecepcionEventoSignificativo)}, nil
+		}
+	}
+	return nil, nil
+}
+func parseEventInstant(value string) (time.Time, error) {
+	for _, format := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999", "2006-01-02 15:04:05.999999999"} {
+		if parsed, err := time.ParseInLocation(format, value, LaPaz); err == nil {
+			return parsed, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("fecha de evento SIAT inválida: %q", value)
+}

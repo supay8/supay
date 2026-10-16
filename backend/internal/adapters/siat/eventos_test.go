@@ -205,3 +205,41 @@ func TestRegistrarEventoSignificativoValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestFindSignificantEventMatchesExactInterval(t *testing.T) {
+	for _, tc := range []struct {
+		name, response string
+		wantCode       string
+		wantErr        bool
+	}{
+		{"matching event", `<transaccion>true</transaccion><listaCodigos><codigoEvento>2</codigoEvento><codigoRecepcionEventoSignificativo>8765</codigoRecepcionEventoSignificativo><fechaInicio>2026-08-14T05:00:00.000</fechaInicio><fechaFin>2026-08-14T06:30:00.000</fechaFin></listaCodigos>`, "8765", false},
+		{"different interval", `<transaccion>true</transaccion><listaCodigos><codigoEvento>2</codigoEvento><codigoRecepcionEventoSignificativo>8765</codigoRecepcionEventoSignificativo><fechaInicio>2026-08-14T05:01:00.000</fechaInicio><fechaFin>2026-08-14T06:30:00.000</fechaFin></listaCodigos>`, "", false},
+		{"no registered events", `<transaccion>false</transaccion><mensajesList><codigo>957</codigo><descripcion>No existe registro de evento significativo</descripcion></mensajesList>`, "", false},
+		{"invalid token", `<transaccion>false</transaccion><mensajesList><codigo>989</codigo><descripcion>Token invalido</descripcion></mensajesList>`, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var payload string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				data, _ := io.ReadAll(r.Body)
+				payload = string(data)
+				w.Header().Set("Content-Type", "application/xml")
+				_, _ = io.WriteString(w, `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><consultaEventoSignificativoResponse><RespuestaListaEventos>`+tc.response+`</RespuestaListaEventos></consultaEventoSignificativoResponse></soap:Body></soap:Envelope>`)
+			}))
+			defer server.Close()
+			svc := newTestService(t, server.URL)
+			got, err := svc.FindSignificantEvent(context.Background(), SolicitudEventoSignificativo{CodigoAmbiente: 2, Nit: "1020304050", CodigoSucursal: 0, CodigoPuntoVenta: 1, Cuis: "CUIS-TEST", CodigoMotivoEvento: 2, FechaHoraInicioEvento: time.Date(2026, 8, 14, 9, 0, 0, 0, time.UTC), FechaHoraFinEvento: time.Date(2026, 8, 14, 10, 30, 0, 0, time.UTC)})
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err=%v", err)
+			}
+			if tc.wantCode != "" && (got == nil || got.CodigoRecepcion != tc.wantCode) {
+				t.Fatalf("result=%+v", got)
+			}
+			if tc.wantCode == "" && got != nil {
+				t.Fatalf("unexpected event=%+v", got)
+			}
+			if !strings.Contains(payload, "consultaEventoSignificativo") || !strings.Contains(payload, "<codigoPuntoVenta>1</codigoPuntoVenta>") {
+				t.Fatal("missing query identity")
+			}
+		})
+	}
+}

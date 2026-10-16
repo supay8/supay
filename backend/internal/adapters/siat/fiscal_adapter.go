@@ -657,3 +657,12 @@ func MarshalFiscalMessages(msgs []ports.FiscalMessage) (string, error) {
 	}
 	return string(b), nil
 }
+
+func (a *FiscalAdapter) FindSignificantEvent(ctx context.Context, event ports.FiscalEvent) (*ports.FiscalEventResult, error) {
+	req := SolicitudEventoSignificativo{CodigoAmbiente: event.CodigoAmbiente, CodigoSistema: event.CodigoSistema, Nit: event.Nit, CodigoSucursal: event.CodigoSucursal, CodigoPuntoVenta: event.CodigoPuntoVenta, Cuis: event.Cuis, Cufd: event.Cufd, CufdEvento: event.CufdEvento, CodigoMotivoEvento: event.CodigoMotivoEvento, Descripcion: event.Descripcion, FechaHoraInicioEvento: event.FechaHoraInicioEvento, FechaHoraFinEvento: event.FechaHoraFinEvento}
+	result, err := a.svc.FindSignificantEvent(ctx, req)
+	if err != nil || result == nil {
+		return nil, err
+	}
+	return &ports.FiscalEventResult{Transaccion: result.Transaccion, CodigoRecepcion: result.CodigoRecepcion}, nil
+}

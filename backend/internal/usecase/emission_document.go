@@ -99,7 +99,7 @@ func (uc *InvoiceUsecase) buildSolicitudFactura(ctx context.Context, inv *domain
 	// CUFD: con credenciales se resuelve lazy (renueva si venció); sin
 	// ellas se usa el vigente del punto de venta o el de la factura.
 	var cufd domain.Cufd
-	if inv.Archivo != "" {
+	if inv.Archivo != "" || (inv.ContingencyEventId != nil && inv.EmissionType == "OFFLINE") {
 		cufd = inv.CufdRecord
 	} else if uc.credentials != nil {
 		ensured, err := uc.credentials.EnsureCufd(ctx, &company, &pos)

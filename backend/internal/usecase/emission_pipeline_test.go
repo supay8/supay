@@ -21,6 +21,7 @@ func (r *preparationRepo) StorePreparedEmission(ctx context.Context, inv *domain
 	}
 	stored := r.invoices[inv.ID]
 	stored.Cuf, stored.XmlHash = inv.Cuf, inv.XmlHash
+	stored.FiscalRequest, stored.ContingencyEventId, stored.SiatMensajes = inv.FiscalRequest, inv.ContingencyEventId, inv.SiatMensajes
 	stored.Archivo, stored.HashArchivo, stored.CufdId, stored.CufdRecord = inv.Archivo, inv.HashArchivo, inv.CufdId, inv.CufdRecord
 	return nil
 }
@@ -47,7 +48,7 @@ func preparedFixture(t *testing.T) ports.FiscalResult {
 	return ports.FiscalResult{Cuf: "CUF-ONLINE", Xml: xml, Archivo: packed.Archive, XmlHash: packed.Hash}
 }
 
-func TestEmissionPersistsBeforeDispatchAndReusesPreparationOnRetry(t *testing.T) {
+func TestEmissionPersistsBeforeDispatchAndPreservesUnknownResponse(t *testing.T) {
 	base := newFakeInvoiceRepo()
 	inv := testInvoice()
 	base.invoices[inv.ID] = inv
@@ -80,16 +81,23 @@ func TestEmissionPersistsBeforeDispatchAndReusesPreparationOnRetry(t *testing.T)
 		got.CodigoEstado = 908
 		return got, nil
 	}
-	if _, err := uc.Emit(invoiceContext(), inv.ID); !errors.Is(err, transportErr) {
-		t.Fatalf("expected transport failure, got %v", err)
-	}
 	got, err := uc.Emit(invoiceContext(), inv.ID)
-	if err != nil {
+	if err != nil || got.Status != domain.InvoiceSending {
+		t.Fatalf("uncertain result status=%v err=%v", got.Status, err)
+	}
+	if _, err := uc.Emit(invoiceContext(), inv.ID); err == nil {
+		t.Fatal("an uncertain invoice was dispatched twice")
+	}
+	svc.docResult = &ports.FiscalDocumentResult{Transaccion: true, CodigoEstado: 908}
+	recovery := &ContingencyRecoveryService{invoices: uc}
+	if err := recovery.reconcileSending(context.Background(), ports.RecoveryTarget{CompanyID: inv.CompanyId, PointOfSaleID: inv.PointOfSaleId}, inv.ID, &inv.CufdRecord); err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != domain.InvoiceAccepted || preparations != 1 || dispatches != 2 {
+	got, _ = base.GetByID(inv.CompanyId, inv.ID)
+	if got.Status != domain.InvoiceAccepted || preparations != 1 || dispatches != 1 {
 		t.Fatalf("status=%s preparations=%d dispatches=%d", got.Status, preparations, dispatches)
 	}
+
 }
 
 func TestEmissionPreparationFailureNeverDispatches(t *testing.T) {
@@ -133,7 +141,7 @@ func TestEmissionPreparationFailureNeverDispatches(t *testing.T) {
 	}
 }
 
-func TestPreparedOnlineEmissionCanBecomeOfflineWithoutFileCollision(t *testing.T) {
+func TestPreparedOnlineEmissionKeepsOriginalUntilVerification(t *testing.T) {
 	base := newFakeInvoiceRepo()
 	inv := testInvoice()
 	base.invoices[inv.ID] = inv
@@ -149,7 +157,7 @@ func TestPreparedOnlineEmissionCanBecomeOfflineWithoutFileCollision(t *testing.T
 		t.Fatal(err)
 	}
 	data, file, err := uc.fileService.ReadAll(context.Background(), inv.CompanyId, inv.ID, "xml")
-	if err != nil || got.Status != domain.InvoiceOffline || string(data) != "<offline/>" || file.StorageKey == "" {
+	if err != nil || got.Status != domain.InvoiceSending || string(data) != prepared.Xml || svc.offlineCalls != 0 || file.StorageKey == "" {
 		t.Fatalf("offline result=%+v file=%+v err=%v", got, file, err)
 	}
 }

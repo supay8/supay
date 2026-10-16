@@ -50,7 +50,7 @@ func (uc *SiatUsecase) prepareInvoiceBatches(ctx context.Context, company *domai
 		}
 		if credential.Cufd == "" || credential.ControlCode == "" || inv.IssueDate.IsZero() ||
 			(!credential.ValidFrom.IsZero() && inv.IssueDate.Before(credential.ValidFrom)) ||
-			(!credential.ValidTo.IsZero() && inv.IssueDate.After(credential.ValidTo)) {
+			(!credential.ValidTo.IsZero() && inv.IssueDate.After(credential.ValidTo) && !contingencyCufdUsable(credential, event, inv.IssueDate)) {
 			return nil, domain.NewConflictError("La factura " + inv.ID + " no tiene un CUFD válido para su fecha de emisión")
 		}
 		profile, err := fiscal.PerfilSectorLayout(inv.CodigoDocumentoSector, inv.Layout)

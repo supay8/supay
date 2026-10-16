@@ -36,6 +36,9 @@ func (uc *SiatUsecase) batchRepository() (ports.FiscalBatchRepository, error) {
 }
 
 func (uc *SiatUsecase) sendInvoiceBatches(ctx context.Context, companyID, posID string, ids []string, kind domain.SentPackageType) (*PaqueteResultado, error) {
+	return uc.sendInvoiceBatchesForEvent(ctx, companyID, posID, ids, kind, nil)
+}
+func (uc *SiatUsecase) sendInvoiceBatchesForEvent(ctx context.Context, companyID, posID string, ids []string, kind domain.SentPackageType, selectedEvent *domain.ContingencyEvent) (*PaqueteResultado, error) {
 	if err := uc.requireService(); err != nil {
 		return nil, err
 	}
@@ -54,7 +57,10 @@ func (uc *SiatUsecase) sendInvoiceBatches(ctx context.Context, companyID, posID 
 	var event *domain.ContingencyEvent
 	if kind == domain.PackageTypePaquete {
 		status = domain.InvoiceOffline
-		event, err = uc.batchEvent(pos.ID)
+		event = selectedEvent
+		if event == nil {
+			event, err = uc.batchEvent(pos.ID)
+		}
 		if err != nil {
 			return nil, err
 		}

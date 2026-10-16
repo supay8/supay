@@ -436,6 +436,22 @@ func (r *PostgresSentPackageRepository) UpdateBatch(pkg *domain.SentPackage, inv
 				}
 			}
 			if invoiceStatus != nil && domain.InvoiceStatus(invoice.Status) != *invoiceStatus {
+				// A direct terminal response (or CUF reconciliation after a lost receipt)
+				// still passed through submission. Record both transitions atomically.
+				if invoice.Status == models.StatusOffline && *invoiceStatus != domain.InvoiceSent {
+					sentEvent, err := newBatchTransitionEvent(invoice, pkg.ID, domain.InvoiceSent, domain.TransitionBatchReserved)
+					if err != nil {
+						return err
+					}
+					claimed, err := transitionInvoiceStatus(tx, pkg.CompanyId, invoice.ID, domain.InvoiceOffline, domain.InvoiceSent, domain.TransitionBatchReserved, nil, sentEvent)
+					if err != nil {
+						return err
+					}
+					if !claimed {
+						return fmt.Errorf("factura %s perdió su reserva offline", invoice.ID)
+					}
+					invoice.Status = models.StatusSent
+				}
 				reason, err := batchTransitionReason(*invoiceStatus)
 				if err != nil {
 					return err

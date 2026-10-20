@@ -3,10 +3,12 @@ package usecase
 import (
 	"fmt"
 	"github.com/brandsrx/supay/internal/domain"
+	"github.com/brandsrx/supay/internal/domain/fiscal"
 	"github.com/brandsrx/supay/internal/ports"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func (uc *SiatUsecase) batchEvent(posID string) (*domain.ContingencyEvent, error) {
@@ -66,8 +68,10 @@ func (uc *SiatUsecase) selectBatchInvoices(repo ports.FiscalBatchRepository, com
 			if inv.ContingencyEventId == nil || *inv.ContingencyEventId != event.ID {
 				return nil, domain.NewConflictError("La factura " + inv.ID + " no pertenece al evento de contingencia")
 			}
-			if inv.IssueDate.Before(event.StartDate) || inv.IssueDate.After(*event.EndDate) {
-				return nil, domain.NewConflictError("La fecha de la factura " + inv.ID + " está fuera del evento de contingencia")
+			issueDate := inv.IssueDate.Truncate(time.Millisecond)
+			if issueDate.Before(event.StartDate.Truncate(time.Millisecond)) || issueDate.After(event.EndDate.Truncate(time.Millisecond)) {
+				format := func(t time.Time) string { return t.In(fiscal.LaPaz).Format("02/01/2006 15:04:05.000") }
+				return nil, domain.NewConflictError(fmt.Sprintf("La factura %06d (%s) fue emitida el %s, fuera del evento registrado del %s al %s (hora Bolivia). Revise la factura y el evento en Contingencia; el intervalo ya reportado al SIAT no puede corregirse cambiando solo las fechas locales", inv.InvoiceNumber, inv.ID, format(inv.IssueDate), format(event.StartDate), format(*event.EndDate)))
 			}
 		} else {
 			if inv.ContingencyEventId != nil || inv.EmissionType == "OFFLINE" || inv.EmissionType == "MASIVA" || (inv.Cuf != nil && *inv.Cuf != "") {

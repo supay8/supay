@@ -2,12 +2,78 @@ package siat
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/brandsrx/supay/internal/ports"
 )
+
+func TestRecoveryCommunicationProbeDoesNotRequireCatalogFields(t *testing.T) {
+	for _, confirmed := range []bool{true, false} {
+		t.Run(fmt.Sprint(confirmed), func(t *testing.T) {
+			var payload string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				payload = string(body)
+				w.Header().Set("Content-Type", "application/xml")
+				fmt.Fprintf(w, `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><verificarComunicacionResponse><return><transaccion>%t</transaccion></return></verificarComunicacionResponse></soap:Body></soap:Envelope>`, confirmed)
+			}))
+			defer server.Close()
+			adapter := NewFiscalAdapter(newTestService(t, server.URL))
+			// This is the exact request used by ContingencyRecoveryService,
+			// before CUIS renewal. The provider has already configured the SDK.
+			result, err := adapter.Synchronize(context.Background(), ports.FiscalSyncRequest{CodigoAmbiente: 2, Nit: "1020304050"}, ports.OpVerificarComunicacion)
+			if !strings.Contains(payload, "verificarComunicacion") {
+				t.Fatalf("the recovery probe did not reach the SOAP service: %v", err)
+			}
+			if confirmed && (err != nil || !result.Transaccion) {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+			if !confirmed && err == nil {
+				t.Fatal("an unconfirmed probe must stop recovery")
+			}
+		})
+	}
+}
+
+func TestSynchronizationInheritsConfiguredIdentityBeforeValidation(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		body, _ := io.ReadAll(r.Body)
+		payload := string(body)
+		for _, field := range []string{"<codigoSistema>SYS-123</codigoSistema>", "<nit>1020304050</nit>", "<codigoAmbiente>2</codigoAmbiente>", "<codigoSucursal>2</codigoSucursal>", "<codigoPuntoVenta>3</codigoPuntoVenta>", "<cuis>POS-CUIS</cuis>"} {
+			if !strings.Contains(payload, field) {
+				t.Errorf("missing configured identity/selected POS: %s", field)
+			}
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		io.WriteString(w, `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><sincronizarParametricaTipoMonedaResponse><RespuestaListaParametricas><transaccion>true</transaccion></RespuestaListaParametricas></sincronizarParametricaTipoMonedaResponse></soap:Body></soap:Envelope>`)
+	}))
+	defer server.Close()
+	svc := newTestService(t, server.URL)
+	req := SolicitudSincronizacion{CodigoSucursal: 2, CodigoPuntoVenta: 3, Cuis: "POS-CUIS"}
+	if result, err := svc.Sincronizar(context.Background(), req, OpTipoMoneda); err != nil || !result.Transaccion {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	for _, mismatch := range []SolicitudSincronizacion{
+		{CodigoSistema: "OTHER-SYSTEM", Cuis: "POS-CUIS"},
+		{Nit: "999", Cuis: "POS-CUIS"},
+		{CodigoAmbiente: 1, Cuis: "POS-CUIS"},
+		{Cuis: ""},
+	} {
+		if _, err := svc.Sincronizar(context.Background(), mismatch, OpTipoMoneda); err == nil {
+			t.Fatalf("accepted invalid identity or missing CUIS: %+v", mismatch)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("invalid requests reached SOAP: calls=%d", calls)
+	}
+}
 
 func TestServiceSincronizarTipoPuntoVenta(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

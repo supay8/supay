@@ -853,6 +853,15 @@ func extraerResultadoFacturacion(resp any) (transaccion bool, codigoEstado int, 
 	if f := rs.FieldByName("MensajesList"); f.IsValid() {
 		mensajes = toMensajes(f.Interface())
 	}
+	// Algunos rechazos solo traen codigoDescripcion (sin mensajesList).
+	// Conservarlo para persistir y devolver el motivo real del SIAT.
+	if !transaccion && len(mensajes) == 0 {
+		if f := rs.FieldByName("CodigoDescripcion"); f.IsValid() && f.Kind() == reflect.String {
+			if descripcion := strings.TrimSpace(f.String()); descripcion != "" {
+				mensajes = append(mensajes, Mensaje{Codigo: codigoEstado, Descripcion: descripcion})
+			}
+		}
+	}
 	return transaccion, codigoEstado, codigoRecepcion, mensajes, nil
 }
 

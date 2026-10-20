@@ -55,6 +55,14 @@ func NewService(cfg Config) (*Service, error) {
 		httpClient = &http.Client{Timeout: timeout}
 	}
 
+	// Copy the caller's client so this SDK compatibility shim stays local.
+	clientCopy := *httpClient
+	baseTransport := clientCopy.Transport
+	if baseTransport == nil {
+		baseTransport = http.DefaultTransport
+	}
+	clientCopy.Transport = eventQueryTransport{base: baseTransport}
+	httpClient = &clientCopy
 	sdk, err := goSiat.New(goSiat.Config{
 		Token:          cfg.Token,
 		Nit:            cfg.Nit,

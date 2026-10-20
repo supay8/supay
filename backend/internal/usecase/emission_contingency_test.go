@@ -2,12 +2,46 @@ package usecase
 
 import (
 	"context"
+	"errors"
+	"testing"
+	"time"
+
 	"github.com/brandsrx/supay/internal/adapters/siat"
 	"github.com/brandsrx/supay/internal/domain"
 	"github.com/brandsrx/supay/internal/ports"
-	"testing"
-	"time"
 )
+
+const siatDataSourceFailure = `Error inesperado: Excepcion al validar la factura Could not acquire a connection from DataSource - Cannot create PoolableConnectionFactory (FATAL: password authentication failed for user "pool_sfe_facturacion2")`
+
+func TestEmitSIATInternalFailureActivatesOfflineContingency(t *testing.T) {
+	for _, offlineFails := range []bool{false, true} {
+		t.Run(map[bool]string{false: "offline", true: "offline preparation fails"}[offlineFails], func(t *testing.T) {
+			repo := newFakeInvoiceRepo()
+			inv := testInvoice()
+			_ = repo.Create(inv)
+			svc := &fakeEmissionService{
+				result:        &ports.FiscalResult{CodigoEstado: -1, Mensajes: []ports.FiscalMessage{{Codigo: -1, Descripcion: siatDataSourceFailure}}},
+				offlineResult: &ports.FiscalResult{Cuf: "CUF-OFFLINE", Xml: "<offline/>", XmlHash: "hash-offline", Archivo: "gzip-offline"},
+			}
+			if offlineFails {
+				svc.offlineErr = errors.New("storage unavailable")
+			}
+			events := &fakeContingencyRepo{}
+			uc := newTestUsecase(repo, &fakeCatalogRepo{}, svc)
+			uc.SetContingencyRepository(events)
+			got, err := uc.Emit(invoiceContext(), inv.ID)
+			if offlineFails {
+				if !errors.Is(err, ErrSiatNoDisponible) || repo.invoices[inv.ID].Status != domain.InvoicePending {
+					t.Fatalf("fallo de contingencia clasificado como rechazo: err=%v invoice=%+v", err, repo.invoices[inv.ID])
+				}
+				return
+			}
+			if err != nil || got.Status != domain.InvoiceOffline || svc.offlineCalls != 1 || len(events.created) != 1 {
+				t.Fatalf("no activó contingencia: invoice=%+v err=%v offline=%d eventos=%d", got, err, svc.offlineCalls, len(events.created))
+			}
+		})
+	}
+}
 
 func TestEmitTimeoutActivaContingenciaOffline(t *testing.T) {
 	repo := newFakeInvoiceRepo()

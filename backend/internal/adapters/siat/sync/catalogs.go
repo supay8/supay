@@ -161,6 +161,19 @@ type RespuestaSincronizacion struct {
 // implementan common.Result, por lo que goSiat.Verify no aplica; solo se detecta
 // Transaccion=false (sin el código de error específico del SIAT).
 func (s *Service) Sincronizar(ctx context.Context, req SolicitudSincronizacion, op SincronizacionOp) (*RespuestaSincronizacion, error) {
+	if s == nil || s.sdk == nil {
+		return nil, fmt.Errorf("siat sincronizar: servicio SIAT no inicializado")
+	}
+	// The recovery probe has no catalog request payload and runs before CUIS
+	// renewal. Its SDK client already contains the configured system identity.
+	if op == OpVerificarComunicacion {
+		return s.sincronizarVerificarComunicacion(ctx)
+	}
+	// Resolve the provider's identity before validating catalog requests, just
+	// as CUIS/CUFD do. Callers cannot replace it with a different identity.
+	if err := applyIdentityValues(s.sdk.Config(), &req.CodigoAmbiente, &req.CodigoSistema, &req.Nit); err != nil {
+		return nil, err
+	}
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
@@ -176,8 +189,6 @@ func (s *Service) Sincronizar(ctx context.Context, req SolicitudSincronizacion, 
 		return s.sincronizarActividadesDocumentoSector(ctx, req)
 	case OpFechaHora:
 		return s.sincronizarFechaHora(ctx, req)
-	case OpVerificarComunicacion:
-		return s.sincronizarVerificarComunicacion(ctx)
 	case OpTipoPuntoVenta, OpTipoMoneda, OpTipoMetodoPago, OpTipoDocumentoIdentidad,
 		OpTipoEmision, OpTiposFactura, OpTipoHabitacion, OpTipoDocumentoSector,
 		OpUnidadMedida, OpMotivoAnulacion, OpPaisOrigen, OpEventosSignificativos,

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brandsrx/supay/internal/domain"
 	"github.com/ron86i/go-siat/v2/pkg/models"
 )
 
@@ -92,7 +93,7 @@ func (s *Service) RegistrarEventoSignificativo(ctx context.Context, req Solicitu
 		return nil, fmt.Errorf("siat evento significativo: %w", err)
 	}
 	if !transaccion {
-		return nil, &eventoRejectedError{CodigoRecepcion: codigoRecepcion, Mensajes: mensajes}
+		return nil, eventRejection("registro del evento significativo", mensajes)
 	}
 	return &ResultadoEventoSignificativo{
 		Transaccion:     transaccion,
@@ -101,22 +102,12 @@ func (s *Service) RegistrarEventoSignificativo(ctx context.Context, req Solicitu
 	}, nil
 }
 
-// eventoRejectedError indica que el SIAT respondió y rechazó el registro del
-// evento significativo (Transaccion=false).
-type eventoRejectedError struct {
-	CodigoRecepcion string
-	Mensajes        []Mensaje
-}
-
-func (e *eventoRejectedError) Error() string {
-	var parts []string
-	for _, m := range e.Mensajes {
-		parts = append(parts, fmt.Sprintf("[%d] %s", m.Codigo, m.Descripcion))
+func eventRejection(operation string, messages []Mensaje) error {
+	result := &domain.SiatRejectionError{Operation: operation}
+	for _, message := range messages {
+		result.Messages = append(result.Messages, domain.SiatRejectionMessage{Code: message.Codigo, Message: message.Descripcion})
 	}
-	if len(parts) == 0 {
-		return "el evento significativo fue rechazado por el SIAT"
-	}
-	return "el evento significativo fue rechazado por el SIAT: " + strings.Join(parts, "; ")
+	return result
 }
 
 // extraerResultadoEvento lee Transaccion, CodigoRecepcionEventoSignificativo y
@@ -195,6 +186,10 @@ func (s *Service) FindSignificantEvent(ctx context.Context, req SolicitudEventoS
 	if s.sdk == nil {
 		return nil, fmt.Errorf("SIAT no inicializado")
 	}
+	if SanitizeCufd(req.Cufd) == "" {
+		return nil, domain.NewConflictError("La consulta de eventos requiere el CUFD vigente del punto de venta")
+	}
+	ctx = withEventQueryCufd(ctx, req.Cufd)
 	request := models.NewConsultaEventoSignificativoBuilder().WithCodigoSucursal(req.CodigoSucursal).WithCodigoPuntoVenta(req.CodigoPuntoVenta).WithCuis(req.Cuis).WithFechaEvento(req.FechaHoraInicioEvento.In(LaPaz)).Build()
 	system := req.CodigoSistema
 	if system == "" {
@@ -216,7 +211,7 @@ func (s *Service) FindSignificantEvent(ctx context.Context, req SolicitudEventoS
 		if absent && len(result.ListaCodigos) == 0 {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("consulta de eventos no confirmada: %v", result.MensajesList)
+		return nil, eventRejection("consulta de eventos", toMensajes(result.MensajesList))
 	}
 	for _, event := range result.ListaCodigos {
 		start, err := parseEventInstant(event.FechaInicio)

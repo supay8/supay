@@ -183,18 +183,24 @@ func (uc *InvoiceUsecase) ProcessEmission(ctx context.Context, tenantID, id stri
 		return nil, fmt.Errorf("error de emisión: %w", err)
 	}
 	if !result.Transaccion {
-		unavailable := isSIATUnavailableCode(result.CodigoEstado)
+		unavailable := isSIATUnavailableResponse(result.CodigoEstado, result.Mensajes)
 		duplicate := result.CodigoEstado == 952 || result.CodigoEstado == 1000
 		for _, m := range result.Mensajes {
-			unavailable = unavailable || isSIATUnavailableCode(m.Codigo)
 			duplicate = duplicate || m.Codigo == 952 || m.Codigo == 1000
 		}
-		if inv.Archivo != "" && (unavailable || duplicate) {
-			cause := errors.New("respuesta SIAT pendiente de conciliación")
-			if unavailable {
-				cause = errors.New("HTTP 503: SIAT no disponible")
+		if unavailable {
+			if inv.Archivo != "" {
+				return uc.preserveUncertainEmission(ctx, inv, errors.New("HTTP 503: SIAT no disponible"))
 			}
-			return uc.preserveUncertainEmission(ctx, inv, cause)
+			offline, contingencyErr := uc.processOfflineContingency(ctx, inv, svc, *req)
+			if contingencyErr == nil {
+				return offline, nil
+			}
+			rollback()
+			return nil, fmt.Errorf("%w: activar contingencia: %v", ErrSiatNoDisponible, contingencyErr)
+		}
+		if inv.Archivo != "" && duplicate {
+			return uc.preserveUncertainEmission(ctx, inv, errors.New("respuesta SIAT pendiente de conciliación"))
 		}
 	}
 	applyEmissionArtifacts(inv, result)

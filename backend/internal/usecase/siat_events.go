@@ -72,7 +72,11 @@ func (uc *SiatUsecase) registerSignificantEvent(ctx context.Context, companyID, 
 
 	var pendingLocalEvent *domain.ContingencyEvent
 	if uc.contingencyRepo != nil {
-		if latest, latestErr := uc.contingencyRepo.GetLatestByPointOfSale(pointOfSale.ID); latestErr == nil && latest != nil && !latest.IsSynced {
+		latest, latestErr := uc.contingencyRepo.GetLatestByPointOfSale(pointOfSale.ID)
+		if latestErr != nil && !errors.Is(latestErr, domain.ErrNotFound) {
+			return nil, latestErr
+		}
+		if latest != nil && !latest.IsSynced {
 			pendingLocalEvent = latest
 		}
 	}
@@ -169,6 +173,23 @@ func (uc *SiatUsecase) registerSignificantEvent(ctx context.Context, companyID, 
 		)
 	}
 
+	if pendingLocalEvent != nil {
+		if pendingLocalEvent.EndDate != nil &&
+			(!inicio.Truncate(time.Millisecond).Equal(pendingLocalEvent.StartDate.Truncate(time.Millisecond)) ||
+				!fin.Truncate(time.Millisecond).Equal(pendingLocalEvent.EndDate.Truncate(time.Millisecond))) {
+			return nil, domain.NewConflictError("El evento ya fue cerrado para su registro. Conserve su intervalo original para verificar si el SIAT ya lo recibió")
+		}
+		if reader, ok := uc.contingencyRepo.(ports.ContingencyInvoiceWindowReader); ok {
+			window, err := reader.GetInvoiceWindow(companyID, pendingLocalEvent.ID)
+			if err != nil {
+				return nil, err
+			}
+			if err := window.Validate(inicio, fin); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	req := ports.FiscalEvent{
 		CodigoAmbiente:        company.Ambiente.CodigoAmbiente(),
 		CodigoSistema:         "",
@@ -188,14 +209,20 @@ func (uc *SiatUsecase) registerSignificantEvent(ctx context.Context, companyID, 
 		return nil, err
 	}
 	if pendingLocalEvent != nil && pendingLocalEvent.EndDate == nil && uc.recoveryRepository != nil {
-		closed, err := uc.recoveryRepository.CloseEvent(ctx, pendingLocalEvent, fin)
+		closingEvent := *pendingLocalEvent
+		closingEvent.StartDate = inicio
+		closed, err := uc.recoveryRepository.CloseEvent(ctx, &closingEvent, fin)
 		if err != nil {
 			return nil, err
 		}
 		if !closed {
 			return nil, domain.NewConflictError("hay emisiones en curso; espere antes de cerrar el evento")
 		}
-		fin = *pendingLocalEvent.EndDate
+		pendingLocalEvent.StartDate = closingEvent.StartDate
+		pendingLocalEvent.EndDate = closingEvent.EndDate
+		inicio = closingEvent.StartDate
+		fin = *closingEvent.EndDate
+		req.FechaHoraInicioEvento = inicio
 		req.FechaHoraFinEvento = fin
 	}
 	var result ports.FiscalEventResult

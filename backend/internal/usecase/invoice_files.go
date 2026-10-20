@@ -39,6 +39,37 @@ func (s *InvoiceFileService) SaveWithStatus(ctx context.Context, companyID, invo
 	if err != nil {
 		return nil, false, err
 	}
+	return s.saveObject(ctx, companyID, invoiceID, key, kind, reader, size, s.repo.CreateFile, true)
+}
+
+// SavePDFSnapshot retains immutable PDF versions and publishes the current one
+// only if the invoice still has the status/CUF used to render it.
+func (s *InvoiceFileService) SavePDFSnapshot(ctx context.Context, companyID, invoiceID, cuf string, status domain.InvoiceStatus, reader io.Reader, size int64) (*domain.InvoiceFile, error) {
+	key, err := domain.InvoicePDFObjectKey(companyID, invoiceID, cuf, status)
+	if err != nil {
+		return nil, err
+	}
+	repo, ok := s.repo.(interface {
+		StorePDFSnapshot(context.Context, *domain.InvoiceFile, string, domain.InvoiceStatus) error
+	})
+	if !ok {
+		return nil, errors.New("repositorio de versiones PDF no configurado")
+	}
+	register := func(ctx context.Context, file *domain.InvoiceFile) error {
+		return repo.StorePDFSnapshot(ctx, file, cuf, status)
+	}
+	if info, err := s.storage.Stat(ctx, key); err == nil {
+		file := &domain.InvoiceFile{CompanyID: companyID, InvoiceID: invoiceID, Kind: "pdf", StorageKey: key,
+			SHA256: info.SHA256, Size: info.Size, ContentType: "application/pdf", CreatedAt: info.CreatedAt}
+		return file, register(ctx, file)
+	} else if !errors.Is(err, domain.ErrNotFound) {
+		return nil, err
+	}
+	file, _, err := s.saveObject(ctx, companyID, invoiceID, key, "pdf", reader, size, register, false)
+	return file, err
+}
+
+func (s *InvoiceFileService) saveObject(ctx context.Context, companyID, invoiceID, key, kind string, reader io.Reader, size int64, register func(context.Context, *domain.InvoiceFile) error, compensate bool) (*domain.InvoiceFile, bool, error) {
 	belongs, err := s.repo.BelongsToCompany(ctx, companyID, invoiceID)
 	if err != nil {
 		return nil, false, err
@@ -64,6 +95,13 @@ func (s *InvoiceFileService) SaveWithStatus(ctx context.Context, companyID, invo
 		if statErr != nil {
 			return nil, false, fmt.Errorf("verify existing invoice object %s: %w", key, statErr)
 		}
+		if !compensate {
+			// Concurrent renders of the same state adopt the first immutable
+			// PDF, rather than replacing it with bytes generated a moment later.
+			file := &domain.InvoiceFile{CompanyID: companyID, InvoiceID: invoiceID, Kind: kind, StorageKey: key,
+				SHA256: stored.SHA256, Size: stored.Size, ContentType: contentType, CreatedAt: stored.CreatedAt}
+			return file, false, register(ctx, file)
+		}
 		if stored.SHA256 != digest || (size > 0 && stored.Size != size) {
 			return nil, false, fmt.Errorf("invoice object exists with different content; reconcile %s: %w", key, domain.ErrAlreadyExists)
 		}
@@ -71,9 +109,9 @@ func (s *InvoiceFileService) SaveWithStatus(ctx context.Context, companyID, invo
 		if findErr == nil && existing.StorageKey == key && existing.SHA256 == digest {
 			return existing, false, nil
 		}
-		if errors.Is(findErr, domain.ErrNotFound) {
+		if errors.Is(findErr, domain.ErrNotFound) || (findErr == nil && kind == "pdf" && existing.StorageKey != key) {
 			file := &domain.InvoiceFile{CompanyID: companyID, InvoiceID: invoiceID, Kind: kind, StorageKey: key, SHA256: digest, Size: stored.Size, ContentType: contentType, CreatedAt: stored.CreatedAt}
-			if createErr := s.repo.CreateFile(ctx, file); createErr == nil {
+			if createErr := register(ctx, file); createErr == nil {
 				// El objeto ya existía; no debe eliminarse si una operación superior
 				// necesita compensar su propio trabajo.
 				return file, false, nil
@@ -85,7 +123,12 @@ func (s *InvoiceFileService) SaveWithStatus(ctx context.Context, companyID, invo
 		return nil, false, err
 	}
 	file := &domain.InvoiceFile{CompanyID: companyID, InvoiceID: invoiceID, Kind: kind, StorageKey: key, SHA256: info.SHA256, Size: info.Size, ContentType: contentType, CreatedAt: info.CreatedAt}
-	if err := s.repo.CreateFile(ctx, file); err != nil {
+	if err := register(ctx, file); err != nil {
+		if !compensate {
+			// Another PDF generator may already have adopted this immutable
+			// version. Retain it if publication raced with a status transition.
+			return nil, false, fmt.Errorf("invoice PDF metadata: %w", err)
+		}
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if deleteErr := s.storage.Delete(cleanupCtx, key); deleteErr != nil {

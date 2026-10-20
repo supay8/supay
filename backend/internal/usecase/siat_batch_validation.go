@@ -110,6 +110,7 @@ func (uc *SiatUsecase) validateInvoiceBatch(ctx context.Context, companyID, posI
 	messages, _ := json.Marshal(result.Mensajes)
 	text := string(messages)
 	pkg.Mensajes = &text
+	pkg.ValidationCheck = &domain.BatchCheck{CheckedAt: now, SiatCode: result.CodigoEstado, Transaccion: result.Transaccion, Messages: messages}
 	if err := repo.UpdateBatch(pkg, invoiceStatus); err != nil {
 		return nil, fmt.Errorf("guardar validación del lote %s: %w", pkg.ID, err)
 	}

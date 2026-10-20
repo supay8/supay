@@ -199,6 +199,17 @@ func (uc *InvoiceUsecase) preserveUncertainEmission(ctx context.Context, inv *do
 	if err := store.StorePreparedEmission(localCtx, inv); err != nil {
 		return nil, err
 	}
+	// The signed XML already exists. Its graphical representation is available
+	// even while SIAT confirmation is pending, without sending acceptance email.
+	if uc.pdfService != nil {
+		if strict, ok := uc.pdfService.(ports.StrictPdfGenerator); ok {
+			if err := strict.GenerateAndPersistStrict(localCtx, inv.ID); err != nil {
+				return inv, fmt.Errorf("persistir PDF pendiente de confirmación: %w", err)
+			}
+		} else {
+			uc.pdfService.GenerateAndPersist(localCtx, inv.ID)
+		}
+	}
 	return inv, nil
 }
 
@@ -209,4 +220,30 @@ func isSIATUnavailableCode(code int) bool {
 	default:
 		return false
 	}
+}
+
+// SIAT también devuelve fallas de infraestructura como respuestas SOAP válidas
+// con código -1. No son observaciones fiscales de la factura.
+func isSIATUnavailableResponse(code int, mensajes []ports.FiscalMessage) bool {
+	if isSIATUnavailableCode(code) {
+		return true
+	}
+	for _, m := range mensajes {
+		if isSIATUnavailableCode(m.Codigo) || isSIATConnectivityError(errors.New(m.Descripcion)) {
+			return true
+		}
+		// Solo se inspeccionan mensajes recibidos del SIAT: una falla de la
+		// base de datos local nunca debe activar contingencia fiscal.
+		message := strings.ToLower(m.Descripcion)
+		for _, marker := range []string{
+			"could not acquire a connection from datasource",
+			"cannot create poolableconnectionfactory",
+			"unable to acquire jdbc connection",
+		} {
+			if strings.Contains(message, marker) {
+				return true
+			}
+		}
+	}
+	return false
 }

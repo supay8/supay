@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 
 	"github.com/brandsrx/supay/internal/domain"
 	"github.com/brandsrx/supay/internal/models"
@@ -27,6 +28,10 @@ type FileWriter interface {
 
 type FileReader interface {
 	Open(ctx context.Context, companyID, invoiceID, kind string) (io.ReadCloser, domain.ObjectInfo, error)
+}
+
+type PDFSnapshotWriter interface {
+	SavePDFSnapshot(ctx context.Context, companyID, invoiceID, cuf string, status domain.InvoiceStatus, reader io.Reader, size int64) (*domain.InvoiceFile, error)
 }
 
 func (s *Service) SetFileWriter(writer FileWriter) { s.files = writer }
@@ -60,30 +65,39 @@ func (s *Service) GenerateInvoicePDFWithContext(ctx context.Context, invoiceID s
 	if s.storage == nil {
 		s.storage = NewNoopStorage()
 	}
-	if s.files == nil {
-		if data, err := s.storage.Get(ctx, invoiceID); err == nil {
-			return data, nil
-		} else if !errors.Is(err, ErrNotFound) {
-			slog.Warn("pdf storage: get falló, regenerando on-demand", "invoice_id", invoiceID, "error", err)
-		}
-	}
-
 	var inv models.Invoice
 	if err := s.db.Preload("Items").Preload("PointOfSale.Branch").
 		Preload("Company.Config").Preload("CufdRecord").
 		First(&inv, "id = ?", invoiceID).Error; err != nil {
 		return nil, fmt.Errorf("pdf: factura no encontrada: %w", err)
 	}
-	if inv.Status == models.StatusSending {
-		return nil, domain.NewConflictError("la factura está pendiente de confirmación del SIAT; espere antes de descargar su PDF")
+	if inv.Status == models.StatusSending && (inv.Cuf == nil || strings.TrimSpace(*inv.Cuf) == "" || inv.Archivo == "" || inv.XmlHash == nil) {
+		return nil, domain.NewConflictError("la factura todavía no tiene su XML firmado persistido para generar el PDF")
 	}
-	if reader, ok := s.files.(FileReader); ok {
-		body, _, err := reader.Open(ctx, inv.CompanyId, inv.ID, "pdf")
-		if err == nil {
-			defer body.Close()
-			return io.ReadAll(body)
+	cacheID := invoiceID + "_" + string(inv.Status)
+	if s.files == nil {
+		if data, err := s.storage.Get(ctx, cacheID); err == nil {
+			return data, nil
+		} else if !errors.Is(err, ErrNotFound) {
+			slog.Warn("pdf storage: get falló, regenerando on-demand", "invoice_id", invoiceID, "error", err)
 		}
-		if !errors.Is(err, domain.ErrNotFound) {
+	}
+	snapshotWriter, versioned := s.files.(PDFSnapshotWriter)
+	if reader, ok := s.files.(FileReader); ok {
+		body, info, err := reader.Open(ctx, inv.CompanyId, inv.ID, "pdf")
+		if err == nil {
+			matches := true
+			if versioned && inv.Cuf != nil {
+				key, keyErr := domain.InvoicePDFObjectKey(inv.CompanyId, inv.ID, *inv.Cuf, domain.InvoiceStatus(inv.Status))
+				matches = keyErr == nil && key == info.Key
+			}
+			if matches {
+				defer body.Close()
+				return io.ReadAll(body)
+			}
+			_ = body.Close()
+		}
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return nil, err
 		}
 	}
@@ -93,14 +107,35 @@ func (s *Service) GenerateInvoicePDFWithContext(ctx context.Context, invoiceID s
 	if err != nil {
 		return nil, err
 	}
-	// Best-effort persist: no falla la request si el storage falla.
+	// Each SIAT status has immutable PDF bytes; the current reference advances
+	// atomically so an old SENDING PDF cannot replace its accepted version.
 	if s.files != nil && inv.Cuf != nil && *inv.Cuf != "" {
-		if _, err := s.files.Save(ctx, inv.CompanyId, inv.ID, *inv.Cuf, "pdf", bytes.NewReader(pdfBytes), int64(len(pdfBytes))); err != nil {
+		var err error
+		var saved *domain.InvoiceFile
+		if versioned {
+			saved, err = snapshotWriter.SavePDFSnapshot(ctx, inv.CompanyId, inv.ID, *inv.Cuf, domain.InvoiceStatus(inv.Status), bytes.NewReader(pdfBytes), int64(len(pdfBytes)))
+		} else {
+			_, err = s.files.Save(ctx, inv.CompanyId, inv.ID, *inv.Cuf, "pdf", bytes.NewReader(pdfBytes), int64(len(pdfBytes)))
+		}
+		if err != nil {
 			slog.Error("pdf file persistence failed", "invoice_id", invoiceID, "error", err)
 			return nil, fmt.Errorf("pdf file persistence: %w", err)
 		}
+		if reader, ok := s.files.(FileReader); versioned && ok {
+			// A concurrent render or a cancellation reversal may reuse an
+			// existing immutable version. Return its bytes, not this render's.
+			body, info, err := reader.Open(ctx, inv.CompanyId, inv.ID, "pdf")
+			if err != nil {
+				return nil, err
+			}
+			defer body.Close()
+			if info.Key != saved.StorageKey {
+				return nil, domain.NewConflictError("el PDF cambió durante la descarga; vuelva a consultar")
+			}
+			return io.ReadAll(body)
+		}
 	} else if s.files == nil {
-		if err := s.storage.Save(ctx, invoiceID, pdfBytes); err != nil {
+		if err := s.storage.Save(ctx, cacheID, pdfBytes); err != nil {
 			slog.Warn("pdf storage: save falló (on-demand sigue funcionando)", "invoice_id", invoiceID, "error", err)
 		}
 	}

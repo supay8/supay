@@ -293,7 +293,7 @@ func (uc *SiatUsecase) Sincronizar(ctx context.Context, companyID, posID, opRaw 
 		return nil, err
 	}
 	// CodigoSistema viene del config global (infra), no del company.
-	// Si queda vacío la sincronización falla Validate con "codigoSistema es obligatorio".
+	// El adaptador también completa la identidad desde su config antes de validar.
 	codigoSistema := ""
 	if fa, ok := svc.(ports.FiscalIdentity); ok {
 		codigoSistema = fa.CodigoSistema()

@@ -24,7 +24,52 @@ import (
 	"time"
 
 	goSiat "github.com/ron86i/go-siat/v2"
+	"github.com/ron86i/go-siat/v2/pkg/models"
 )
+
+func TestExtraerResultadoFacturacionConservaDescripcionDelRechazo(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		response string
+		wantCode int
+		wantText string
+	}{
+		{
+			name: "descripcion sin mensajes",
+			response: `<transaccion>false</transaccion><codigoEstado>-1</codigoEstado>
+				<codigoDescripcion>  Error de validación del documento  </codigoDescripcion>`,
+			wantCode: -1, wantText: "Error de validación del documento",
+		},
+		{
+			name: "conserva observaciones especificas",
+			response: `<transaccion>false</transaccion><codigoEstado>902</codigoEstado>
+				<codigoDescripcion>RECHAZADA</codigoDescripcion>
+				<mensajesList><codigo>123</codigo><descripcion>Dato inválido</descripcion></mensajesList>`,
+			wantCode: 123, wantText: "Dato inválido",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/xml")
+				_, _ = io.WriteString(w, `<Envelope><Body><recepcionFacturaResponse><RespuestaServicioFacturacion>`+
+					tc.response+`</RespuestaServicioFacturacion></recepcionFacturaResponse></Body></Envelope>`)
+			}))
+			defer server.Close()
+			svc := newTestService(t, server.URL)
+			resp, err := svc.sdk.CompraVenta().RecepcionFactura(t.Context(), models.RecepcionFactura{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			transaccion, _, _, mensajes, err := extraerResultadoFacturacion(resp)
+			if err != nil || transaccion || len(mensajes) != 1 {
+				t.Fatalf("resultado inesperado: transaccion=%v mensajes=%+v err=%v", transaccion, mensajes, err)
+			}
+			if mensajes[0].Codigo != tc.wantCode || mensajes[0].Descripcion != tc.wantText {
+				t.Fatalf("observacion perdida o alterada: %+v", mensajes[0])
+			}
+		})
+	}
+}
 
 type ajusteRespuestaTest struct {
 	Transaccion     bool

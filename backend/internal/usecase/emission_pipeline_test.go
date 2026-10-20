@@ -162,6 +162,58 @@ func TestPreparedOnlineEmissionKeepsOriginalUntilVerification(t *testing.T) {
 	}
 }
 
+func TestSIATInternalFailurePreservesSentDocumentAndNextSaleIsOffline(t *testing.T) {
+	base := newFakeInvoiceRepo()
+	inv := testInvoice()
+	_ = base.Create(inv)
+	prepared := preparedFixture(t)
+	dispatches := 0
+	svc := &pipelineService{
+		fakeEmissionService: fakeEmissionService{offlineResult: &ports.FiscalResult{
+			Cuf: "CUF-OFFLINE", Xml: "<offline/>", Archivo: "offline", XmlHash: "offline-hash",
+		}},
+		prepare: func(context.Context, ports.FiscalDocument) (ports.FiscalResult, error) { return prepared, nil },
+		dispatch: func(context.Context, ports.FiscalDocument, ports.FiscalResult) (ports.FiscalResult, error) {
+			dispatches++
+			return ports.FiscalResult{CodigoEstado: -1, Mensajes: []ports.FiscalMessage{{Codigo: -1, Descripcion: siatDataSourceFailure}}}, nil
+		},
+	}
+	uc := newTestUsecase(base, &fakeCatalogRepo{}, svc)
+	events := &fakeContingencyRepo{}
+	uc.SetContingencyRepository(events)
+	graphical := &fakePDFGenerator{}
+	uc.pdfService = graphical
+	uc.cufdRepo = &fakeCufdRepo{vigente: &inv.CufdRecord}
+	uc.invoiceRepo = &preparationRepo{fakeInvoiceRepo: base, store: func(context.Context, *domain.Invoice) error { return nil }}
+	got, err := uc.Emit(invoiceContext(), inv.ID)
+	if err != nil || got.Status != domain.InvoiceSending || got.ContingencyEventId == nil || len(events.created) != 1 {
+		t.Fatalf("no abrió contingencia para conciliar: invoice=%+v err=%v", got, err)
+	}
+	if graphical.calls != 1 {
+		t.Fatal("el XML persistido debe tener PDF aunque siga SENDING")
+	}
+	if events.created[0].Reason != "FALLA_SERVIDOR_SIN" || *events.created[0].CufdID != inv.CufdId {
+		t.Fatalf("evento sin CUFD histórico: %+v", events.created[0])
+	}
+	if _, err := uc.Emit(invoiceContext(), inv.ID); err == nil || dispatches != 1 {
+		t.Fatal("el envío incierto no debe repetirse")
+	}
+	// Con el evento abierto, la próxima venta no llama al SIN ni renueva credenciales.
+	next := testInvoice()
+	next.ID = "inv-2"
+	_ = base.Create(next)
+	uc.credentials = &fakeCredentialProvider{cuisErr: context.DeadlineExceeded, cufdErr: context.DeadlineExceeded}
+	got, err = uc.Emit(invoiceContext(), next.ID)
+	if err != nil || got.Status != domain.InvoiceOffline || got.EmissionType != "OFFLINE" || dispatches != 1 || svc.offlineCalls != 1 || len(events.created) != 1 {
+		t.Fatalf("la siguiente venta no continuó offline: invoice=%+v err=%v dispatches=%d offline=%d", got, err, dispatches, svc.offlineCalls)
+	}
+	original, _ := base.GetByID(inv.CompanyId, inv.ID)
+	xml, _, err := uc.fileService.ReadAll(context.Background(), inv.CompanyId, inv.ID, "xml")
+	if err != nil || string(xml) != prepared.Xml || original.Status != domain.InvoiceSending || *original.Cuf != prepared.Cuf {
+		t.Fatalf("el documento online original cambió: invoice=%+v xml=%s err=%v", original, xml, err)
+	}
+}
+
 func TestInvalidSectorPayloadFailsBeforeCredentialsOrSOAP(t *testing.T) {
 	base := newFakeInvoiceRepo()
 	inv := testInvoice()

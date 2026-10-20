@@ -54,3 +54,12 @@ func InvoiceObjectKey(companyID, invoiceID, cuf, kind string) (string, error) {
 	key := fmt.Sprintf("companies/%s/invoices/%s/%s.%s", companyID, invoiceID, cuf, kind)
 	return key, ValidateObjectKey(key)
 }
+
+// InvoicePDFObjectKey versions the graphical representation by its SIAT state.
+// The signed XML and its CUF remain unchanged.
+func InvoicePDFObjectKey(companyID, invoiceID, cuf string, status InvoiceStatus) (string, error) {
+	if !status.Valid() || !cufID.MatchString(cuf) {
+		return "", ErrInvalidKey
+	}
+	return InvoiceObjectKey(companyID, invoiceID, cuf+"_"+string(status), "pdf")
+}

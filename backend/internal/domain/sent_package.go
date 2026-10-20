@@ -26,11 +26,12 @@ const (
 // SentPackage representa un envío de facturas al SIAT (paquete, lote masivo
 // o paquete de compras) con su código de recepción, hash y estado de validación.
 type SentPackage struct {
-	ID            string          `json:"id"`
-	CompanyId     string          `json:"company_id"`
-	PointOfSaleId string          `json:"point_of_sale_id"`
-	Type          SentPackageType `json:"type"`
-	InvoiceIDs    []string        `json:"invoice_ids"`
+	ValidationCheck *BatchCheck     `json:"-"`
+	ID              string          `json:"id"`
+	CompanyId       string          `json:"company_id"`
+	PointOfSaleId   string          `json:"point_of_sale_id"`
+	Type            SentPackageType `json:"type"`
+	InvoiceIDs      []string        `json:"invoice_ids"`
 	// Cufs contiene los CUF devueltos por SIAT en el orden de InvoiceIDs.
 	Cufs []string `json:"-"`
 	// Documents conserva el payload preparado antes de contactar SIAT, en el orden de InvoiceIDs.

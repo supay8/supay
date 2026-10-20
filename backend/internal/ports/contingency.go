@@ -31,6 +31,11 @@ type ActiveContingencyReader interface {
 	GetActiveByPointOfSale(context.Context, string) (*domain.ContingencyEvent, error)
 }
 
+// ContingencyInvoiceWindowReader reads the dates of all invoices linked to an event.
+type ContingencyInvoiceWindowReader interface {
+	GetInvoiceWindow(string, string) (*domain.ContingencyInvoiceWindow, error)
+}
+
 // ContingencyClaimStore serializes an offline claim with event closure.
 type ContingencyClaimStore interface {
 	ClaimContingencyEmission(context.Context, *domain.Invoice, string) (bool, error)

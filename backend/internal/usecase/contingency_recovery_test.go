@@ -79,10 +79,18 @@ func TestDispatchDistinguishesOutageAndFiscalRejection(t *testing.T) {
 		code    int
 		status  domain.InvoiceStatus
 		wantErr bool
+		message string
+		events  int
 	}{
-		{"service unavailable", 995, domain.InvoiceSending, false},
-		{"duplicate CUF needs verification", 1000, domain.InvoiceSending, false},
-		{"fiscal rejection", 902, domain.InvoiceRejected, true},
+		{"service unavailable", 995, domain.InvoiceSending, false, "", 1},
+		{"SIAT DataSource failure", -1, domain.InvoiceSending, false, siatDataSourceFailure, 1},
+		{"SIAT database pool failure", -1, domain.InvoiceSending, false, "Cannot create PoolableConnectionFactory", 1},
+		{"SIAT JDBC failure", -1, domain.InvoiceSending, false, "Unable to acquire JDBC connection", 1},
+		{"SOAP service unavailable", -1, domain.InvoiceSending, false, "HTTP 503 Service Unavailable", 1},
+		{"duplicate CUF needs verification", 1000, domain.InvoiceSending, false, "", 0},
+		{"fiscal rejection", 902, domain.InvoiceRejected, true, "Dato inválido", 0},
+		{"unknown error is not an outage", -1, domain.InvoiceRejected, true, "Error de validación del documento", 0},
+		{"invalid token is not an outage", -1, domain.InvoiceRejected, true, "Token delegado inválido", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := newFakeInvoiceRepo()
@@ -92,10 +100,14 @@ func TestDispatchDistinguishesOutageAndFiscalRejection(t *testing.T) {
 			svc := &pipelineService{prepare: func(context.Context, ports.FiscalDocument) (ports.FiscalResult, error) { return prepared, nil }, dispatch: func(context.Context, ports.FiscalDocument, ports.FiscalResult) (ports.FiscalResult, error) {
 				result := prepared
 				result.CodigoEstado = tc.code
+				if tc.message != "" {
+					result.Mensajes = []ports.FiscalMessage{{Codigo: tc.code, Descripcion: tc.message}}
+				}
 				return result, nil
 			}}
 			uc := newTestUsecase(base, &fakeCatalogRepo{}, svc)
-			uc.SetContingencyRepository(&fakeContingencyRepo{})
+			events := &fakeContingencyRepo{}
+			uc.SetContingencyRepository(events)
 			uc.invoiceRepo = &preparationRepo{fakeInvoiceRepo: base, store: func(context.Context, *domain.Invoice) error { return nil }}
 			_, err := uc.Emit(invoiceContext(), inv.ID)
 			if (err != nil) != tc.wantErr {
@@ -104,6 +116,9 @@ func TestDispatchDistinguishesOutageAndFiscalRejection(t *testing.T) {
 			got, _ := base.GetByID(inv.CompanyId, inv.ID)
 			if got.Status != tc.status || svc.offlineCalls != 0 {
 				t.Fatalf("status=%s offline=%d", got.Status, svc.offlineCalls)
+			}
+			if len(events.created) != tc.events {
+				t.Fatalf("eventos=%d, esperados=%d", len(events.created), tc.events)
 			}
 		})
 	}

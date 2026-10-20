@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/brandsrx/supay/internal/domain"
+	"github.com/brandsrx/supay/internal/models"
 	"github.com/brandsrx/supay/internal/ports"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type invoiceFileRow struct {
@@ -79,6 +81,55 @@ func (r *PostgresInvoiceFileRepository) DeleteFile(ctx context.Context, companyI
 		Where(r.tenantColumn+" = ? AND invoice_id = ? AND kind = ? AND storage_key = ?", companyID, invoiceID, kind, storageKey).
 		Delete(&invoiceFileRow{})
 	return repositoryError(result.Error)
+}
+
+// StorePDFSnapshot atomically advances the current PDF reference. All older
+// objects remain immutable and are retained in invoice_documents.
+func (r *PostgresInvoiceFileRepository) StorePDFSnapshot(ctx context.Context, file *domain.InvoiceFile, cuf string, status domain.InvoiceStatus) error {
+	key, keyErr := domain.InvoicePDFObjectKey(file.CompanyID, file.InvoiceID, cuf, status)
+	if file.Kind != "pdf" || keyErr != nil || key != file.StorageKey {
+		return domain.ErrInvalidKey
+	}
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var inv models.Invoice
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "status", "cuf").
+			Where("id = ? AND tenant_id = ?", file.InvoiceID, file.CompanyID).First(&inv).Error; err != nil {
+			return err
+		}
+		if string(inv.Status) != string(status) || inv.Cuf == nil || *inv.Cuf != cuf {
+			return domain.NewConflictError("la factura cambió mientras se generaba su PDF; vuelva a consultar")
+		}
+		var existing invoiceFileRow
+		findErr := tx.Where("tenant_id = ? AND invoice_id = ? AND kind = 'pdf'", file.CompanyID, file.InvoiceID).First(&existing).Error
+		if findErr != nil && !errors.Is(findErr, gorm.ErrRecordNotFound) {
+			return findErr
+		}
+		if existing.StorageKey == file.StorageKey {
+			file.ID = existing.ID
+			return nil
+		}
+		var version int
+		if err := tx.Table("invoice_documents").Where("invoice_id = ? AND document_type = 'PDF'", file.InvoiceID).
+			Select("COALESCE(MAX(version), 0) + 1").Scan(&version).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec(`INSERT INTO invoice_documents (invoice_id, document_type, version, storage_ref, sha256, mime_type) VALUES (?, 'PDF', ?, ?, ?, ?)`,
+			file.InvoiceID, version, file.StorageKey, file.SHA256, file.ContentType).Error; err != nil {
+			return err
+		}
+		row := invoiceFileRow{ID: uuid.NewString(), CompanyID: file.CompanyID, InvoiceID: file.InvoiceID, Kind: "pdf", StorageKey: file.StorageKey,
+			SHA256: file.SHA256, Size: file.Size, ContentType: file.ContentType, CreatedAt: file.CreatedAt}
+		if existing.ID != "" {
+			row.ID = existing.ID
+		}
+		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "invoice_id"}, {Name: "kind"}},
+			DoUpdates: clause.AssignmentColumns([]string{"storage_key", "sha256", "size", "content_type", "created_at"})}).Create(&row).Error; err != nil {
+			return err
+		}
+		file.ID = row.ID
+		return nil
+	})
+	return repositoryError(err)
 }
 
 var _ ports.InvoiceFileRepository = (*PostgresInvoiceFileRepository)(nil)

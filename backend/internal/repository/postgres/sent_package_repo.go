@@ -383,7 +383,7 @@ func (r *PostgresSentPackageRepository) UpdateBatch(pkg *domain.SentPackage, inv
 			if current.Status != string(pkg.Status) {
 				return fmt.Errorf("el lote ya tiene un resultado fiscal definitivo")
 			}
-			return nil
+			return recordBatchCheck(tx, pkg)
 		}
 		if err := validateBatchStatus(domain.SentPackageStatus(current.Status), pkg.Status); err != nil {
 			return err
@@ -392,6 +392,9 @@ func (r *PostgresSentPackageRepository) UpdateBatch(pkg *domain.SentPackage, inv
 		if err := tx.Model(&models.SentPackage{}).Where("id = ?", pkg.ID).
 			Select("codigo_recepcion", "hash_archivo", "status", "mensajes", "xml_hash", "validated_at").
 			Updates(&updated).Error; err != nil {
+			return err
+		}
+		if err := recordBatchCheck(tx, pkg); err != nil {
 			return err
 		}
 		if len(ids) == 0 || (invoiceStatus == nil && len(pkg.Cufs) == 0) {

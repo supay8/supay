@@ -263,6 +263,18 @@ func siatInvoiceNotRegistered(r ports.FiscalDocumentResult) bool {
 	return false
 }
 func (s *ContingencyRecoveryService) registerEvent(ctx context.Context, svc ports.FiscalOperations, company *domain.Company, pos *domain.PointOfSale, current *domain.Cufd, e *domain.ContingencyEvent) error {
+	if e.EndDate == nil {
+		return domain.NewConflictError("Cierre el evento antes de registrarlo en el SIAT")
+	}
+	if reader, ok := s.siat.contingencyRepo.(ports.ContingencyInvoiceWindowReader); ok {
+		window, err := reader.GetInvoiceWindow(company.ID, e.ID)
+		if err != nil {
+			return err
+		}
+		if err := window.Validate(e.StartDate, *e.EndDate); err != nil {
+			return err
+		}
+	}
 	if e.CufdID == nil {
 		return fmt.Errorf("evento %s sin CUFD histórico; requiere revisión", e.ID)
 	}

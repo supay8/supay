@@ -132,3 +132,13 @@ func (r *PostgresContingencyEventRepository) GetActiveByPointOfSale(ctx context.
 	}
 	return contingencyToDomain(&m), nil
 }
+
+func (r *PostgresContingencyEventRepository) GetInvoiceWindow(companyID, eventID string) (*domain.ContingencyInvoiceWindow, error) {
+	var window domain.ContingencyInvoiceWindow
+	err := r.db.Model(&models.Invoice{}).
+		Select("count(*) AS count, min(issue_date) AS first_issue_date, max(issue_date) AS last_issue_date").
+		Where("tenant_id=? AND contingency_event_id=?", companyID, eventID).Scan(&window).Error
+	return &window, repositoryError(err)
+}
+
+var _ ports.ContingencyInvoiceWindowReader = (*PostgresContingencyEventRepository)(nil)

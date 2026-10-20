@@ -171,6 +171,21 @@ func TestRespondErrorInternoNoFiltroDetalle(t *testing.T) {
 	}
 }
 
+func TestRespondErrorSiatRejectedSinMensajesConservaEstado(t *testing.T) {
+	rec := httptest.NewRecorder()
+	RespondErrorWithInvoiceID(rec, &usecase.EmissionRejectedError{CodigoEstado: -1}, "invoice-1")
+	var env errorEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusUnprocessableEntity || env.Error.InvoiceID != "invoice-1" || env.Error.Code != CodeSiatRejected {
+		t.Fatalf("respuesta inesperada: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(env.Error.Details) != 1 || env.Error.Details[0].Code != -1 || env.Error.Details[0].Message != "El SIAT no devolvió una descripción del rechazo." {
+		t.Fatalf("falta diagnostico SIAT: %+v", env.Error.Details)
+	}
+}
+
 func TestRespondList(t *testing.T) {
 	t.Run("slice nil se serializa como lista vacía", func(t *testing.T) {
 		rec := httptest.NewRecorder()

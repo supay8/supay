@@ -7,6 +7,7 @@ import (
 	deliveryHttp "github.com/brandsrx/supay/internal/delivery/http"
 	deliveryModules "github.com/brandsrx/supay/internal/delivery/http/modules"
 	"github.com/brandsrx/supay/internal/delivery/http/modules/apikey"
+	"github.com/brandsrx/supay/internal/delivery/http/modules/apiusage"
 	"github.com/brandsrx/supay/internal/delivery/http/modules/branch"
 	"github.com/brandsrx/supay/internal/delivery/http/modules/catalog"
 	"github.com/brandsrx/supay/internal/delivery/http/modules/certificate"
@@ -17,6 +18,7 @@ import (
 	siatModule "github.com/brandsrx/supay/internal/delivery/http/modules/siat"
 	"github.com/brandsrx/supay/internal/repository/postgres"
 	"github.com/brandsrx/supay/internal/storage"
+	"github.com/brandsrx/supay/internal/usecase"
 )
 
 type httpApplication struct {
@@ -35,9 +37,12 @@ func configureRouter(c *App) {
 
 	invoiceModule := invoice.NewModule(c.invoiceUsecase, c.invoiceFileService)
 	invoiceModule.SetPDFGenerator(c.pdfService)
+	usageRepo := postgres.NewPostgresAPIUsageRepository(c.db)
+	c.authOptions.APIUsage = usageRepo
 	c.modules = []deliveryModules.Module{
 		company.NewModule(c.companyUsecase),
 		apikey.NewModule(c.apiKeyUsecase),
+		apiusage.NewModule(usecase.NewAPIUsageService(usageRepo)),
 		pos.NewModule(c.pointOfSaleUsecase),
 		branch.NewModule(c.branchUsecase),
 		customer.NewModule(c.customerUsecase),

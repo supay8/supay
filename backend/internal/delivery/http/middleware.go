@@ -8,6 +8,7 @@ import (
 
 	"github.com/brandsrx/supay/internal/domain/fiscal"
 	"github.com/brandsrx/supay/internal/models"
+	"github.com/brandsrx/supay/internal/ports"
 )
 
 const apiKeyHeader = "X-API-Key"
@@ -30,7 +31,7 @@ type CompanyMembershipLookup interface {
 // TenantMiddleware autentica la petición por X-API-Key e inyecta el company_id
 // en el contexto. Es el único mecanismo de resolución de tenant; no se acepta
 // header X-Company-Id.
-func TenantMiddleware(lookup ApiKeyLookup) func(http.Handler) http.Handler {
+func TenantMiddleware(lookup ApiKeyLookup, recorders ...ports.APIUsageRecorder) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			provided := strings.TrimSpace(r.Header.Get(apiKeyHeader))
@@ -42,7 +43,7 @@ func TenantMiddleware(lookup ApiKeyLookup) func(http.Handler) http.Handler {
 				return
 			}
 
-			companyID, ok := resolveTenant(provided, lookup)
+			key, ok := resolveAPIKey(provided, lookup)
 			if !ok {
 				writeErrorBody(w, http.StatusUnauthorized, errorBody{
 					Code:    CodeUnauthorized,
@@ -51,11 +52,12 @@ func TenantMiddleware(lookup ApiKeyLookup) func(http.Handler) http.Handler {
 				return
 			}
 
+			companyID := key.CompanyId
 			ctx := WithCompanyID(r.Context(), companyID)
 			// Fallback temporal para no romper el provider SIAT durante la transición.
 			ctx = fiscal.WithCompanyID(ctx, companyID)
 			r = r.WithContext(ctx)
-			next.ServeHTTP(w, r)
+			serveAPIRequest(w, r, next, companyID, key.ID, recorders)
 		})
 	}
 }
@@ -80,22 +82,26 @@ func UserMiddleware(verifier AccessTokenVerifier) func(http.Handler) http.Handle
 // TenantAccessMiddleware conserva X-API-Key para integraciones y añade el flujo
 // del frontend: Bearer JWT + X-Company-ID. El JWT identifica al usuario y la
 // membresía en base de datos autoriza el tenant en cada petición.
-func TenantAccessMiddleware(lookup ApiKeyLookup, verifier AccessTokenVerifier, memberships CompanyMembershipLookup) func(http.Handler) http.Handler {
+func TenantAccessMiddleware(lookup ApiKeyLookup, verifier AccessTokenVerifier, memberships CompanyMembershipLookup, recorders ...ports.APIUsageRecorder) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if provided := strings.TrimSpace(r.Header.Get(apiKeyHeader)); provided != "" {
-				companyID, ok := resolveTenant(provided, lookup)
+				key, ok := resolveAPIKey(provided, lookup)
 				if !ok {
 					writeErrorBody(w, http.StatusUnauthorized, errorBody{Code: CodeUnauthorized, Message: "API key inválida o inactiva"})
 					return
 				}
-				if !companyPathMatches(r.URL.Path, companyID) {
-					writeErrorBody(w, http.StatusForbidden, errorBody{Code: CodeForbidden, Message: "la empresa de la ruta no coincide con la credencial"})
-					return
-				}
+				companyID := key.CompanyId
 				ctx := WithCompanyID(r.Context(), companyID)
 				ctx = fiscal.WithCompanyID(ctx, companyID)
-				next.ServeHTTP(w, r.WithContext(ctx))
+				guarded := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if !companyPathMatches(r.URL.Path, companyID) {
+						writeErrorBody(w, http.StatusForbidden, errorBody{Code: CodeForbidden, Message: "la empresa de la ruta no coincide con la credencial"})
+						return
+					}
+					next.ServeHTTP(w, r)
+				})
+				serveAPIRequest(w, r.WithContext(ctx), guarded, companyID, key.ID, recorders)
 				return
 			}
 
@@ -170,23 +176,30 @@ func companyPathMatches(path, companyID string) bool {
 // resolveTenant busca la API key en la tabla api_keys por prefijo y verifica
 // el hash. Devuelve (companyID, true) si tiene éxito.
 func resolveTenant(provided string, lookup ApiKeyLookup) (string, bool) {
-	if lookup == nil {
+	key, ok := resolveAPIKey(provided, lookup)
+	if !ok {
 		return "", false
+	}
+	return key.CompanyId, true
+}
+func resolveAPIKey(provided string, lookup ApiKeyLookup) (*models.ApiKey, bool) {
+	if lookup == nil {
+		return nil, false
 	}
 	prefix := extractKeyPrefix(provided)
 	if prefix == "" {
-		return "", false
+		return nil, false
 	}
 	key, err := lookup.FindByPrefix(prefix)
 	if err != nil || key == nil || !key.IsActive || strings.TrimSpace(key.CompanyId) == "" {
-		return "", false
+		return nil, false
 	}
 	if !verifyAPIKey(provided, key.KeyHash) {
-		return "", false
+		return nil, false
 	}
 	// Actualizar last_used_at de forma fire-and-forget.
 	_ = lookup.TouchLastUsed(key.ID)
-	return key.CompanyId, true
+	return key, true
 }
 
 // extractKeyPrefix extrae un prefijo identificador de una API key con formato

@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { CopyId } from "../components/copy-id"
 import { useDashboardHost } from "../host-context"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { MoreVertical, Plus } from "lucide-react"
@@ -252,6 +253,9 @@ export function PointsOfSalePage() {
                     Este punto todavía no está conectado con el SIAT.
                   </p>
                 )}
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                  <span>posId</span><CopyId value={pos.id} label={`posId de ${pos.description}`} compact />
+                </div>
               </article>
             ))}
           </div>
@@ -315,6 +319,8 @@ export function PointsOfSalePage() {
           </SheetHeader>
           {detailPos && (
             <dl className="flex flex-col gap-2.5 p-5 text-[13px]">
+              <div className="grid gap-1"><dt className="text-xs text-muted-foreground">posId · Identificador para SDK</dt><dd><CopyId value={detailPos.id} label="posId" /></dd></div>
+              <div className="mb-3 grid gap-1"><dt className="text-xs text-muted-foreground">branchId</dt><dd><CopyId value={detailPos.branch_id} label="branchId" /></dd></div>
               {[
                 ["Punto de venta", formatPosShort(detailPos)],
                 ["Sucursal", branchLabel(detailPos.branch_id, detailPos.codigo_sucursal)],

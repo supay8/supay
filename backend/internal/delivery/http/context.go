@@ -10,6 +10,8 @@ type contextKey int
 const (
 	companyIDKey contextKey = iota
 	userIDKey
+	apiKeyIDKey
+	requestStartedKey
 )
 
 // WithCompanyID inyecta el identificador de empresa/tenant en el contexto.
@@ -30,5 +32,13 @@ func WithUserID(ctx context.Context, userID string) context.Context {
 
 func UserIDFromContext(ctx context.Context) (string, bool) {
 	id, ok := ctx.Value(userIDKey).(string)
+	return id, ok && id != ""
+}
+
+func WithAPIKeyID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, apiKeyIDKey, id)
+}
+func APIKeyIDFromContext(ctx context.Context) (string, bool) {
+	id, ok := ctx.Value(apiKeyIDKey).(string)
 	return id, ok && id != ""
 }

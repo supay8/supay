@@ -1,9 +1,17 @@
 import type {
+    APIUsageOverview,
+    APIRequest,
     Branch,
+    BatchAudit,
+    BatchAuditDetail,
+    ContingencyAudit,
+    ContingencyAuditDetail,
+    OperationAuditParams,
     CatalogReadiness,
     Company,
     Customer,
     EmissionBootstrap,
+    EventContext,
     Invoice,
     InvoiceListParams,
     Paginated,
@@ -96,7 +104,10 @@ async function toHostError(response: Response): Promise<HostError> {
         const body = await response.json()
         if (body?.error?.code) code = body.error.code
         if (body?.error?.message) message = body.error.message
-        if (body?.error?.details) details = body.error.details
+        if (Array.isArray(body?.error?.details)) {
+            const observations = body.error.details.map((d: { code?: number; message?: string }) => `[${d.code}] ${d.message ?? ""}`).join("; ")
+            if (observations) message += ` ${observations}`
+        } else if (body?.error?.details) details = body.error.details
         context = {
             field: body?.error?.field, action: body?.error?.accion,
             suggestions: body?.error?.sugerencias, invoiceId: body?.error?.invoiceId ?? body?.invoiceId,
@@ -272,6 +283,24 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
         }
     }
 
+    const auditQuery = (params: OperationAuditParams): QueryParams => ({
+        posId: params.point_of_sale_id, eventId: params.event_id, type: params.type,
+        status: params.status, q: params.q, limit: params.limit, offset: params.offset,
+    })
+    const validationResult = (raw: unknown): SiatOperationResult => {
+        const r = raw as Record<string, unknown>
+        const response = (r.response ?? {}) as Record<string, unknown>
+        const batch = ((r.batches ?? []) as Record<string, unknown>[])[0]
+        const code = Number(response.codigo_estado ?? 0)
+        const accepted = batch?.status === "ACCEPTED" && code === 908 && response.transaccion === true
+        return { ok: accepted, status: String(batch?.status ?? ""), siat_code: code,
+            batch_ids: batch ? [String(batch.batch_id)] : [], raw: r,
+            message: accepted ? "Aceptación confirmada por el SIAT (908)" : code === 901 ? "El SIAT sigue procesando el lote (901). Consultá nuevamente más tarde."
+                : code === 904 ? "El SIAT devolvió observaciones (904). Revisá el detalle antes de tomar otra acción."
+                : code === 902 ? "El SIAT rechazó el lote (902). Revisá sus observaciones."
+                : `Respuesta SIAT ${code}: revisá el historial y los mensajes de la consulta.` }
+    }
+
     return {
         // Auth (sesión humana, JWT Bearer)
         signup: async (name: string, email: string, password: string) => {
@@ -416,6 +445,10 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
         createProduct: () => { throw notSupported("POST /products") },
         addProductMapping: () => { throw notSupported("POST /products/{id}/mappings") },
 
+        getAPIUsage: (params) => request<APIUsageOverview>("/api/usage", { query: { range: params.range, keyId: params.key_id } }),
+        listAPIRequests: (params) => request<Paginated<APIRequest>>("/api/requests", { query: { range: params.range, keyId: params.key_id, status: params.status, method: params.method, q: params.q, limit: params.limit, offset: params.offset } }),
+        getAPIBaseUrl: () => buildUrl(baseUrl, API_V1),
+
         // Invoices (contrato estable /v1)
         listInvoices: async (params: InvoiceListParams) => {
             const query = {
@@ -451,7 +484,7 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
             const limit = params.limit ?? 20
             return { items: items.slice(offset, offset + limit), total: items.length, limit, offset }
         },
-        getInvoice: (id) => request<Invoice>(`/invoices/${encodeURIComponent(id)}`),
+        getInvoice: (id) => request<Invoice>(`/invoices/${encodeURIComponent(id)}`, { query: { include: "pos,cufd" } }),
         listSectores: async () => {
             const result = await request<Record<string, unknown>[] | { data?: Record<string, unknown>[] }>("/invoices/sectors")
             const items = Array.isArray(result) ? result : result.data ?? []
@@ -473,6 +506,12 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
         getSiatStatus: (id) => request<Record<string, unknown>>(`/invoices/${encodeURIComponent(id)}/siat-status`),
         downloadInvoicePdf: (id) => requestBlob(`/invoices/${encodeURIComponent(id)}/pdf`),
         downloadInvoiceXml: (id) => requestBlob(`/invoices/${encodeURIComponent(id)}/xml`),
+
+        getEventContext: (id) => request<EventContext>(`/siat/events/${encodeURIComponent(id)}/context`),
+        listBatchAudit: params => request<Paginated<BatchAudit>>("/siat/batches", { query: auditQuery(params) }),
+        getBatchAudit: id => request<BatchAuditDetail>(`/siat/batches/${encodeURIComponent(id)}`),
+        listContingencyAudit: params => request<Paginated<ContingencyAudit>>("/siat/contingencies", { query: auditQuery(params) }),
+        getContingencyAudit: id => request<ContingencyAuditDetail>(`/siat/contingencies/${encodeURIComponent(id)}`),
 
         // Catálogos sincronizados
         getCompanyActivities: companyId => request<unknown>(`/companies/${encodeURIComponent(companyId)}/actividades-economicas`),
@@ -543,14 +582,14 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
                 body: { invoice_ids: input.invoice_ids },
             })),
         validarPaquete: async (batchId) =>
-            siatResult(await request<unknown>(`/siat/packages/${encodeURIComponent(batchId)}/validate`, { method: "POST" })),
+            validationResult(await request<unknown>(`/siat/packages/${encodeURIComponent(batchId)}/validate`, { method: "POST" })),
         enviarMasiva: async (pointOfSaleId, input) =>
             siatResult(await request<unknown>(`/siat/bulk/${encodeURIComponent(pointOfSaleId)}`, {
                 method: "POST",
                 body: { invoice_ids: input.invoice_ids },
             })),
         validarMasiva: async (batchId) =>
-            siatResult(await request<unknown>(`/siat/bulk/${encodeURIComponent(batchId)}/validate`, { method: "POST" })),
+            validationResult(await request<unknown>(`/siat/bulk/${encodeURIComponent(batchId)}/validate`, { method: "POST" })),
         enviarCompras: async (pointOfSaleId, input) =>
             siatResult(await request<unknown>(`/siat/purchases/${encodeURIComponent(pointOfSaleId)}`, {
                 method: "POST",

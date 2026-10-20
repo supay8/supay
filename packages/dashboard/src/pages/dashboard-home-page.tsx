@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
+import { APIHomeSummary } from "../components/api-monitor"
 import { Link } from "react-router-dom"
 import {
   AlertTriangle,
@@ -181,6 +182,8 @@ export function DashboardHomePage() {
           }}
         />
       )}
+
+      <APIHomeSummary />
 
       {needsSetup && (
         <section className="flex flex-col justify-between gap-4 rounded-xl border bg-surface p-5 sm:flex-row sm:items-center sm:p-6">

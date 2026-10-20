@@ -1,4 +1,6 @@
 import { useState } from "react"
+import { Link } from "react-router-dom"
+import { CopyId } from "../components/copy-id"
 import { useDashboardHost } from "../host-context"
 import { useAuth } from "../auth-context"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -116,6 +118,11 @@ export function ApiKeysPage() {
         }
       />
 
+      <Link to="/api" className="flex items-center justify-between gap-3 rounded-md border p-4 text-sm transition-colors hover:bg-muted/20">
+        <span><span className="font-medium">Consumo y monitoreo</span><span className="mt-1 block text-xs text-muted-foreground">Solicitudes, errores y latencia de tus integraciones.</span></span>
+        <span aria-hidden="true">→</span>
+      </Link>
+
       <div className="flex flex-col gap-4">
         {keysQuery.isPending && (
           <div className="flex flex-col rounded-md border border-border divide-y divide-border/50">
@@ -177,6 +184,10 @@ export function ApiKeysPage() {
                         <span>
                           {key.last_used_at ? `Último uso: ${formatDateTime(key.last_used_at)}` : "Nunca usada"}
                         </span>
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-3">
+                        <CopyId value={key.id} label={`ID de API key ${key.name}`} compact />
+                        <Link className="text-xs text-muted-foreground underline underline-offset-4" to={`/api?key=${encodeURIComponent(key.id)}`}>Ver consumo</Link>
                       </div>
                     </div>
                   </div>

@@ -28,6 +28,7 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 		deliveryHttp.RespondError(w, err)
 		return
 	}
+	w.Header().Set("Location", "/v1/branches/"+b.ID)
 	deliveryHttp.WriteJSON(w, http.StatusCreated, b)
 }
 

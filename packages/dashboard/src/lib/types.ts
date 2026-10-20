@@ -118,6 +118,8 @@ export interface Invoice {
   point_of_sale_id: string
   invoice_number: number
   cuf?: string | null
+  cufd_id?: string
+  cufd_record?: CufdInfo | null
   emission_type: string
   issue_date: string
   subtotal: number
@@ -132,6 +134,65 @@ export interface Invoice {
   customer: Customer
   point_of_sale: PointOfSale
   items: InvoiceItem[]
+}
+
+export interface CufdInfo {
+  id: string
+  cufd: string
+  valid_from: string
+  valid_to: string
+  active: boolean
+}
+
+export interface EventContext {
+  current_cufd?: CufdInfo | null
+  event_cufd?: CufdInfo | null
+  invoices?: {
+    count: number
+    first_issue_date?: string | null
+    last_issue_date?: string | null
+  } | null
+  event?: {
+    id: string
+    reason: string
+    description?: string | null
+    start_date: string
+    end_date?: string | null
+  } | null
+}
+
+export interface APIUsageParams {
+  range?: "24h" | "7d" | "30d"
+  key_id?: string
+  status?: string
+  method?: string
+  q?: string
+  limit?: number
+  offset?: number
+}
+export interface APIRequest {
+  id: string
+  api_key_id: string
+  key_name: string
+  key_prefix: string
+  request_id: string
+  method: string
+  route: string
+  status: number
+  duration_ms: number
+  response_bytes: number
+  resource_type: string
+  resource_id?: string | null
+  requested_at: string
+}
+export interface APIUsageOverview {
+  from: string
+  to: string
+  recorded_since?: string | null
+  totals: { requests: number; successes: number; client_errors: number; server_errors: number; p50_ms: number | null; p95_ms: number | null; response_bytes: number }
+  series: { at: string; requests: number; errors: number }[]
+  keys: { id: string; name: string; prefix: string; active: boolean; requests: number; errors: number; last_used_at: string | null }[]
+  endpoints: { method: string; route: string; requests: number; errors: number; p95_ms: number | null }[]
 }
 
 export interface SectorFieldInfo {
@@ -186,7 +247,11 @@ export interface V1InvoiceInput {
   data?: Record<string, unknown>
   layout?: string
   reference_invoice_id?: string
-  payment?: { method_code?: number; currency_code?: number; exchange_rate?: number }
+  payment?: {
+    method_code?: number
+    currency_code?: number
+    exchange_rate?: number
+  }
   total?: number
 }
 
@@ -246,7 +311,100 @@ export interface SiatOperationResult {
   batch_ids?: string[]
   reception_code?: string | null
   message?: string
+  status?: string
+  siat_code?: number
   raw?: Record<string, unknown>
+}
+
+export interface OperationAuditParams {
+  point_of_sale_id?: string
+  event_id?: string
+  type?: "PAQUETE" | "MASIVA"
+  status?: string
+  q?: string
+  limit?: number
+  offset?: number
+}
+
+export interface AuditMessage {
+  codigo: number
+  descripcion: string
+  numero_archivo?: number
+  numero_detalle?: number
+}
+
+export interface AuditInvoice {
+  id: string
+  invoice_number: number
+  status: InvoiceStatus
+  cuf?: string | null
+  customer_name: string
+  issue_date: string
+  total: number
+  position: number
+}
+
+export interface BatchAudit {
+  id: string
+  point_of_sale_id: string
+  pos_description: string
+  codigo_sucursal: number
+  codigo_punto_venta: number
+  type: "PAQUETE" | "MASIVA"
+  status: string
+  reception_code: string
+  event_id?: string | null
+  event_code?: number | null
+  invoice_count: number
+  sector: number
+  cufd: string
+  hash: string
+  sent_at: string
+  last_check_at?: string | null
+  last_siat_code?: number | null
+  messages?: string | null
+}
+
+export interface BatchAuditDetail {
+  batch: BatchAudit
+  invoices: AuditInvoice[]
+  checks: {
+    id: number
+    checked_at: string
+    siat_code: number
+    transaccion: boolean
+    messages: AuditMessage[] | null
+  }[]
+}
+
+export interface ContingencyAudit {
+  id: string
+  point_of_sale_id: string
+  pos_description: string
+  codigo_sucursal: number
+  codigo_punto_venta: number
+  reason: string
+  description?: string | null
+  start_date: string
+  end_date?: string | null
+  is_synced: boolean
+  siat_event_code?: string | null
+  cufd?: string | null
+  invoice_count: number
+  offline_count: number
+  sending_count: number
+  sent_count: number
+  accepted_count: number
+  observed_count: number
+  rejected_count: number
+  batch_count: number
+  last_error?: string | null
+  next_attempt_at?: string | null
+}
+
+export interface ContingencyAuditDetail {
+  event: ContingencyAudit
+  invoices: AuditInvoice[]
 }
 
 export interface BatchSendInput {

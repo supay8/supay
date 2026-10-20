@@ -17,6 +17,11 @@ import (
 )
 
 type mockSiatService struct {
+	listBatchAuditFunc               func(context.Context, string, domain.OperationAuditFilter) ([]domain.BatchAudit, int64, error)
+	getBatchAuditFunc                func(context.Context, string, string) (*domain.BatchAuditDetail, error)
+	listContingencyAuditFunc         func(context.Context, string, domain.OperationAuditFilter) ([]domain.ContingencyAudit, int64, error)
+	getContingencyAuditFunc          func(context.Context, string, string) (*domain.ContingencyAuditDetail, error)
+	getEventContextFunc              func(string, string) (*usecase.EventContext, error)
 	validarComprasFunc               func(context.Context, string, string, usecase.ComprasValidacionInput) (*usecase.ComprasResultado, error)
 	anularCompraFunc                 func(context.Context, string, string, usecase.CompraAnulacionInput) (*usecase.ComprasResultado, error)
 	solicitarCUISFunc                func(context.Context, string, string) (*usecase.CuisResultado, error)
@@ -36,6 +41,49 @@ type mockSiatService struct {
 	catalogReadinessFunc             func(string, string) (*domain.CatalogReadiness, error)
 	listCatalogFunc                  func(string, string) (any, error)
 	emitirDocumentoAjusteFunc        func(context.Context, string, string, usecase.DocumentoAjusteInput) (*usecase.DocumentoAjusteResultado, error)
+}
+
+func (m *mockSiatService) ListBatchAudit(ctx context.Context, t string, f domain.OperationAuditFilter) ([]domain.BatchAudit, int64, error) {
+	return m.listBatchAuditFunc(ctx, t, f)
+}
+func (m *mockSiatService) GetBatchAudit(ctx context.Context, t, id string) (*domain.BatchAuditDetail, error) {
+	return m.getBatchAuditFunc(ctx, t, id)
+}
+func (m *mockSiatService) ListContingencyAudit(ctx context.Context, t string, f domain.OperationAuditFilter) ([]domain.ContingencyAudit, int64, error) {
+	return m.listContingencyAuditFunc(ctx, t, f)
+}
+func (m *mockSiatService) GetContingencyAudit(ctx context.Context, t, id string) (*domain.ContingencyAuditDetail, error) {
+	return m.getContingencyAuditFunc(ctx, t, id)
+}
+
+func (m *mockSiatService) GetEventContext(companyID, posID string) (*usecase.EventContext, error) {
+	return m.getEventContextFunc(companyID, posID)
+}
+
+func TestEventContextV1UsesAuthenticatedTenant(t *testing.T) {
+	svc := &mockSiatService{getEventContextFunc: func(companyID, posID string) (*usecase.EventContext, error) {
+		if companyID != "comp-1" || posID != "pos-1" {
+			t.Fatalf("company=%s pos=%s", companyID, posID)
+		}
+		return &usecase.EventContext{CurrentCufd: &usecase.EventCufdInfo{Cufd: "CURRENT"}, EventCufd: &usecase.EventCufdInfo{Cufd: "OFFLINE"}}, nil
+	}}
+	r := chi.NewRouter()
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(deliveryHttp.WithCompanyID(r.Context(), "comp-1")))
+		})
+	})
+	NewModule(svc, nil).RegisterV1Routes(r)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/siat/events/pos-1/context", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"cufd":"OFFLINE"`) {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/siat/events/pos-1/context?companyId=other-company", nil))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("foreign company status=%d", rec.Code)
+	}
 }
 
 func (m *mockSiatService) ValidarCompras(ctx context.Context, companyID, posID string, body usecase.ComprasValidacionInput) (*usecase.ComprasResultado, error) {

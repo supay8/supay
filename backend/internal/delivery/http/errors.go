@@ -56,11 +56,36 @@ type errorEnvelope struct {
 // classifyError mapea cualquier error de la aplicación a su status HTTP y
 // cuerpo público. Es el ÚNICO punto de mapeo error→respuesta.
 func classifyError(err error) (int, errorBody) {
+	var fiscalRejection *domain.SiatRejectionError
+	if errors.As(err, &fiscalRejection) {
+		body := errorBody{
+			Code:        CodeSiatRejected,
+			Message:     "El SIAT rechazó la operación: " + fiscalRejection.Operation,
+			Suggestions: []string{"Revise las observaciones del SIAT, el punto de venta y el intervalo de la contingencia."},
+			Action:      "Consulte el evento y corrija los datos indicados antes de volver a registrarlo.",
+		}
+		for _, message := range fiscalRejection.Messages {
+			body.Details = append(body.Details, errorDetail{Code: message.Code, Message: message.Message})
+			if message.Code == 914 {
+				body.Message = "El SIAT rechazó el CUFD usado para la operación (914). Revise el CUFD vigente del punto de venta."
+				body.Field = "cufd"
+				body.Suggestions = []string{"Verifique el punto de venta y la vigencia del CUFD de registro.", "Conserve el CUFD histórico con el que se emitieron las facturas offline."}
+				body.Action = "Actualice el CUFD vigente y consulte el evento antes de volver a registrarlo."
+			}
+		}
+		return http.StatusUnprocessableEntity, body
+	}
 	var rejected *usecase.EmissionRejectedError
 	if errors.As(err, &rejected) {
 		details := make([]errorDetail, 0, len(rejected.Mensajes))
 		for _, m := range rejected.Mensajes {
 			details = append(details, errorDetail{Code: m.Codigo, Message: m.Descripcion})
+		}
+		if len(details) == 0 {
+			details = append(details, errorDetail{
+				Code:    rejected.CodigoEstado,
+				Message: "El SIAT no devolvió una descripción del rechazo.",
+			})
 		}
 		return http.StatusUnprocessableEntity, errorBody{
 			Code:    CodeSiatRejected,

@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { CopyId } from "../components/copy-id"
 import { useDashboardHost } from "../host-context"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Plus } from "lucide-react"
@@ -204,7 +205,7 @@ export function BranchesPage() {
                     <TableCell className="font-mono text-muted-foreground text-xs">
                       {String(branch.codigo_sucursal).padStart(2, "0")}
                     </TableCell>
-                    <TableCell className="font-medium">{branch.name}</TableCell>
+                    <TableCell className="font-medium"><p>{branch.name}</p><div className="mt-2 flex items-center gap-2"><span className="text-[10px] font-normal text-muted-foreground">branchId</span><CopyId value={branch.id} label={`branchId de ${branch.name}`} compact /></div></TableCell>
                     <TableCell className="text-muted-foreground">
                       {branch.address || "—"}
                     </TableCell>

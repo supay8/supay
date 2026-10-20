@@ -9,6 +9,7 @@ import (
 	"github.com/brandsrx/supay/internal/config"
 	"github.com/brandsrx/supay/internal/delivery/http/modules"
 	"github.com/brandsrx/supay/internal/observability"
+	"github.com/brandsrx/supay/internal/ports"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
@@ -33,6 +34,7 @@ type AuthOptions struct {
 	Tokens         AccessTokenVerifier
 	Memberships    CompanyMembershipLookup
 	SignedDownload http.HandlerFunc
+	APIUsage       ports.APIUsageRecorder
 }
 
 func healthHandler(w http.ResponseWriter, _ *http.Request) {
@@ -73,9 +75,9 @@ func registerModules(r chi.Router, registered []modules.Module, v1 bool) {
 func registerTenantRoutes(r chi.Router, registered []modules.Module, lookup ApiKeyLookup, auth AuthOptions, v1 bool) {
 	r.Group(func(protected chi.Router) {
 		if auth.Tokens != nil && auth.Memberships != nil {
-			protected.Use(TenantAccessMiddleware(lookup, auth.Tokens, auth.Memberships))
+			protected.Use(TenantAccessMiddleware(lookup, auth.Tokens, auth.Memberships, auth.APIUsage))
 		} else if lookup != nil {
-			protected.Use(TenantMiddleware(lookup))
+			protected.Use(TenantMiddleware(lookup, auth.APIUsage))
 		}
 		registerModules(protected, registered, v1)
 	})
@@ -115,6 +117,7 @@ func NewRouter(cfg config.Config, modules []modules.Module, lookup ApiKeyLookup,
 
 	r.Use(middleware.RequestID)
 	r.Use(observability.HTTPMiddleware(metrics))
+	r.Use(RequestIDHeader)
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(60 * time.Second))
 	r.Use(LimitBody(maxBodyBytes))
@@ -133,6 +136,7 @@ func NewRouter(cfg config.Config, modules []modules.Module, lookup ApiKeyLookup,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "X-Requested-With", "X-API-Key", "X-Company-ID"},
 		AllowCredentials: true,
+		ExposedHeaders:   []string{"X-Request-ID", "X-API-Version"},
 		MaxAge:           300,
 	})
 

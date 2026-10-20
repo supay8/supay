@@ -342,20 +342,25 @@ func (h *handler) downloadFile(w http.ResponseWriter, r *http.Request, kind stri
 		return
 	}
 	if h.files != nil {
+		// Refresh a PDF whose SIAT status changed before streaming its current
+		// immutable version. Check ownership before calling the PDF service.
+		if kind == "pdf" && h.uc != nil && h.pdfGenerator != nil {
+			inv, lookupErr := h.uc.GetByID(r.Context(), id)
+			if lookupErr != nil {
+				deliveryHttp.RespondError(w, lookupErr)
+				return
+			}
+			if inv == nil || inv.CompanyId != companyID {
+				http.NotFound(w, r)
+				return
+			}
+			if _, err := h.pdfGenerator.GenerateInvoicePDFWithContext(r.Context(), id); err != nil {
+				deliveryHttp.RespondError(w, err)
+				return
+			}
+		}
 		body, info, err := h.files.Open(r.Context(), companyID, id, kind)
 		if errors.Is(err, domain.ErrNotFound) {
-			if kind == "pdf" && h.uc != nil && h.pdfGenerator != nil {
-				inv, lookupErr := h.uc.GetByID(r.Context(), id)
-				if lookupErr == nil && inv != nil && inv.CompanyId == companyID && inv.Cuf != nil {
-					if _, generateErr := h.pdfGenerator.GenerateInvoicePDFWithContext(r.Context(), id); generateErr == nil {
-						body, info, err = h.files.Open(r.Context(), companyID, id, kind)
-						if err == nil {
-							streamInvoiceObject(w, body, info, id, kind)
-							return
-						}
-					}
-				}
-			}
 			http.NotFound(w, r)
 			return
 		}

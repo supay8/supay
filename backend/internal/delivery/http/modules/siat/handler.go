@@ -20,6 +20,11 @@ import (
 )
 
 type siatService interface {
+	ListBatchAudit(context.Context, string, domain.OperationAuditFilter) ([]domain.BatchAudit, int64, error)
+	GetBatchAudit(context.Context, string, string) (*domain.BatchAuditDetail, error)
+	ListContingencyAudit(context.Context, string, domain.OperationAuditFilter) ([]domain.ContingencyAudit, int64, error)
+	GetContingencyAudit(context.Context, string, string) (*domain.ContingencyAuditDetail, error)
+	GetEventContext(companyID, posID string) (*usecase.EventContext, error)
 	SolicitarCUIS(ctx context.Context, companyID, posID string) (*usecase.CuisResultado, error)
 	SolicitarCUFD(ctx context.Context, companyID, posID string) (*usecase.CufdResultado, error)
 	RegistrarEventoSignificativo(ctx context.Context, companyID, posID string, body usecase.EventoSignificativoInput) (*usecase.EventoSignificativoResultado, error)
@@ -102,6 +107,19 @@ func (h *handler) solicitarCUFD(w http.ResponseWriter, r *http.Request) {
 			"codigo_control": res.Response.CodigoControl,
 		},
 	})
+}
+
+func (h *handler) eventContext(w http.ResponseWriter, r *http.Request) {
+	companyID, ok := authenticatedCompany(w, r)
+	if !ok {
+		return
+	}
+	result, err := h.siatUC.GetEventContext(companyID, chi.URLParam(r, "posId"))
+	if err != nil {
+		deliveryHttp.RespondError(w, err)
+		return
+	}
+	deliveryHttp.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *handler) registrarEventoSignificativo(w http.ResponseWriter, r *http.Request) {

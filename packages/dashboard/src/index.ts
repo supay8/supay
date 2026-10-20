@@ -24,6 +24,9 @@ export type { DashboardRoute as DashboardRouteType } from "./routing"
 
 // Re-export types útiles
 export type {
+  APIUsageParams,
+  APIUsageOverview,
+  APIRequest,
   Company,
   Branch,
   PointOfSale,
@@ -44,6 +47,13 @@ export type {
   V1ItemInput,
   SiatOperationResult,
   BatchSendInput,
+  BatchAudit,
+  BatchAuditDetail,
+  AuditInvoice,
+  AuditMessage,
+  ContingencyAudit,
+  ContingencyAuditDetail,
+  OperationAuditParams,
   Paginated,
   InvoiceListParams,
   DraftInput,

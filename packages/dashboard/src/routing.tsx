@@ -79,6 +79,9 @@ const CompaniesPage = React.lazy(() =>
 const ApiKeysPage = React.lazy(() =>
   import("./pages/api-keys-page").then((m) => ({ default: m.ApiKeysPage }))
 )
+const APIPage = React.lazy(() =>
+  import("./pages/api-page").then((m) => ({ default: m.APIPage }))
+)
 const CertificatePage = React.lazy(() =>
   import("./pages/certificate-page").then((m) => ({
     default: m.CertificatePage,
@@ -200,6 +203,7 @@ export function DashboardRoutes({
         <Route element={<SuspenseLayout />}>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<DashboardHomePage />} />
+          <Route path="/api" element={<APIPage />} />
           <Route path="/setup" element={<SetupPage />} />
           <Route path="/account" element={<AccountPage />} />
           <Route path="/invoices" element={<InvoicesPage />} />

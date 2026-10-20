@@ -21,6 +21,34 @@ after(async () => {
   await server?.close()
 })
 
+test("invoice details request POS and the original emission CUFD", async () => {
+  let requested
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async (url) => {
+    requested = new URL(url)
+    return Response.json({ id: "invoice-1", posId: "pos-7", pos: { id: "pos-7", codigoSucursal: 2, codigoPuntoVenta: 7 }, cufdRecord: { cufd: "HISTORICAL", validFrom: "2026-10-18T12:00:00Z" } })
+  } })
+  const invoice = await host.getInvoice("invoice-1")
+  assert.equal(requested.searchParams.get("include"), "pos,cufd")
+  assert.equal(invoice.point_of_sale.codigo_punto_venta, 7)
+  assert.equal(invoice.cufd_record.cufd, "HISTORICAL")
+})
+
+test("event context distinguishes current CUFD from offline CUFD and exposes SIAT observations", async () => {
+  const calls = []
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async (url) => {
+    calls.push(new URL(url).pathname)
+    return calls.length === 1 ? Response.json({ currentCufd: { cufd: "CURRENT" }, eventCufd: { cufd: "OFFLINE" }, invoices: { count: 2, firstIssueDate: "2026-10-19T00:37:18.135059Z", lastIssueDate: "2026-10-20T00:38:25.223754Z" } })
+      : Response.json({ error: { code: "SIAT_REJECTED", message: "Consulta rechazada", details: [{ code: 914, message: "CUFD INVALIDO" }] } }, { status: 422 })
+  } })
+  const context = await host.getEventContext("pos-7")
+  assert.equal(calls[0], "/v1/siat/events/pos-7/context")
+  assert.equal(context.current_cufd.cufd, "CURRENT")
+  assert.equal(context.event_cufd.cufd, "OFFLINE")
+  assert.equal(context.invoices.count, 2)
+  assert.equal(context.invoices.last_issue_date, "2026-10-20T00:38:25.223754Z")
+  await assert.rejects(host.registrarEventoSignificativo("pos-7", {}), error => error.status === 422 && error.message.includes("[914] CUFD INVALIDO"))
+})
+
 test("self-hosted host preserves the proxy prefix for relative and absolute bases", async () => {
   const previousWindow = globalThis.window
   globalThis.window = { location: { origin: "https://supay.test" } }
@@ -409,4 +437,56 @@ test("date filters follow Bolivia days and failed synchronization is never repor
   assert.equal(requested.searchParams.get("from"), "2026-10-10T04:00:00.000Z")
   assert.equal(requested.searchParams.get("to"), "2026-10-11T03:59:59.999Z")
   await assert.rejects(host.sincronizar("p"), { code: "SIAT_REJECTED" })
+})
+
+test("SIAT validation only confirms acceptance for 908 and preserves pending and observed responses", async () => {
+  for (const [code, confirmed, status] of [[901, true, "SENT"], [904, false, "SENT"], [908, true, "ACCEPTED"], [908, false, "SENT"]]) {
+    const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async () => Response.json({
+      response: { codigo_estado: code, transaccion: confirmed }, batches: [{ batch_id: "internal-batch-id", status }],
+    }) })
+    const result = await host.validarPaquete("internal-batch-id")
+    assert.equal(result.ok, code === 908 && confirmed)
+    assert.equal(result.siat_code, code)
+    assert.equal(result.status, status)
+    assert.equal(result.message.includes("Aceptación confirmada"), code === 908 && confirmed)
+  }
+})
+
+test("audit queries paginate and filter persisted batches and events using the authenticated host", async () => {
+  const calls = []
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", apiKey: "test-api-key", fetchImpl: async (url, options) => {
+    calls.push({ url: new URL(url), options })
+    return Response.json({ items: [{ posId: "pos-1", receptionCode: "receipt", lastSiatCode: 908 }], total: 1, limit: 20, offset: 20 })
+  } })
+  const data = await host.listBatchAudit({ point_of_sale_id: "pos-1", event_id: "event-1", status: "ACCEPTED", limit: 20, offset: 20 })
+  assert.equal(calls[0].url.pathname, "/v1/siat/batches")
+  assert.equal(calls[0].url.searchParams.get("posId"), "pos-1")
+  assert.equal(calls[0].url.searchParams.get("eventId"), "event-1")
+  assert.equal(calls[0].url.searchParams.get("offset"), "20")
+  assert.equal(calls[0].options.headers["X-API-Key"], "test-api-key")
+  assert.equal(data.items[0].point_of_sale_id, "pos-1")
+  assert.equal(data.items[0].last_siat_code, 908)
+  await host.listContingencyAudit({ status: "REGISTERED" })
+  assert.equal(calls[1].url.pathname, "/v1/siat/contingencies")
+})
+
+test("API monitoring host preserves tenant auth and maps usage, key filters and request metadata", async () => {
+  const calls = []
+  const host = createSelfHostedHost({ baseUrl: "https://api.test/proxy", apiKey: "sup_test_x_secret", fetchImpl: async (url, init) => {
+    calls.push({ url: new URL(url), init })
+    return calls.length === 1 ? Response.json({ totals: { requests: 2, p95Ms: 24 }, recordedSince: "2026-10-19T00:00:00Z" })
+      : Response.json({ items: [{ requestId: "req-test", apiKeyId: "key-1", resourceId: "invoice-1", durationMs: 24 }], total: 1 })
+  } })
+  assert.equal(host.getAPIBaseUrl(), "https://api.test/proxy/v1")
+  const usage = await host.getAPIUsage({ range: "7d", key_id: "key-1" })
+  assert.equal(usage.totals.p95_ms, 24)
+  assert.equal(calls[0].url.pathname, "/proxy/v1/api/usage")
+  assert.equal(calls[0].url.searchParams.get("keyId"), "key-1")
+  assert.equal(calls[0].init.headers["X-API-Key"], "sup_test_x_secret")
+  const requests = await host.listAPIRequests({ range: "7d", key_id: "key-1", status: "4xx", method: "POST", q: "invoice-1", limit: 25, offset: 25 })
+  assert.equal(requests.items[0].request_id, "req-test")
+  assert.equal(requests.items[0].api_key_id, "key-1")
+  assert.equal(calls[1].url.searchParams.get("offset"), "25")
+  assert.equal(calls[1].url.searchParams.get("q"), "invoice-1")
+  assert.equal(calls[1].url.searchParams.get("status"), "4xx")
 })

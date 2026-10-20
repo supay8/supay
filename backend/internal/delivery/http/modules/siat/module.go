@@ -63,11 +63,16 @@ func (m *Module) RegisterRoutes(r chi.Router) {
 func (m *Module) RegisterV1Routes(r chi.Router) {
 	r.Post("/setup", m.h.setup)
 	r.Route("/siat", func(r chi.Router) {
+		r.Get("/batches", m.h.listBatchAudit)
+		r.Get("/batches/{batchId}", m.h.getBatchAudit)
+		r.Get("/contingencies", m.h.listContingencyAudit)
+		r.Get("/contingencies/{eventId}", m.h.getContingencyAudit)
 		r.Post("/setup/{posId}", m.h.setup)
 		r.Post("/cuis/{posId}", m.h.solicitarCUIS)
 		r.Post("/cufd/{posId}", m.h.solicitarCUFD)
 		r.Post("/sync/{posId}", m.h.sincronizar)
 		r.Post("/events/{posId}", m.h.registrarEventoSignificativo)
+		r.Get("/events/{posId}/context", m.h.eventContext)
 		r.Post("/sign/{posId}", m.h.firmarFactura)
 		r.Post("/packages/{posId}", m.h.enviarPaquete)
 		r.Post("/packages/{batchId}/validate", m.h.validarPaquete)

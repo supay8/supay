@@ -1,4 +1,5 @@
 import {
+  Activity,
   AlertTriangle,
   Boxes,
   Building2,
@@ -34,7 +35,10 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     label: "Inicio",
     flat: true,
-    items: [{ label: "Resumen", to: "/dashboard", icon: LayoutDashboard }],
+    items: [
+      { label: "Resumen", to: "/dashboard", icon: LayoutDashboard },
+      { label: "API", to: "/api", icon: Activity },
+    ],
   },
   {
     label: "Operación",

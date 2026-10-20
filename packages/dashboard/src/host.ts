@@ -1,5 +1,13 @@
 import type {
+  APIUsageParams,
+  APIUsageOverview,
+  APIRequest,
   BatchSendInput,
+  BatchAudit,
+  BatchAuditDetail,
+  ContingencyAudit,
+  ContingencyAuditDetail,
+  OperationAuditParams,
   EconomicActivity,
   PurchasesInput,
   Branch,
@@ -8,6 +16,7 @@ import type {
   Customer,
   DraftInput,
   EmissionBootstrap,
+  EventContext,
   Invoice,
   InvoiceListParams,
   InvoicePreview,
@@ -115,6 +124,11 @@ export interface CatalogHost {
 }
 
 export interface SiatOpsHost {
+  listBatchAudit?(params: OperationAuditParams): Promise<Paginated<BatchAudit>>
+  getBatchAudit?(id: string): Promise<BatchAuditDetail>
+  listContingencyAudit?(params: OperationAuditParams): Promise<Paginated<ContingencyAudit>>
+  getContingencyAudit?(id: string): Promise<ContingencyAuditDetail>
+  getEventContext?(pointOfSaleId: string): Promise<EventContext>
   signXml?(pointOfSaleId: string, xml: string): Promise<SiatOperationResult>
   emitAdjustment?(pointOfSaleId: string, payload: Record<string, unknown>): Promise<SiatOperationResult>
   requestCuis?(pointOfSaleId: string): Promise<SiatOperationResult>
@@ -134,6 +148,9 @@ export interface DashboardHost
     InvoiceHost,
     CatalogHost,
     SiatOpsHost {
+  getAPIUsage?(params: APIUsageParams): Promise<APIUsageOverview>
+  listAPIRequests?(params: APIUsageParams): Promise<Paginated<APIRequest>>
+  getAPIBaseUrl?(): string
   // Auth (sesión humana, JWT Bearer) — heredado de AuthHost, se redeclara
   // por compatibilidad con hosts existentes; no duplicar en código nuevo.
 

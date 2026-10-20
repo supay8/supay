@@ -24,6 +24,7 @@ import {
 } from "../components/ui/select"
 import { Skeleton } from "../components/ui/skeleton"
 import { cn } from "../lib/utils"
+import { AuditGuide, BatchHistory } from "../components/operation-audit"
 
 /** ==============================================================
  * LOTES (Envío Masivo / Paquete) - Estilo Minimalista
@@ -33,13 +34,9 @@ export function LotesPage() {
   const { activeCompany } = useAuth()
   const companyId = activeCompany?.company.id ?? ""
   const queryClient = useQueryClient()
-  const [searchParams] = useSearchParams()
-  const preselectedPos = searchParams.get("pos") ?? ""
-
-  const [posId, setPosId] = useState(preselectedPos)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const posId = searchParams.get("pos") ?? ""
   const [selected, setSelected] = useState<Record<string, boolean>>({})
-  const [batchId, setBatchId] = useState("")
-  const [batchIds, setBatchIds] = useState<string[]>([])
   const [mode, setMode] = useState<"paquete" | "masiva">("paquete")
 
   const posQuery = useQuery({
@@ -54,11 +51,11 @@ export function LotesPage() {
   const effectivePosObj = posList.find((p) => p.id === effectivePos)
 
   const offlineQuery = useQuery({
-    queryKey: ["invoices", companyId, "offline-50", effectivePos],
+    queryKey: ["invoices", companyId, "batch-pending", effectivePos, mode],
     queryFn: () =>
       host.listInvoices({
         point_of_sale_id: effectivePos || undefined,
-        status: ["OFFLINE"],
+        status: mode === "paquete" ? ["OFFLINE"] : ["PENDING"],
         limit: 50,
       }),
     enabled: companyId !== "" && effectivePos !== "",
@@ -66,44 +63,58 @@ export function LotesPage() {
     retry: false,
   })
 
-  const offline = useMemo(() => offlineQuery.data?.items ?? [], [offlineQuery.data])
-  const ids = useMemo(() => offline.filter((i) => selected[i.id]).map((i) => i.id), [offline, selected])
+  const offline = useMemo(
+    () => offlineQuery.data?.items ?? [],
+    [offlineQuery.data]
+  )
+  const ids = useMemo(
+    () => offline.filter((i) => selected[i.id]).map((i) => i.id),
+    [offline, selected]
+  )
   const selectedTotal = useMemo(
-    () => offline.filter((i) => selected[i.id]).reduce((acc, i) => acc + i.total, 0),
-    [offline, selected],
+    () =>
+      offline
+        .filter((i) => selected[i.id])
+        .reduce((acc, i) => acc + i.total, 0),
+    [offline, selected]
   )
 
   const sendMutation = useMutation({
     mutationFn: async () => {
       if (mode === "paquete") {
-        if (!host.enviarPaquete) throw new ApiError(405, "NOT_SUPPORTED", "Host sin enviarPaquete")
-        return host.enviarPaquete(effectivePos, { point_of_sale_id: effectivePos, invoice_ids: ids })
+        if (!host.enviarPaquete)
+          throw new ApiError(405, "NOT_SUPPORTED", "Host sin enviarPaquete")
+        return host.enviarPaquete(effectivePos, {
+          point_of_sale_id: effectivePos,
+          invoice_ids: ids,
+        })
       }
-      if (!host.enviarMasiva) throw new ApiError(405, "NOT_SUPPORTED", "Host sin enviarMasiva")
-      return host.enviarMasiva(effectivePos, { point_of_sale_id: effectivePos, invoice_ids: ids })
+      if (!host.enviarMasiva)
+        throw new ApiError(405, "NOT_SUPPORTED", "Host sin enviarMasiva")
+      return host.enviarMasiva(effectivePos, {
+        point_of_sale_id: effectivePos,
+        invoice_ids: ids,
+      })
     },
     onSuccess: async (res) => {
-      setBatchIds(res.batch_ids ?? [])
-      setBatchId(res.batch_ids?.[0] ?? "")
-      toast.success(res.reception_code ? `Lote enviado: ${res.reception_code}` : "Lote enviado")
+      const firstBatch = res.batch_ids?.[0]
+      if (firstBatch)
+        setSearchParams((old) => {
+          const next = new URLSearchParams(old)
+          next.set("batch", firstBatch)
+          return next
+        })
+      toast.info("Envío registrado. Consultá su validación en el historial.")
       setSelected({})
       queryClient.invalidateQueries({ queryKey: ["invoices", companyId] })
+      queryClient.invalidateQueries({
+        queryKey: ["operation-audit", companyId],
+      })
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "No se pudo enviar el lote"),
-  })
-
-  const validateMutation = useMutation({
-    mutationFn: async () => {
-      if (!batchId.trim()) throw new ApiError(400, "VALIDATION_ERROR", "Indicá el ID del lote")
-      if (mode === "paquete") {
-        if (!host.validarPaquete) throw new ApiError(405, "NOT_SUPPORTED", "Host sin validarPaquete")
-        return host.validarPaquete(batchId.trim())
-      }
-      if (!host.validarMasiva) throw new ApiError(405, "NOT_SUPPORTED", "Host sin validarMasiva")
-      return host.validarMasiva(batchId.trim())
-    },
-    onSuccess: (res) => toast.success(res.message ?? "Validación completada"),
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "No se pudo validar"),
+    onError: (e) =>
+      toast.error(
+        e instanceof ApiError ? e.message : "No se pudo enviar el lote"
+      ),
   })
 
   function toggle(id: string, v: boolean) {
@@ -111,19 +122,26 @@ export function LotesPage() {
   }
   function selectAll(v: boolean) {
     const next: Record<string, boolean> = {}
-    if (v) offline.forEach((i) => { next[i.id] = true })
+    if (v)
+      offline.forEach((i) => {
+        next[i.id] = true
+      })
     setSelected(next)
   }
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-10 pb-12">
+    <div className="mx-auto flex max-w-5xl flex-col gap-8 pb-12">
       <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">Lotes (Envío Masivo)</h1>
+        <h1 className="text-xl font-semibold tracking-tight">
+          Lotes y validación SIAT
+        </h1>
         <p className="text-sm text-muted-foreground">
-          Agrupa facturas emitidas fuera de línea y envíalas al SIAT en un solo paquete.
+          Consultá la aceptación de tus envíos y auditá sus facturas, recepción
+          y respuestas del SIAT.
         </p>
       </div>
 
+      <AuditGuide />
       <div className="flex flex-col gap-6">
         {/* Controles */}
         <div className="grid gap-6 sm:grid-cols-2">
@@ -132,11 +150,19 @@ export function LotesPage() {
             <Label className="text-xs uppercase tracking-wider text-muted-foreground">
               Canal de Envío
             </Label>
-            <Select value={mode} onValueChange={(v) => setMode(v as "paquete" | "masiva")}>
+            <Select
+              value={mode}
+              onValueChange={(v) => {
+                setMode(v as "paquete" | "masiva")
+                setSelected({})
+              }}
+            >
               <SelectTrigger className="h-10 w-70 shadow-sm">
                 {/* FIX: Le decimos exactamente qué texto mostrar según el estado */}
                 <SelectValue placeholder="Selecciona un canal">
-                  {mode === "paquete" ? "Paquete Contingencia" : "Masiva (Sector 30 y otros)"}
+                  {mode === "paquete"
+                    ? "Paquete Contingencia"
+                    : "Masiva (Sector 30 y otros)"}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent className="z-50 p-1 shadow-md">
@@ -163,22 +189,31 @@ export function LotesPage() {
             </Label>
             <Select
               value={effectivePos || undefined}
-              onValueChange={(v) => { setPosId(v ?? ""); setSelected({}) }}
+              onValueChange={(v) => {
+                setSelected({})
+                setSearchParams((old) => {
+                  const next = new URLSearchParams(old)
+                  next.set("pos", v ?? "")
+                  next.delete("page")
+                  next.delete("event")
+                  next.delete("batch")
+                  return next
+                })
+              }}
             >
               <SelectTrigger className="h-10 w-70  shadow-sm">
                 {/* FIX: Si tenemos el objeto seleccionado, mostramos su nombre bonito, si no, el placeholder */}
                 <SelectValue placeholder="Seleccionar...">
-                  {effectivePosObj ? formatPosShort(effectivePosObj) : "Seleccionar..."}
+                  {effectivePosObj
+                    ? formatPosShort(effectivePosObj)
+                    : "Seleccionar..."}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent className="z-50 p-1 shadow-md">
                 <SelectGroup>
                   <SelectLabel>Seleccionar</SelectLabel>
                   {posList.map((p) => (
-                    <SelectItem
-                      key={p.id}
-                      value={p.id}
-                    >
+                    <SelectItem key={p.id} value={p.id}>
                       {formatPosShort(p)}
                     </SelectItem>
                   ))}
@@ -188,17 +223,54 @@ export function LotesPage() {
           </div>
         </div>
 
+        <BatchHistory pointOfSaleId={effectivePos} />
+        <div className="border-t pt-6">
+          <h2 className="font-medium">Preparar un nuevo envío</h2>
+          <p className="text-sm text-muted-foreground">
+            Esta selección muestra solo documentos pendientes de envío. Los
+            lotes ya enviados se consultan en el historial.
+          </p>
+        </div>
+        {posQuery.isError && (
+          <QueryErrorState
+            error={posQuery.error}
+            onRetry={() => posQuery.refetch()}
+          />
+        )}
+        {offlineQuery.isError && (
+          <QueryErrorState
+            error={offlineQuery.error}
+            onRetry={() => offlineQuery.refetch()}
+          />
+        )}
         {/* Lista Minimalista */}
         <div className="rounded-md border border-border">
           <div className="flex items-center justify-between border-b border-border bg-muted/20 px-4 py-3">
             <span className="text-sm font-medium">
-              Pendientes {effectivePosObj ? `en ${formatPosShort(effectivePosObj)}` : ""}
-              <span className="ml-2 text-muted-foreground font-normal">({offline.length})</span>
+              Pendientes{" "}
+              {effectivePosObj ? `en ${formatPosShort(effectivePosObj)}` : ""}
+              <span className="ml-2 text-muted-foreground font-normal">
+                ({offline.length})
+              </span>
             </span>
             {offline.length > 0 && (
               <div className="flex items-center gap-2">
-                <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => selectAll(true)}>Todas</Button>
-                <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => selectAll(false)}>Ninguna</Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => selectAll(true)}
+                >
+                  Todas
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => selectAll(false)}
+                >
+                  Ninguna
+                </Button>
               </div>
             )}
           </div>
@@ -206,9 +278,11 @@ export function LotesPage() {
           <div className="p-0">
             {offlineQuery.isPending && !!effectivePos ? (
               <div className="flex flex-col gap-0 divide-y divide-border/50">
-                {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-12 w-full rounded-none" />)}
+                {[...Array(3)].map((_, i) => (
+                  <Skeleton key={i} className="h-12 w-full rounded-none" />
+                ))}
               </div>
-            ) : offline.length === 0 ? (
+            ) : offlineQuery.isError ? null : offline.length === 0 ? (
               <div className="p-8 text-center text-sm text-muted-foreground">
                 No hay facturas pendientes en este punto de venta.
               </div>
@@ -226,11 +300,19 @@ export function LotesPage() {
                       <div className="flex flex-1 items-center justify-between min-w-0">
                         <div className="flex flex-col">
                           <span className="text-sm font-medium truncate">
-                            {formatInvoiceTitle(i)} <span className="text-muted-foreground font-normal mx-1">/</span> {i.customer.name}
+                            {formatInvoiceTitle(i)}{" "}
+                            <span className="text-muted-foreground font-normal mx-1">
+                              /
+                            </span>{" "}
+                            {i.customer.name}
                           </span>
-                          <span className="text-xs text-muted-foreground">{formatDateTime(i.issue_date)}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {formatDateTime(i.issue_date)}
+                          </span>
                         </div>
-                        <span className="text-sm font-mono tracking-tight">{formatCurrency(i.total)}</span>
+                        <span className="text-sm font-mono tracking-tight">
+                          {formatCurrency(i.total)}
+                        </span>
                       </div>
                     </label>
                   </li>
@@ -242,58 +324,34 @@ export function LotesPage() {
           {/* Acción Inferior Integrada */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-border bg-muted/10 p-4">
             <div className="text-sm">
-              <span className="text-muted-foreground">Seleccionadas:</span> <span className="font-medium">{ids.length}</span>
-              {selectedTotal > 0 && <span className="ml-3 text-muted-foreground">Total: <span className="font-medium text-foreground">{formatCurrency(selectedTotal)}</span></span>}
+              <span className="text-muted-foreground">Seleccionadas:</span>{" "}
+              <span className="font-medium">{ids.length}</span>
+              {selectedTotal > 0 && (
+                <span className="ml-3 text-muted-foreground">
+                  Total:{" "}
+                  <span className="font-medium text-foreground">
+                    {formatCurrency(selectedTotal)}
+                  </span>
+                </span>
+              )}
             </div>
             <Button
-              disabled={!effectivePos || ids.length === 0 || sendMutation.isPending}
+              disabled={
+                !effectivePos ||
+                ids.length === 0 ||
+                sendMutation.isPending ||
+                offlineQuery.isError
+              }
               onClick={() => sendMutation.mutate()}
               className="w-full sm:w-auto"
             >
               {sendMutation.isPending ? "Enviando..." : "Enviar Selección"}
-              {!sendMutation.isPending && <ArrowRight className="ml-2 h-4 w-4" />}
+              {!sendMutation.isPending && (
+                <ArrowRight className="ml-2 h-4 w-4" />
+              )}
             </Button>
           </div>
         </div>
-      </div>
-
-      <div className="h-px w-full bg-border/60" />
-
-      {/* Validación de Lotes */}
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-sm font-medium">Validar Lote</h2>
-          <p className="text-sm text-muted-foreground">Verifica el estado de un envío usando el código de recepción devuelto por el SIAT.</p>
-        </div>
-
-        <div className="flex flex-col sm:flex-row gap-2 max-w-md">
-          <Input
-            id="lote-batch"
-            placeholder="Código de recepción..."
-            value={batchId}
-            onChange={(e) => setBatchId(e.target.value)}
-            className="font-mono text-sm"
-          />
-          <Button
-            variant="secondary"
-            disabled={validateMutation.isPending || !batchId.trim()}
-            onClick={() => validateMutation.mutate()}
-            className="shrink-0"
-          >
-            Validar
-          </Button>
-        </div>
-
-        {batchIds.length > 0 && (
-          <div className="flex items-center gap-2 flex-wrap mt-1">
-            <span className="text-xs text-muted-foreground">Recientes:</span>
-            {batchIds.map(id => (
-              <button key={id} onClick={() => setBatchId(id)} className="text-xs font-mono bg-muted px-2 py-1 rounded hover:bg-muted/80 transition-colors">
-                {id}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   )
@@ -317,19 +375,23 @@ export function ComprasPage() {
   const points = useQuery({
     queryKey: ["point-of-sales", companyId],
     queryFn: () => host.listPointsOfSale(companyId),
-    enabled: !!companyId
+    enabled: !!companyId,
   })
 
   const effectivePos = posId || points.data?.items[0]?.id || ""
 
   const send = useMutation({
     mutationFn: async () => {
-      if (!host.enviarCompras || !file) throw new Error("Seleccioná un archivo TAR.GZ")
-      if (!file.size || file.size > 5 * 1024 * 1024) throw new Error("El archivo no debe superar los 5 MB")
+      if (!host.enviarCompras || !file)
+        throw new Error("Seleccioná un archivo TAR.GZ")
+      if (!file.size || file.size > 5 * 1024 * 1024)
+        throw new Error("El archivo no debe superar los 5 MB")
 
       const bytes = await file.arrayBuffer()
       const hash = await crypto.subtle.digest("SHA-256", bytes)
-      const hashArchivo = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("")
+      const hashArchivo = Array.from(new Uint8Array(hash), (b) =>
+        b.toString(16).padStart(2, "0")
+      ).join("")
 
       const archivo = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
@@ -349,57 +411,85 @@ export function ComprasPage() {
         fecha_envio: new Date().toISOString(),
       })
     },
-    onSuccess: result => {
-      toast.success(result.reception_code ? `Recibido. Código: ${result.reception_code}` : "Paquete enviado")
+    onSuccess: (result) => {
+      toast.success(
+        result.reception_code
+          ? `Recibido. Código: ${result.reception_code}`
+          : "Paquete enviado"
+      )
       setFile(null)
     },
-    onError: error => toast.error(error.message),
+    onError: (error) => toast.error(error.message),
   })
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-10 pb-12">
       <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">Registro de Compras</h1>
+        <h1 className="text-xl font-semibold tracking-tight">
+          Registro de Compras
+        </h1>
         <p className="text-sm text-muted-foreground">
-          Envía el paquete comprimido (.tar.gz) generado por tu sistema. Calculamos el hash automáticamente.
+          Envía el paquete comprimido (.tar.gz) generado por tu sistema.
+          Calculamos el hash automáticamente.
         </p>
       </div>
 
-      {points.isError && <QueryErrorState error={points.error} onRetry={() => points.refetch()} />}
+      {points.isError && (
+        <QueryErrorState
+          error={points.error}
+          onRetry={() => points.refetch()}
+        />
+      )}
 
-      <form onSubmit={e => { e.preventDefault(); send.mutate() }}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          send.mutate()
+        }}
+      >
         <fieldset disabled={send.isPending} className="flex flex-col gap-8">
-
           <div className="grid gap-6 sm:grid-cols-2">
             <div className="flex flex-col gap-2">
-              <Label className="text-xs text-muted-foreground uppercase tracking-wider">Punto de Venta</Label>
-              <Select value="Seleccionar" onValueChange={v => setPosId(v ?? "")}>
-                <SelectTrigger><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
-                  <SelectContent>
-                <SelectGroup>
-                  <SelectLabel>Seleccionar POS</SelectLabel>
-                    {points.data?.items.map(p => (
-                      <SelectItem key={p.id} value={p.id}>{formatPosShort(p)}</SelectItem>
+              <Label className="text-xs text-muted-foreground uppercase tracking-wider">
+                Punto de Venta
+              </Label>
+              <Select
+                value="Seleccionar"
+                onValueChange={(v) => setPosId(v ?? "")}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Seleccionar..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectLabel>Seleccionar POS</SelectLabel>
+                    {points.data?.items.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {formatPosShort(p)}
+                      </SelectItem>
                     ))}
-                </SelectGroup>
-                  </SelectContent>
-
+                  </SelectGroup>
+                </SelectContent>
               </Select>
             </div>
 
             <div className="flex flex-col gap-2">
-              <Label className="text-xs text-muted-foreground uppercase tracking-wider">Descripción</Label>
+              <Label className="text-xs text-muted-foreground uppercase tracking-wider">
+                Descripción
+              </Label>
               <Input
                 required
                 placeholder="Ej. Compras Enero 2024"
                 value={description}
-                onChange={e => setDescription(e.target.value)}
+                onChange={(e) => setDescription(e.target.value)}
               />
             </div>
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label className="text-xs text-muted-foreground uppercase tracking-wider">Archivo (TAR.GZ)</Label>
+            <Label className="text-xs text-muted-foreground uppercase tracking-wider">
+              Archivo (TAR.GZ)
+            </Label>
             <div className="relative group">
               <Input
                 key={file ? "selected" : "empty"}
@@ -407,12 +497,16 @@ export function ComprasPage() {
                 accept=".tar.gz,.tgz"
                 required
                 className="absolute inset-0 z-10 w-full h-full opacity-0 cursor-pointer"
-                onChange={e => setFile(e.target.files?.[0] ?? null)}
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               />
-              <div className={cn(
-                "flex flex-col items-center justify-center rounded-md border border-dashed p-8 transition-colors text-center",
-                file ? "border-primary bg-primary/5" : "border-border hover:border-foreground/50 hover:bg-accent/20"
-              )}>
+              <div
+                className={cn(
+                  "flex flex-col items-center justify-center rounded-md border border-dashed p-8 transition-colors text-center",
+                  file
+                    ? "border-primary bg-primary/5"
+                    : "border-border hover:border-foreground/50 hover:bg-accent/20"
+                )}
+              >
                 {file ? (
                   <div className="flex flex-col items-center gap-2">
                     <div className="bg-primary/10 p-2 rounded-full text-primary">
@@ -420,13 +514,17 @@ export function ComprasPage() {
                     </div>
                     <div>
                       <p className="text-sm font-medium">{file.name}</p>
-                      <p className="text-xs text-muted-foreground">{(file.size / 1024).toFixed(1)} KB</p>
+                      <p className="text-xs text-muted-foreground">
+                        {(file.size / 1024).toFixed(1)} KB
+                      </p>
                     </div>
                   </div>
                 ) : (
                   <div className="flex flex-col items-center gap-2 text-muted-foreground">
                     <Upload className="h-6 w-6 mb-1" />
-                    <p className="text-sm font-medium text-foreground">Seleccionar archivo</p>
+                    <p className="text-sm font-medium text-foreground">
+                      Seleccionar archivo
+                    </p>
                     <p className="text-xs">Máximo 5 MB (.tar.gz)</p>
                   </div>
                 )}
@@ -436,20 +534,53 @@ export function ComprasPage() {
 
           <div className="grid gap-6 sm:grid-cols-4">
             <div className="flex flex-col gap-2">
-              <Label className="text-xs text-muted-foreground uppercase tracking-wider">Cant.</Label>
-              <Input type="number" min={1} required value={count} onChange={e => setCount(Number(e.target.value))} />
+              <Label className="text-xs text-muted-foreground uppercase tracking-wider">
+                Cant.
+              </Label>
+              <Input
+                type="number"
+                min={1}
+                required
+                value={count}
+                onChange={(e) => setCount(Number(e.target.value))}
+              />
             </div>
             <div className="flex flex-col gap-2">
-              <Label className="text-xs text-muted-foreground uppercase tracking-wider">Tipo</Label>
-              <Input type="number" min={1} required value={purchaseType} onChange={e => setPurchaseType(Number(e.target.value))} />
+              <Label className="text-xs text-muted-foreground uppercase tracking-wider">
+                Tipo
+              </Label>
+              <Input
+                type="number"
+                min={1}
+                required
+                value={purchaseType}
+                onChange={(e) => setPurchaseType(Number(e.target.value))}
+              />
             </div>
             <div className="flex flex-col gap-2">
-              <Label className="text-xs text-muted-foreground uppercase tracking-wider">Mes</Label>
-              <Input type="number" min={1} max={12} required value={month} onChange={e => setMonth(Number(e.target.value))} />
+              <Label className="text-xs text-muted-foreground uppercase tracking-wider">
+                Mes
+              </Label>
+              <Input
+                type="number"
+                min={1}
+                max={12}
+                required
+                value={month}
+                onChange={(e) => setMonth(Number(e.target.value))}
+              />
             </div>
             <div className="flex flex-col gap-2">
-              <Label className="text-xs text-muted-foreground uppercase tracking-wider">Año</Label>
-              <Input type="number" min={2000} required value={year} onChange={e => setYear(Number(e.target.value))} />
+              <Label className="text-xs text-muted-foreground uppercase tracking-wider">
+                Año
+              </Label>
+              <Input
+                type="number"
+                min={2000}
+                required
+                value={year}
+                onChange={(e) => setYear(Number(e.target.value))}
+              />
             </div>
           </div>
 
@@ -463,7 +594,9 @@ export function ComprasPage() {
             </Button>
 
             {send.isError && (
-              <p className="text-sm text-destructive font-medium text-center">{send.error.message}</p>
+              <p className="text-sm text-destructive font-medium text-center">
+                {send.error.message}
+              </p>
             )}
           </div>
         </fieldset>

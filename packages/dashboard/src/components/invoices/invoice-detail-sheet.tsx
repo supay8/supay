@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { CopyId } from "../copy-id"
 import { useDashboardHost } from "../../host-context"
 import { useAuth } from "../../auth-context"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -195,9 +196,15 @@ export function InvoiceDetailSheet({
                     <DetailRow label="Cliente" value={formatCustomer(invoice.customer)} />
                     <DetailRow
                       label="Punto de venta"
-                      value={invoice.point_of_sale ? formatPosShort(invoice.point_of_sale) : "—"}
+                      value={invoice.point_of_sale?.id ? formatPosShort(invoice.point_of_sale) : invoice.point_of_sale_id || "No disponible"}
                     />
                     <DetailRow label="Emisión" value={formatDateTime(invoice.issue_date)} />
+                    <div className="grid gap-3 rounded-md border p-3">
+                      <p className="text-xs font-medium">Identificadores para API / SDK</p>
+                      <div className="grid gap-1"><span className="text-[11px] text-muted-foreground">invoiceId</span><CopyId value={invoice.id} label="invoiceId" /></div>
+                      <div className="grid gap-1"><span className="text-[11px] text-muted-foreground">posId</span><CopyId value={invoice.point_of_sale_id} label="posId" /></div>
+                      <div className="grid gap-1"><span className="text-[11px] text-muted-foreground">branchId</span><CopyId value={invoice.point_of_sale?.branch_id} label="branchId" /></div>
+                    </div>
                     {invoice.fecha_anulacion && (
                       <DetailRow
                         label="Anulada"
@@ -244,6 +251,15 @@ export function InvoiceDetailSheet({
                   </TabsContent>
 
                   <TabsContent value="siat" className="mt-0 flex flex-col gap-3 p-5">
+                    {invoice.cufd_record?.cufd && (
+                      <div className="grid gap-1 rounded-md border p-3">
+                        <Label className="text-xs text-muted-foreground">CUFD de emisión</Label>
+                        <p className="break-all font-mono text-xs select-all">{invoice.cufd_record.cufd}</p>
+                        <p className="text-xs text-muted-foreground">
+                          Vigencia original: {formatDateTime(invoice.cufd_record.valid_from)} – {formatDateTime(invoice.cufd_record.valid_to)} (Bolivia)
+                        </p>
+                      </div>
+                    )}
                     {invoice.cuf ? (
                       <div className="flex items-center justify-between gap-3 rounded-md border p-3">
                         <div className="min-w-0">

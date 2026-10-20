@@ -30,6 +30,7 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 		deliveryHttp.RespondError(w, err)
 		return
 	}
+	w.Header().Set("Location", "/v1/pos/"+pos.ID)
 	deliveryHttp.WriteJSON(w, http.StatusCreated, pos)
 }
 

@@ -21,6 +21,9 @@ let CompanyPage,
   findActiveNav
 let AppShell, ThemeProvider, TooltipProvider
 let useAuth
+let SiatTools
+let LotesPage, ContingenciaPage
+let APIPage
 let root, client, router, container
 
 before(async () => {
@@ -42,6 +45,7 @@ before(async () => {
     "MouseEvent",
     "HTMLInputElement",
     "HTMLButtonElement",
+    "FormData",
     "localStorage",
     "getComputedStyle",
     "requestAnimationFrame",
@@ -102,6 +106,10 @@ before(async () => {
   ;({ InvoicesPage } = await load("pages/invoices-page.tsx"))
   ;({ DashboardHomePage } = await load("pages/dashboard-home-page.tsx"))
   ;({ SetupPage } = await load("pages/setup-page.tsx"))
+  ;({ SiatTools } = await load("components/siat-tools.tsx"))
+  ;({ LotesPage } = await load("pages/operation-pages.tsx"))
+  ;({ ContingenciaPage } = await load("pages/contingencia-page.tsx"))
+  ;({ APIPage } = await load("pages/api-page.tsx"))
   ;({ NAV_SECTIONS, SETTINGS_SECTIONS, isNavItemActive, findActiveNav } =
     await load("lib/nav-config.ts"))
   ;({ CompanyPage } = await load("pages/company-page.tsx"))
@@ -505,7 +513,8 @@ function SettingsHarness() {
 
 test("sidebar contains daily tasks and one settings entry; settings deep links stay discoverable", async () => {
   const links = NAV_SECTIONS.flatMap((section) => section.items)
-  assert.equal(links.length, 7)
+  assert.equal(links.length, 8)
+  assert.ok(links.some(item => item.to === "/api"))
   assert.equal(links.filter((item) => item.to.startsWith("/company")).length, 1)
   for (const destination of SETTINGS_SECTIONS.flatMap(
     (section) => section.items
@@ -731,4 +740,236 @@ test("mobile header retains route labels and a working Feedback button", async (
   assert.ok(feedback.textContent.includes("Feedback"))
   await click(feedback)
   assert.ok(document.querySelector('[role="dialog"]'))
+})
+
+test("event form shows and submits historical CUFD with Bolivia dates and resets on POS change", async () => {
+  const sent = []
+  const historical = { id: "old", cufd: "CUFD-OFFLINE", valid_from: "2026-10-18T08:00:00Z", valid_to: "2026-10-19T08:00:00Z", active: false }
+  const current = { ...historical, id: "new", cufd: "CUFD-CURRENT", active: true }
+  await mount(() => React.createElement(SiatTools, { kind: "event" }), makeHost({
+    listPointsOfSale: async () => ({ items: [pos, { ...pos, id: "pos-2" }], total: 2 }),
+    getEventContext: async id => id === "pos-1" ? {
+      current_cufd: current, event_cufd: historical,
+      event: { id: "event-1", reason: "FALLA_SERVIDOR_SIN", description: "SIAT inaccesible", start_date: "2026-10-18T14:00:00.123Z", end_date: "2026-10-18T15:00:00.456Z" },
+    } : { current_cufd: null, event_cufd: null, event: null },
+    registrarEventoSignificativo: async (id, payload) => {
+      sent.push({ id, payload })
+      throw new Error("El SIAT rechazó el CUFD (914)")
+    },
+  }))
+  await settle()
+  assert.ok(document.body.textContent.includes("CUFD-CURRENT"))
+  assert.equal(document.querySelector("#event-cufd").value, "CUFD-OFFLINE")
+  assert.equal(document.querySelector("#event-start").value, "2026-10-18T10:00:00.123")
+  assert.equal(document.querySelector("#event-reason").value, "2")
+  await React.act(async () => document.querySelector("form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })))
+  await settle()
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].payload.cufdEvento, "CUFD-OFFLINE")
+  assert.equal(sent[0].payload.fechaHoraInicioEvento, "2026-10-18T10:00:00.123")
+  assert.equal(sent[0].payload.fechaHoraFinEvento, "2026-10-18T11:00:00.456")
+  assert.ok(document.querySelector('[role="alert"]').textContent.includes("914"))
+  await type(document.querySelector("#event-start"), "2026-10-18T10:05")
+  await type(document.querySelector("#event-end"), "2026-10-18T11:30")
+  await React.act(async () => document.querySelector("form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })))
+  await settle()
+  assert.equal(sent.length, 2)
+  assert.equal(sent[1].payload.fechaHoraInicioEvento, "2026-10-18T10:05:00.000")
+  assert.equal(sent[1].payload.fechaHoraFinEvento, "2026-10-18T11:30:00.000")
+  await React.act(async () => {
+    const select = document.querySelector("#event-pos")
+    select.value = "pos-2"
+    select.dispatchEvent(new window.Event("change", { bubbles: true }))
+  })
+  await settle()
+  assert.equal(document.querySelector("#event-cufd").value, "")
+  assert.equal(document.querySelector("#event-start").value, "")
+  assert.equal(button("Registrar evento").disabled, true)
+  assert.ok(document.body.textContent.includes("no tiene CUFD vigente"))
+})
+
+test("event form rejects a stale end when a newer offline invoice appears, then submits Bolivia time", async () => {
+  let loads = 0
+  const sent = []
+  const historical = { id: "old", cufd: "CUFD-OFFLINE", valid_from: "2026-10-18T00:00:00Z", valid_to: "2026-10-20T00:00:00Z", active: false }
+  const first = "2026-10-19T00:37:18.135059Z"
+  const last = "2026-10-20T00:38:25.223754Z"
+  await mount(() => React.createElement(SiatTools, { kind: "event" }), makeHost({
+    getEventContext: async () => {
+      loads++
+      return {
+        current_cufd: { ...historical, id: "new", cufd: "CUFD-CURRENT", active: true },
+        event_cufd: historical,
+        event: { id: "event-1", reason: "FALLA_SERVIDOR_SIN", description: "SIAT inaccesible", start_date: "2026-10-19T00:21:20.467Z" },
+        invoices: { count: loads === 1 ? 1 : 2, first_issue_date: first, last_issue_date: loads === 1 ? first : last },
+      }
+    },
+    registrarEventoSignificativo: async (id, payload) => { sent.push({ id, payload }); return { ok: true } },
+  }))
+  await settle()
+  assert.ok(document.body.textContent.includes("El fin se actualizará a la hora de registrar"))
+  await type(document.querySelector("#event-end"), "2026-10-19T20:22:32.342")
+  await React.act(async () => document.querySelector("form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })))
+  await settle()
+  assert.equal(sent.length, 0)
+  assert.ok(document.querySelector('[role="alert"]').textContent.includes("última factura"))
+  assert.ok(document.body.textContent.includes("2 facturas vinculadas"))
+  assert.equal(document.querySelector("#event-end").min, "2026-10-19T20:38:25.223")
+  await type(document.querySelector("#event-end"), "2026-10-19T20:38:25.223")
+  await React.act(async () => document.querySelector("form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })))
+  await settle()
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].payload.fechaHoraFinEvento, "2026-10-19T20:38:25.223")
+  assert.equal(sent[0].payload.fechaHoraInicioEvento, "2026-10-18T20:21:20.467")
+})
+
+const auditBatch = {
+  id: "batch-persisted", point_of_sale_id: "pos-1", pos_description: "Caja 1", codigo_sucursal: 0, codigo_punto_venta: 1,
+  type: "PAQUETE", status: "SENT", reception_code: "SIAT-RECEIPT-987", event_id: "event-1", event_code: 123,
+  invoice_count: 1, sector: 1, cufd: "HISTORICAL-CUFD", hash: "abc", sent_at: "2026-10-19T13:00:00Z",
+}
+const auditInvoice = { id: "invoice-audit", invoice_number: 790, customer_name: "Cliente auditado", cuf: "CUF-AUDIT", status: "SENT", total: 30, position: 0 }
+
+test("batch history survives empty pending lists and validation distinguishes 901, 904 and 908", async () => {
+  let currentCode = null
+  let batchState = "SENT"
+  let invoiceState = "SENT"
+  let calls = []
+  const codes = [901, 904, 908]
+  const historyRequests = []
+  const host = makeHost({
+    listInvoices: async () => ({ items: [], total: 0 }),
+    listBatchAudit: async params => { historyRequests.push(params); return { items: [{ ...auditBatch, status: batchState, last_siat_code: currentCode }], total: 1 } },
+    getBatchAudit: async id => ({ batch: { ...auditBatch, status: batchState, last_siat_code: currentCode }, invoices: [{ ...auditInvoice, status: invoiceState }], checks: currentCode ? [{ id: calls.length, checked_at: "2026-10-19T14:00:00Z", siat_code: currentCode, transaccion: currentCode !== 904, messages: [] }] : [] }),
+    validarPaquete: async id => {
+      calls.push(id); currentCode = codes.shift()
+      if (currentCode === 908) { batchState = "ACCEPTED"; invoiceState = "ACCEPTED" }
+      return { ok: currentCode === 908, status: batchState, siat_code: currentCode, message: `Respuesta SIAT ${currentCode}` }
+    },
+  })
+  await mount(LotesPage, host, "/operation/lotes?pos=pos-1")
+  assert.ok(document.body.textContent.includes("SIAT-RECEIPT-987"))
+  assert.ok(document.body.textContent.includes("No hay facturas pendientes"))
+  await click(document.querySelector('[aria-label="Ver lote SIAT-RECEIPT-987"]'))
+  assert.equal(new URLSearchParams(router.state.location.search).get("batch"), "batch-persisted")
+  assert.ok(document.querySelector('[role="dialog"]').textContent.includes("Pendiente de validación"))
+  for (const code of [901, 904, 908]) {
+    await click(button("Consultar validación SIAT"))
+    assert.equal(currentCode, code)
+    const dialog = document.querySelector('[role="dialog"]')
+    assert.ok(dialog.textContent.includes(`SIAT ${code}`))
+    assert.equal(dialog.textContent.includes("Aceptado por SIAT"), code === 908)
+  }
+  assert.deepEqual(calls, ["batch-persisted", "batch-persisted", "batch-persisted"])
+  assert.equal(button("Consultar validación SIAT").disabled, true)
+  assert.ok(document.querySelector('a[href="/invoices?invoice=invoice-audit"]'))
+  assert.ok(historyRequests.length >= 4)
+})
+
+test("contingency audit retains registered events and accepted invoices with links to their batches", async () => {
+  const event = { id: "event-registered", point_of_sale_id: "pos-1", pos_description: "Caja 1", codigo_sucursal: 0, codigo_punto_venta: 1,
+    reason: "FALLA_SERVIDOR_SIN", start_date: "2026-10-19T12:00:00Z", end_date: "2026-10-19T13:00:00Z", is_synced: true, siat_event_code: "EVENT-123",
+    cufd: "HISTORICAL-CUFD", invoice_count: 1, offline_count: 0, sending_count: 0, sent_count: 0, accepted_count: 1, rejected_count: 0, observed_count: 0, batch_count: 1 }
+  const requests = []
+  await mount(ContingenciaPage, makeHost({
+    listInvoices: async () => ({ items: [], total: 0 }),
+    listContingencyAudit: async params => { requests.push(params); return { items: [event], total: 21 } },
+    getContingencyAudit: async id => ({ event, invoices: [{ ...auditInvoice, status: "ACCEPTED" }] }),
+  }), "/operation/contingencia")
+  assert.ok(document.body.textContent.includes("1 aceptadas"))
+  await click(document.querySelector('[aria-label="Ver evento EVENT-123"]'))
+  assert.ok(document.querySelector('[role="dialog"]').textContent.includes("HISTORICAL-CUFD"))
+  assert.ok(document.querySelector('[role="dialog"]').textContent.includes("Aceptada"))
+  assert.ok(document.querySelector('a[href="/operation/lotes?pos=pos-1&event=event-registered"]'))
+  assert.equal(requests[0].offset, 0)
+})
+
+test("contingency audit identifies an invoice outside a registered interval without treating a retry as a repair", async () => {
+  const event = { id: "event-invalid-window", point_of_sale_id: "pos-1", pos_description: "Caja 2", codigo_sucursal: 0, codigo_punto_venta: 1,
+    reason: "FALLA_SERVIDOR_SIN", start_date: "2026-10-19T00:21:20.467Z", end_date: "2026-10-20T00:22:32.342Z", is_synced: true, siat_event_code: "9958644",
+    invoice_count: 2, offline_count: 1, sending_count: 0, sent_count: 0, accepted_count: 1, rejected_count: 0, observed_count: 0, batch_count: 1 }
+  await mount(ContingenciaPage, makeHost({
+    listInvoices: async () => ({ items: [], total: 0 }),
+    listContingencyAudit: async () => ({ items: [event], total: 1 }),
+    getContingencyAudit: async () => ({ event, invoices: [
+      { ...auditInvoice, id: "invoice-789", invoice_number: 789, issue_date: "2026-10-19T00:37:18.135059Z", status: "ACCEPTED" },
+      { ...auditInvoice, id: "invoice-790", invoice_number: 790, issue_date: "2026-10-20T00:38:25.223754Z", status: "OFFLINE" },
+    ] }),
+  }), "/operation/contingencia?event=event-invalid-window")
+  await settle()
+  const alert = document.querySelector('[role="alert"]')
+  assert.ok(alert.textContent.includes("Facturas fuera del intervalo"))
+  assert.ok(alert.textContent.includes("requiere conciliación"))
+  assert.ok(alert.textContent.includes("000790"))
+  assert.equal(alert.textContent.includes("000789"), false)
+  assert.ok(alert.querySelector('a[href="/invoices?invoice=invoice-790"]'))
+})
+
+const apiOverview = {
+  from: "2026-10-18T04:00:00Z", to: "2026-10-20T02:00:00Z", recorded_since: "2026-10-18T04:00:00Z",
+  totals: { requests: 1200, successes: 1190, client_errors: 4, server_errors: 6, p50_ms: 31, p95_ms: 91, response_bytes: 15000 },
+  series: [{ at: "2026-10-19T04:00:00Z", requests: 1200, errors: 10 }],
+  keys: [{ id: "key-a", name: "ERP principal", prefix: "sup_test_erp", active: true, requests: 1200, errors: 10, last_used_at: "2026-10-20T01:00:00Z" }],
+  endpoints: [{ method: "POST", route: "/v1/invoices/emit", requests: 1200, errors: 10, p95_ms: 91 }],
+}
+const apiRequest = { id: "log-a", request_id: "req-a", api_key_id: "key-a", key_name: "ERP principal", key_prefix: "sup_test_erp", method: "POST", route: "/v1/invoices/emit", status: 422, duration_ms: 91, response_bytes: 500, resource_type: "invoice", resource_id: "invoice-1", requested_at: "2026-10-20T01:00:00Z" }
+
+test("API overview filters keys and request history preserves filters, pagination and invoice links", async () => {
+  const usageCalls = [], requestCalls = []
+  await mount(APIPage, makeHost({
+    listApiKeys: async () => [{ id: "key-a", name: "ERP principal", is_active: true }],
+    getAPIUsage: async params => { usageCalls.push(params); return apiOverview },
+    listAPIRequests: async params => { requestCalls.push(params); return { items: [apiRequest], total: 26 } },
+  }), "/api?range=7d&key=key-a")
+  assert.equal(usageCalls.at(-1).range, "7d")
+  assert.equal(usageCalls.at(-1).key_id, "key-a")
+  assert.ok(document.body.textContent.includes("Latencia p95"))
+  assert.ok(document.body.textContent.includes("91 ms"))
+  assert.ok(document.body.textContent.includes("no equivale a una factura aceptada"))
+  assert.ok(document.querySelector('svg[role="img"]'))
+  await click(button("Solicitudes"))
+  assert.equal(requestCalls.at(-1).range, "7d")
+  await click(button("Siguiente"))
+  assert.equal(requestCalls.at(-1).offset, 25)
+  const status = document.querySelector('[aria-label="Estado HTTP"]')
+  await React.act(async () => { status.value = "4xx"; status.dispatchEvent(new window.Event("change", { bubbles: true })) })
+  await settle()
+  assert.equal(requestCalls.at(-1).status, "4xx")
+  assert.equal(requestCalls.at(-1).offset, 0)
+  await type(document.querySelector('[aria-label="Buscar solicitud"]'), "req-a")
+  await click(button("Buscar"))
+  assert.equal(requestCalls.at(-1).q, "req-a")
+  await click(document.querySelector('[aria-label="Ver solicitud req-a"]'))
+  const sheet = document.querySelector('[role="dialog"]')
+  assert.ok(sheet.textContent.includes("Request ID"))
+  assert.ok(sheet.textContent.includes("invoiceId"))
+  assert.ok(sheet.querySelector('a[href="/invoices?invoice=invoice-1"]'))
+  assert.ok(sheet.textContent.includes("X-Request-ID"))
+})
+
+test("SDK resources copy POS and branch UUIDs instead of SIAT numeric codes", async () => {
+  const copied = []
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async value => copied.push(value) } })
+  await mount(APIPage, makeHost({
+    getAPIBaseUrl: () => "https://api.supay.test/v1",
+    listBranches: async () => ({ items: [{ id: "branch-1", name: "Central", codigo_sucursal: 0, address: "La Paz" }], total: 1 }),
+  }), "/api?view=resources")
+  assert.ok(document.body.textContent.includes("códigos numéricos"))
+  await click(document.querySelector('[aria-label="Copiar posId"]'))
+  await click(document.querySelector('[aria-label="Copiar branchId"]'))
+  assert.deepEqual(copied, ["pos-1", "branch-1"])
+  const config = document.querySelector('[aria-label="Configuración para SDK"]').textContent
+  assert.deepEqual(JSON.parse(config), { baseUrl: "https://api.supay.test/v1", companyId: "company-1", posId: "pos-1", branchId: "branch-1" })
+  assert.equal(config.includes("apiKey"), false)
+  assert.ok(document.querySelector('a[href="/invoices"]'))
+})
+
+test("API monitor exposes storage errors without fabricating zero usage", async () => {
+  await mount(APIPage, makeHost({
+    listApiKeys: async () => [],
+    getAPIUsage: async () => { throw new Error("Usage unavailable") },
+    listAPIRequests: async () => ({ items: [], total: 0 }),
+  }), "/api")
+  assert.ok(document.body.textContent.includes("No se pudo cargar la información"))
+  assert.equal(document.body.textContent.includes("Todavía no hay solicitudes registradas"), false)
 })

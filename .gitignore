@@ -31,3 +31,5 @@ dist
 # Reportes locales de pruebas SIAT (contienen identificadores fiscales).
 /tests/artifacts/
 j
+
+/tmp/

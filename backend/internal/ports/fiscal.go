@@ -189,6 +189,7 @@ type FiscalPackage struct {
 	CodigoTipoFactura     int              `json:"codigoTipoFactura"`
 	CodigoEmision         int              `json:"codigoEmision"`
 	CodigoEvento          int64            `json:"codigoEvento"`
+	Cafc                  *string          `json:"cafc,omitempty"`
 	Archivo               string           `json:"archivo,omitempty"`
 	HashArchivo           string           `json:"hashArchivo,omitempty"`
 	Descripcion           string           `json:"descripcion,omitempty"`

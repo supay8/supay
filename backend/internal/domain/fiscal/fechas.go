@@ -48,19 +48,10 @@ var LaPaz = func() *time.Location {
 	return loc
 }()
 
-// SanitizeCufd elimina de un CUFD todo carácter que no sea alfanumérico
-// (espacios, saltos de línea, pipes, BOM, etc.) para evitar que el SIAT lo
-// rechace o no lo reconozca (error 984).
+// SanitizeCufd recorta ruido externo de copia y conserva el valor opaco
+// completo emitido por el SIN, incluidos signos y caracteres no ASCII.
 func SanitizeCufd(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	for _, r := range s {
-		switch {
-		case r >= '0' && r <= '9', r >= 'A' && r <= 'Z', r >= 'a' && r <= 'z':
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
+	return strings.Trim(s, " \t\r\n\u00a0\ufeff")
 }
 
 // SIATWallClockToInstant reinterpreta la hora de pared naive que devuelve el

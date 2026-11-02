@@ -12,11 +12,10 @@ func TestSanitizeCufd(t *testing.T) {
 	}{
 		{"", ""},
 		{"ABC123", "ABC123"},
-		{"ABC 123", "ABC123"},
-		{" ABC\n123\r\t ", "ABC123"},
-		{"a|b\u00a0c", "abc"},
-		{"\uFEFFBOM\u0000CUFD", "BOMCUFD"},
-		{"abc-123_def", "abc123def"},
+		{"\uFEFF ABC123\r\t\u00a0 ", "ABC123"},
+		{"ABC 123", "ABC 123"},
+		{"abc-123_def+/==", "abc-123_def+/=="},
+		{"BQUF-ñ¡+abc==XYZ", "BQUF-ñ¡+abc==XYZ"},
 	}
 	for _, tc := range cases {
 		if got := SanitizeCufd(tc.in); got != tc.want {

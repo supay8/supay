@@ -48,9 +48,10 @@ type SolicitudPaqueteFactura struct {
 	CodigoEmision int `json:"codigoEmision"`
 	// CodigoEvento es el código de recepción del evento significativo registrado
 	// (respuesta de registroEventoSignificativo) que motiva el envío del paquete.
-	CodigoEvento int64  `json:"codigoEvento"`
-	Archivo      string `json:"archivo,omitempty"`
-	HashArchivo  string `json:"hashArchivo,omitempty"`
+	CodigoEvento int64   `json:"codigoEvento"`
+	Cafc         *string `json:"cafc,omitempty"`
+	Archivo      string  `json:"archivo,omitempty"`
+	HashArchivo  string  `json:"hashArchivo,omitempty"`
 	// Descripcion describe la contingencia que originó el paquete (p.ej. "CORTE
 	// DEL SERVICIO DE INTERNET"). Es solo para trazabilidad: el SIAT no recibe
 	// este campo en recepcionPaqueteFactura, la descripción ya quedó registrada
@@ -142,6 +143,11 @@ func (s *Service) prepararPaquete(ctx context.Context, req SolicitudPaqueteFactu
 		}
 	}
 
+	cafc := req.Cafc
+	if cafc == nil {
+		// Evita xsi:nil sin namespace en go-siat v2.1.1 para paquetes normales.
+		cafc = &emptyStr
+	}
 	paquete := models.NewRecepcionPaqueteFacturaBuilder().
 		WithCodigoModalidad(req.Modalidad).
 		WithCodigoSucursal(req.CodigoSucursal).
@@ -157,12 +163,7 @@ func (s *Service) prepararPaquete(ctx context.Context, req SolicitudPaqueteFactu
 		// (no convierte), por lo que se envía la hora de pared de La Paz.
 		WithFechaEnvio(time.Now().In(LaPaz)).
 		WithCodigoEvento(req.CodigoEvento).
-
-		// Cafc es Nilable en el SDK y, si queda en nil, emite <cafc xsi:nil="true"/>
-		// con el prefijo xsi sin declarar en el envelope del request, lo que hace
-		// que el SIAT rechace el paquete con "Undeclared namespace prefix". Se
-		// envía vacío para evitar el xsi:nil.
-		WithCafc(&emptyStr)
+		WithCafc(cafc)
 
 	if perfil.HasBuilder() {
 		paquete.WithArchivo(packed.Archive).WithHashArchivo(packed.Hash).WithCantidadFacturas(len(req.Facturas))

@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/base64"
 	"encoding/xml"
 	"io"
@@ -48,6 +49,32 @@ func facturaDePrueba(numero int64) SolicitudFactura {
 				SubTotal:           100,
 			},
 		},
+	}
+}
+
+func TestPaqueteTransmiteCafcEnSolicitudYFacturas(t *testing.T) {
+	var body string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		body = string(data)
+		_, _ = io.WriteString(w, `<Envelope><Body><recepcionPaqueteFacturaResponse><RespuestaServicioFacturacion><transaccion>true</transaccion><codigoEstado>901</codigoEstado><codigoRecepcion>receipt-cafc</codigoRecepcion></RespuestaServicioFacturacion></recepcionPaqueteFacturaResponse></Body></Envelope>`)
+	}))
+	defer server.Close()
+	request := paqueteDePrueba()
+	cafc := "10145690026"
+	request.Cafc = &cafc
+	for i := range request.Facturas {
+		request.Facturas[i].Cafc = &cafc
+	}
+	result, err := newTestService(t, server.URL).EnviarPaqueteFactura(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body, "<cafc>"+cafc+"</cafc>") {
+		t.Fatal("el CAFC debe viajar en la solicitud de recepción")
+	}
+	if invoice := facturaXMLDelArchivo(t, result.Archivo, "factura_1.xml"); !strings.Contains(invoice, "<cafc>"+cafc+"</cafc>") {
+		t.Fatal("el XML del paquete debe conservar el mismo CAFC")
 	}
 }
 

@@ -328,6 +328,7 @@ func toSiatPaquete(pkg ports.FiscalPackage) SolicitudPaqueteFactura {
 		CodigoTipoFactura:     pkg.CodigoTipoFactura,
 		CodigoEmision:         pkg.CodigoEmision,
 		CodigoEvento:          pkg.CodigoEvento,
+		Cafc:                  pkg.Cafc,
 		Archivo:               pkg.Archivo,
 		HashArchivo:           pkg.HashArchivo,
 		Descripcion:           pkg.Descripcion,

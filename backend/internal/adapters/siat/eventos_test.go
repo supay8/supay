@@ -47,8 +47,8 @@ func TestRegistrarEventoSignificativo(t *testing.T) {
 		CodigoSucursal:        0,
 		CodigoPuntoVenta:      1,
 		Cuis:                  "CUIS-TEST-001",
-		Cufd:                  "CUFD-TEST-001",
-		CufdEvento:            "CUFD-EVENTO-001",
+		Cufd:                  "CUFD-TEST+/ñ==001",
+		CufdEvento:            "CUFD-EVENTO+/¡==001",
 		CodigoMotivoEvento:    MotivoCorteInternet,
 		Descripcion:           "Corte del servicio de internet",
 		FechaHoraInicioEvento: inicio,
@@ -75,9 +75,9 @@ func TestRegistrarEventoSignificativo(t *testing.T) {
 		"<codigoPuntoVenta>1</codigoPuntoVenta>",
 		"<codigoSucursal>0</codigoSucursal>",
 		"<cuis>CUIS-TEST-001</cuis>",
-		// Los CUFD se limpian de caracteres no alfanuméricos antes de enviarse.
-		"<cufd>CUFDTEST001</cufd>",
-		"<cufdEvento>CUFDEVENTO001</cufdEvento>",
+		// Los CUFD se transmiten íntegros, sin filtrar sus caracteres.
+		"<cufd>CUFD-TEST+/ñ==001</cufd>",
+		"<cufdEvento>CUFD-EVENTO+/¡==001</cufdEvento>",
 		"<descripcion>Corte del servicio de internet</descripcion>",
 		"<nit>1020304050</nit>",
 		"<codigoSistema>SYS-123</codigoSistema>",
@@ -228,7 +228,7 @@ func TestFindSignificantEventMatchesExactInterval(t *testing.T) {
 			}))
 			defer server.Close()
 			svc := newTestService(t, server.URL)
-			got, err := svc.FindSignificantEvent(context.Background(), SolicitudEventoSignificativo{CodigoAmbiente: 2, Nit: "1020304050", CodigoSucursal: 0, CodigoPuntoVenta: 1, Cuis: "CUIS-TEST", Cufd: "CUFD-VIGENTE-123", CodigoMotivoEvento: 2, FechaHoraInicioEvento: time.Date(2026, 8, 14, 9, 0, 0, 0, time.UTC), FechaHoraFinEvento: time.Date(2026, 8, 14, 10, 30, 0, 0, time.UTC)})
+			got, err := svc.FindSignificantEvent(context.Background(), SolicitudEventoSignificativo{CodigoAmbiente: 2, Nit: "1020304050", CodigoSucursal: 0, CodigoPuntoVenta: 1, Cuis: "CUIS-TEST", Cufd: "CUFD-VIGENTE+/¡==123", CodigoMotivoEvento: 2, FechaHoraInicioEvento: time.Date(2026, 8, 14, 9, 0, 0, 0, time.UTC), FechaHoraFinEvento: time.Date(2026, 8, 14, 10, 30, 0, 0, time.UTC)})
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err=%v", err)
 			}
@@ -241,7 +241,7 @@ func TestFindSignificantEventMatchesExactInterval(t *testing.T) {
 			if !strings.Contains(payload, "consultaEventoSignificativo") || !strings.Contains(payload, "<codigoPuntoVenta>1</codigoPuntoVenta>") {
 				t.Fatal("missing query identity")
 			}
-			if !strings.Contains(payload, "<cufd>CUFDVIGENTE123</cufd>") {
+			if !strings.Contains(payload, "<cufd>CUFD-VIGENTE+/¡==123</cufd>") {
 				t.Fatal("consulta de eventos sin CUFD vigente")
 			}
 		})

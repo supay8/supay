@@ -3,6 +3,7 @@ package siat
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -26,6 +27,20 @@ import (
 	goSiat "github.com/ron86i/go-siat/v2"
 	"github.com/ron86i/go-siat/v2/pkg/models"
 )
+
+func TestFacturacionReturnsSOAPFaultInsteadOfEmptyResult(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = io.WriteString(w, `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault><faultcode>soap:Client</faultcode><faultstring>Paquete no procesado</faultstring></soap:Fault></soap:Body></soap:Envelope>`)
+	}))
+	defer server.Close()
+	service := newTestService(t, server.URL)
+	_, err := service.VerificarEstado(context.Background(), SolicitudDocumento{CodigoAmbiente: 2, Nit: "1020304050", Modalidad: 1,
+		Cuf: "CUF", Cuis: "CUIS", Cufd: "CUFD", CodigoDocumentoSector: 1, CodigoTipoFactura: 1})
+	if err == nil || !strings.Contains(err.Error(), "Paquete no procesado") {
+		t.Fatalf("debe conservar el SOAP Fault, got %v", err)
+	}
+}
 
 func TestExtraerResultadoFacturacionConservaDescripcionDelRechazo(t *testing.T) {
 	for _, tc := range []struct {

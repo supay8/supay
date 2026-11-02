@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/xml"
 	"fmt"
 	"github.com/brandsrx/supay/internal/domain"
 	"github.com/brandsrx/supay/internal/domain/fiscal"
@@ -21,13 +22,14 @@ func (uc *SiatUsecase) prepareInvoiceBatches(ctx context.Context, company *domai
 	}
 	type groupKey struct {
 		sector, invoiceType, modality int
-		layout, cufdID                string
+		layout, cufdID, cafc          string
 	}
 	groups := make(map[groupKey]int)
 	batches := make([]invoiceBatch, 0)
 	for _, inv := range invoices {
 		credential := current
 		var persistedXML string
+		var cafc string
 		if kind == domain.PackageTypePaquete {
 			credential = &inv.CufdRecord
 			if inv.Cuf == nil || strings.TrimSpace(*inv.Cuf) == "" {
@@ -41,6 +43,15 @@ func (uc *SiatUsecase) prepareInvoiceBatches(ctx context.Context, company *domai
 				return nil, domain.NewConflictError("La factura offline " + inv.ID + " no conserva su XML firmado en storage")
 			}
 			persistedXML = string(data)
+			var header struct {
+				Cabecera struct {
+					Cafc string `xml:"cafc"`
+				} `xml:"cabecera"`
+			}
+			if err := xml.Unmarshal(data, &header); err != nil {
+				return nil, domain.NewConflictError("El XML firmado de la factura offline " + inv.ID + " no es válido")
+			}
+			cafc = strings.TrimSpace(header.Cabecera.Cafc)
 			if strings.TrimSpace(persistedXML) == "" || (inv.XmlHash != nil && *inv.XmlHash != "" && *inv.XmlHash != file.SHA256) {
 				return nil, domain.NewConflictError("El XML firmado de la factura offline " + inv.ID + " no coincide con su metadata")
 			}
@@ -91,8 +102,11 @@ func (uc *SiatUsecase) prepareInvoiceBatches(ctx context.Context, company *domai
 		doc.CodigoPuntoVenta = resolveCodigoPuntoVenta(pos)
 		if kind == domain.PackageTypePaquete {
 			doc.XML, doc.Cuf = persistedXML, *inv.Cuf
+			if cafc != "" {
+				doc.Cafc = &cafc
+			}
 		}
-		key := groupKey{doc.CodigoDocumentoSector, doc.CodigoTipoFactura, doc.Modalidad, doc.Layout, credential.ID}
+		key := groupKey{doc.CodigoDocumentoSector, doc.CodigoTipoFactura, doc.Modalidad, doc.Layout, credential.ID, cafc}
 		idx, exists := groups[key]
 		if !exists || len(batches[idx].documents) == limit {
 			pkg := &domain.SentPackage{
@@ -137,7 +151,9 @@ func prepareBatchPayloads(ctx context.Context, svc ports.FiscalOperations, batch
 			documents = batch.bulk.Facturas
 			batch.pkg.HashArchivo = batch.bulk.HashArchivo
 		} else {
-			batch.pack, err = preparer.PreparePackage(ctx, packageRequest(req, batch.pkg.CodigoEvento))
+			pack := packageRequest(req, batch.pkg.CodigoEvento)
+			pack.Cafc = batch.documents[0].Cafc
+			batch.pack, err = preparer.PreparePackage(ctx, pack)
 			documents = batch.pack.Facturas
 			batch.pkg.HashArchivo = batch.pack.HashArchivo
 		}

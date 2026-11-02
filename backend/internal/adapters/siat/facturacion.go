@@ -821,12 +821,21 @@ func (s *Service) RevertirAnulacion(ctx context.Context, req SolicitudDocumento)
 // reflexión porque los tipos de respuesta viven en paquetes internos del SDK.
 func extraerResultadoFacturacion(resp any) (transaccion bool, codigoEstado int, codigoRecepcion string, mensajes []Mensaje, err error) {
 	v := reflect.ValueOf(resp)
-	if !v.IsValid() || v.Kind() != reflect.Pointer {
+	if !v.IsValid() || v.Kind() != reflect.Pointer || v.IsNil() {
 		return false, 0, "", nil, fmt.Errorf("respuesta del SIAT inválida")
 	}
 	body := v.Elem().FieldByName("Body")
 	if !body.IsValid() {
 		return false, 0, "", nil, fmt.Errorf("respuesta del SIAT sin Body")
+	}
+	// El SDK conserva SOAP Fault en Body.Fault, pero no lo devuelve como error.
+	// Ignorarlo convierte un fallo explícito en transaccion=false/codigo=0 y
+	// oculta la causa del rechazo de un paquete.
+	if fault := body.FieldByName("Fault"); fault.IsValid() && fault.Kind() == reflect.Pointer && !fault.IsNil() {
+		if cause, ok := fault.Interface().(error); ok {
+			return false, 0, "", nil, fmt.Errorf("SOAP Fault SIAT: %w", cause)
+		}
+		return false, 0, "", nil, fmt.Errorf("SOAP Fault SIAT sin detalle")
 	}
 	content := body.FieldByName("Content")
 	if !content.IsValid() {

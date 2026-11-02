@@ -314,6 +314,54 @@ func TestMasivaRespuestaInciertaConservaIdentidadYNoReenvia(t *testing.T) {
 	}
 }
 
+func TestPaqueteSeparaCAFCDeDistintasAutorizaciones(t *testing.T) {
+	uc, repo, _, original := batchFixture()
+	var invoices []*domain.Invoice
+	for i, cafc := range []string{"10145690026", "10000000000"} {
+		inv := *original
+		inv.ID, inv.InvoiceNumber = fmt.Sprintf("cafc-%d", i), i+1
+		inv.Cuf = strPtr(fmt.Sprintf("original-cuf-%d", i))
+		repo.invoices.invoices[inv.ID] = &inv
+		xml := `<factura><cabecera><cafc>` + cafc + `</cafc></cabecera></factura>`
+		file, err := uc.fileService.Save(context.Background(), inv.CompanyId, inv.ID, *inv.Cuf, "xml", strings.NewReader(xml), int64(len(xml)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		inv.XmlHash = &file.SHA256
+		invoices = append(invoices, &inv)
+	}
+	batches, err := uc.prepareInvoiceBatches(context.Background(), &original.Company, &original.PointOfSale, &original.CufdRecord, invoices, nil, domain.PackageTypePaquete)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(batches) != 2 || *batches[0].documents[0].Cafc == *batches[1].documents[0].Cafc {
+		t.Fatal("no se deben mezclar autorizaciones CAFC distintas en la misma recepción")
+	}
+}
+
+func TestPaquetePropagaCAFCDesdeXMLFirmado(t *testing.T) {
+	uc, _, svc, inv := batchFixture()
+	inv.Status, inv.EmissionType = domain.InvoiceOffline, "OFFLINE"
+	inv.Cuf, inv.ContingencyEventId = strPtr("original-cuf"), strPtr("event-cafc")
+	xml := `<factura><cabecera><cafc>10145690026</cafc></cabecera></factura>`
+	file, err := uc.fileService.Save(context.Background(), inv.CompanyId, inv.ID, *inv.Cuf, "xml", strings.NewReader(xml), int64(len(xml)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv.XmlHash = &file.SHA256
+	end, code := inv.IssueDate.Add(time.Second), "12345"
+	uc.contingencyRepo = &fakeContingencyRepo{latest: &domain.ContingencyEvent{ID: "event-cafc", PointOfSaleID: inv.PointOfSaleId, StartDate: inv.IssueDate.Add(-time.Second), EndDate: &end, IsSynced: true, SiatEventCode: &code}}
+	if _, err := uc.EnviarPaquete(context.Background(), inv.CompanyId, inv.PointOfSaleId, PaqueteInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if svc.lastPackage.Cafc == nil || *svc.lastPackage.Cafc != "10145690026" {
+		t.Fatal("el paquete debe obtener el CAFC del XML fiscal inmutable")
+	}
+	if svc.lastPackage.Facturas[0].XML != xml {
+		t.Fatal("leer el CAFC no debe reconstruir ni modificar el XML firmado")
+	}
+}
+
 func TestPaquetePreservaXMLHistoricoSinDependerDelClienteActual(t *testing.T) {
 	uc, _, svc, inv := batchFixture()
 	inv.Status = domain.InvoiceOffline

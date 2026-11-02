@@ -1,7 +1,7 @@
 # dependencies
 node_modules
 .pnpm-store
-
+ 
 #ignore graphify-out folder
 backend/graphify-out/
 **/graphify-out/

@@ -30,3 +30,40 @@ func TestCloudProvisioningConfigIsRequiredOnlyForCloudAPI(t *testing.T) {
 		t.Fatal("self-hosted shutdown changed")
 	}
 }
+
+func TestEmailProviderDefaultsAndLegacySMTPConfiguration(t *testing.T) {
+	t.Setenv("EMAIL_PROVIDER", "")
+	t.Setenv("SMTP_HOST", "")
+	t.Setenv("SMTP_AUTH", "")
+	if got := Load().InvoiceEmail.Provider; got != "azure" {
+		t.Fatalf("default provider=%q", got)
+	}
+	t.Setenv("SMTP_HOST", "smtp.legacy.example")
+	if got := Load().InvoiceEmail.Provider; got != "smtp" {
+		t.Fatalf("legacy provider=%q", got)
+	}
+	t.Setenv("EMAIL_PROVIDER", "azure")
+	if got := Load().InvoiceEmail.Provider; got != "azure" {
+		t.Fatalf("explicit provider=%q", got)
+	}
+}
+
+func TestCloudEmailWorkerValidatesAzureCredentialsAndProvider(t *testing.T) {
+	cfg := Config{DeploymentMode: "cloud", RunMode: RunModeEmailWorker, InvoiceEmail: InvoiceEmailConfig{
+		Enabled: true, Provider: "azure", ProjectID: "project", Location: "southamerica-east1", Queue: "invoice-emails",
+		WorkerURL: "https://worker.run.app", TaskServiceAccountEmail: "tasks@project.iam.gserviceaccount.com",
+		From: "billing@example.com",
+	}}
+	if err := cfg.ValidateInvoiceEmail(); err == nil {
+		t.Fatal("missing Azure credentials accepted")
+	}
+	cfg.InvoiceEmail.SMTPUsername = "smtp-user"
+	cfg.InvoiceEmail.SMTPPassword = "entra-secret"
+	if err := cfg.ValidateInvoiceEmail(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.InvoiceEmail.Provider = "misspelled"
+	if err := cfg.ValidateInvoiceEmail(); err == nil {
+		t.Fatal("unknown provider accepted")
+	}
+}

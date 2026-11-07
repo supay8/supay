@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	emailprovider "github.com/brandsrx/supay/internal/adapters/email"
 	"github.com/brandsrx/supay/internal/adapters/siat"
 )
 
@@ -165,6 +166,7 @@ type QueueConfig struct {
 
 type InvoiceEmailConfig struct {
 	Enabled                 bool
+	Provider                string
 	ProjectID               string
 	Location                string
 	Queue                   string
@@ -176,11 +178,19 @@ type InvoiceEmailConfig struct {
 	DeliveryLockTimeout     time.Duration
 	SMTPHost                string
 	SMTPPort                int
+	SMTPAuth                string
 	SMTPUsername            string
 	SMTPPassword            string
 	From                    string
 	FromName                string
 	SMTPTimeout             time.Duration
+}
+
+func (c InvoiceEmailConfig) ProviderConfig() emailprovider.Config {
+	return emailprovider.Config{Provider: c.Provider, SMTP: emailprovider.SMTPConfig{
+		Host: c.SMTPHost, Port: c.SMTPPort, Auth: c.SMTPAuth, Username: c.SMTPUsername, Password: c.SMTPPassword,
+		From: c.From, FromName: c.FromName, Timeout: c.SMTPTimeout,
+	}}
 }
 
 func Load() Config {
@@ -303,6 +313,7 @@ func Load() Config {
 	}
 	invoiceEmail := InvoiceEmailConfig{
 		Enabled:                 deploymentMode == "cloud" && parseBoolEnv("INVOICE_EMAIL_ENABLED", true),
+		Provider:                emailprovider.ResolveProvider(os.Getenv("EMAIL_PROVIDER"), os.Getenv("SMTP_HOST")),
 		ProjectID:               strings.TrimSpace(os.Getenv("GOOGLE_CLOUD_PROJECT")),
 		Location:                getEnv("CLOUD_TASKS_LOCATION", "us-central1"),
 		Queue:                   getEnv("CLOUD_TASKS_INVOICE_EMAIL_QUEUE", "invoice-emails"),
@@ -314,6 +325,7 @@ func Load() Config {
 		DeliveryLockTimeout:     parseDuration(getEnv("EMAIL_DELIVERY_LOCK_TIMEOUT", "10m"), 10*time.Minute),
 		SMTPHost:                strings.TrimSpace(os.Getenv("SMTP_HOST")),
 		SMTPPort:                parseInt(getEnv("SMTP_PORT", "587"), 587),
+		SMTPAuth:                strings.ToLower(strings.TrimSpace(getEnv("SMTP_AUTH", "auto"))),
 		SMTPUsername:            strings.TrimSpace(os.Getenv("SMTP_USERNAME")),
 		SMTPPassword:            os.Getenv("SMTP_PASSWORD"),
 		From:                    strings.TrimSpace(os.Getenv("EMAIL_FROM")),
@@ -413,8 +425,8 @@ func (c Config) ValidateInvoiceEmail() error {
 		return fmt.Errorf("EMAIL_WORKER_URL debe ser HTTPS")
 	}
 	if c.RunMode.RunsEmailWorker() {
-		if c.InvoiceEmail.SMTPHost == "" || c.InvoiceEmail.SMTPPort <= 0 || c.InvoiceEmail.From == "" {
-			return fmt.Errorf("email-worker requiere SMTP_HOST, SMTP_PORT y EMAIL_FROM")
+		if _, err := emailprovider.New(c.InvoiceEmail.ProviderConfig()); err != nil {
+			return fmt.Errorf("email-worker: %w", err)
 		}
 	}
 	return nil

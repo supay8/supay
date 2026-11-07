@@ -19,23 +19,10 @@ type InvoiceFileReader interface {
 	ReadAll(ctx context.Context, companyID, invoiceID, kind string) ([]byte, *domain.InvoiceFile, error)
 }
 
-type Attachment struct {
-	Filename    string
-	ContentType string
-	Data        []byte
-}
-
-type Message struct {
-	To          string
-	Subject     string
-	Text        string
-	HTML        string
-	Attachments []Attachment
-}
-
-type Sender interface {
-	Send(context.Context, Message) error
-}
+// Aliases preserve the existing worker/test API while providers use core types.
+type Attachment = domain.EmailAttachment
+type Message = domain.EmailMessage
+type Sender = ports.EmailProvider
 
 type Processor struct {
 	repo        ports.InvoiceEmailNotificationRepository

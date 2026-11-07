@@ -30,11 +30,13 @@ type AuthRoutes interface {
 }
 
 type AuthOptions struct {
-	Routes         AuthRoutes
-	Tokens         AccessTokenVerifier
-	Memberships    CompanyMembershipLookup
-	SignedDownload http.HandlerFunc
-	APIUsage       ports.APIUsageRecorder
+	Routes            AuthRoutes
+	Tokens            AccessTokenVerifier
+	Memberships       CompanyMembershipLookup
+	SignedDownload    http.HandlerFunc
+	APIUsage          ports.APIUsageRecorder
+	CloudProvisioning http.HandlerFunc
+	Readiness         http.HandlerFunc
 }
 
 func healthHandler(w http.ResponseWriter, _ *http.Request) {
@@ -143,10 +145,15 @@ func NewRouter(cfg config.Config, modules []modules.Module, lookup ApiKeyLookup,
 	r.Use(corsMiddleware.Handler)
 
 	r.Get("/health", healthHandler)
+	if auth.Readiness != nil {
+		r.Get("/ready", auth.Readiness)
+	}
 	if auth.SignedDownload != nil {
 		r.Get("/storage/download", auth.SignedDownload)
 	}
-	r.Method(http.MethodGet, "/metrics", metrics.Handler())
+	if cfg.DeploymentMode != "cloud" || cfg.CloudMetricsEnabled {
+		r.Method(http.MethodGet, "/metrics", metrics.Handler())
+	}
 	registerAuthRoutes(r, auth)
 
 	// Las rutas sin versión se conservan durante la transición. /v1 es el
@@ -160,7 +167,12 @@ func NewRouter(cfg config.Config, modules []modules.Module, lookup ApiKeyLookup,
 			})
 		})
 		v1.Get("/health", healthHandler)
-		v1.Method(http.MethodGet, "/metrics", metrics.Handler())
+		if cfg.DeploymentMode != "cloud" || cfg.CloudMetricsEnabled {
+			v1.Method(http.MethodGet, "/metrics", metrics.Handler())
+		}
+		if cfg.DeploymentMode == "cloud" && auth.CloudProvisioning != nil {
+			v1.Post("/internal/companies", auth.CloudProvisioning)
+		}
 		registerAuthRoutes(v1, auth)
 		registerTenantRoutes(v1, modules, lookup, auth, true)
 	})

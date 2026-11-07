@@ -1171,3 +1171,40 @@ func TestSiatRejectsLegacyValidationRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncPartialFailureUsesStandardProblemWithoutLeakingCause(t *testing.T) {
+	cause := &domain.OperationError{Cause: domain.NewConflictError("private upstream"), Reason: "SIAT_SYNC_REJECTED", Operation: "actividades", Message: "El SIAT no informó el motivo", Action: "Verifique el CUIS"}
+	svc := &mockSiatService{
+		buildSincronizacionResumenFunc: func(string, string, *usecase.SincronizacionResultado) *usecase.SincronizacionResumen {
+			return &usecase.SincronizacionResumen{Success: false, Errors: []usecase.SincronizacionOpError{{Operation: "actividades", Error: "private upstream", Cause: cause}}}
+		},
+	}
+	rec := httptest.NewRecorder()
+	rec.Header().Set("X-Request-ID", "partial-trace")
+	newTestRouter(newHandler(svc, nil)).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/siat/sincronizar/pos-1", nil))
+	if rec.Code != 200 {
+		t.Fatalf("status %d", rec.Code)
+	}
+	var result struct {
+		RequestID string `json:"requestId"`
+		Success   bool   `json:"success"`
+		Errors    []struct {
+			Error   string `json:"error"`
+			Problem struct {
+				Code, Reason, Operation, Message string
+				RequestID                        string `json:"requestId"`
+				Action                           string `json:"accion"`
+			} `json:"problem"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Success || result.RequestID != "partial-trace" || len(result.Errors) != 1 {
+		t.Fatalf("missing failure: %s", rec.Body.String())
+	}
+	p := result.Errors[0].Problem
+	if p.RequestID != "partial-trace" || p.Operation != "actividades" || p.Reason != "SIAT_SYNC_REJECTED" || p.Action != "Verifique el CUIS" || strings.Contains(rec.Body.String(), "private upstream") {
+		t.Fatalf("lost diagnostic: %s", rec.Body.String())
+	}
+}

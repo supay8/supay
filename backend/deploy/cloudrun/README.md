@@ -17,7 +17,7 @@ usan `DEPLOYMENT_MODE=selfhosted` y la [guía self-hosted](../../../docs/SELF_HO
 - Startup prueba PostgreSQL mediante `/ready`; liveness usa `/health` sin
   depender de la base. HTTP y River comparten ocho segundos para apagarse.
 - R2 privado es obligatorio, `R2_PUBLIC_URL` está prohibido y las migraciones
-  automáticas están desactivadas. Email permanece desactivado en la API inicial.
+  automáticas están desactivadas. Email es opcional: `ENABLE_EMAIL=false` lo mantiene desactivado; `true` despliega el flujo completo con Azure como proveedor predeterminado.
 - La región se decide con `REGION`: `southamerica-east1` (Brasil) o
   `southamerica-west1` (Chile). Neon estará en Brasil; mida latencia de los
   flujos fiscales antes de elegir región definitivamente.
@@ -198,8 +198,9 @@ emitir en PILOTO, estado, XML/PDF privados en R2 y anular. El flujo cloud no usa
 Pruebe reintentos y renovaciones **sin tráfico**, reemplazo de instancias,
 restauración y alertas por fallos HTTP, cola pendiente y errores fiscales.
 La prueba local no sustituye evidencia real en staging ni habilita por sí sola
-facturación en SIAT producción. Email sigue apagado hasta cerrar su
-[despliegue opcional](../../docs/invoice-email-cloud.md).
+facturación en SIAT producción. Para activar email con Azure o cambiar de proveedor, seguir el
+[despliegue opcional](../../docs/invoice-email-cloud.md), configurar los secretos
+y validar entrega real en staging antes de habilitarlo para clientes.
 
 Referencias: [contrato Cloud Run](https://docs.cloud.google.com/run/docs/container-contract),
 [facturación y CPU](https://docs.cloud.google.com/run/docs/configuring/billing-settings),

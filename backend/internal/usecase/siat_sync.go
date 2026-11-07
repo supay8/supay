@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -21,6 +22,8 @@ type SincronizacionOpResult struct {
 }
 
 type SincronizacionOpError struct {
+	Cause     error  `json:"-"`
+	Problem   any    `json:"problem,omitempty"`
 	Operation string `json:"operation"`
 	Error     string `json:"error"`
 }
@@ -29,10 +32,19 @@ type SincronizacionResultado struct {
 	Company     *domain.Company          `json:"company"`
 	PointOfSale *domain.PointOfSale      `json:"pos"`
 	Operations  []SincronizacionOpResult `json:"operations"`
-	Errors      []SincronizacionOpError  `json:"errors"`
+	Errors      []SincronizacionOpError  `json:"errors"
+"fmt"`
 }
 
 const catalogSyncMaxAge = 24 * time.Hour
+
+var emissionCatalogOperations = []string{"actividades", "productosServicios", "actividadesDocumentoSector", "unidadMedida", "tipoMoneda", "tipoMetodoPago", "leyendasFactura"}
+
+// A failed refresh does not erase the last confirmed snapshot. EMPTY is never
+// usable because a successful empty response has replaced the catalog itself.
+func catalogStateUsable(state *domain.CatalogSyncState, now time.Time, maxAge time.Duration) bool {
+	return state != nil && (state.Status == "SUCCESS" || state.Status == "FAILED") && state.SyncedAt != nil && now.Sub(*state.SyncedAt) <= maxAge
+}
 
 func toSincronizacionOpResult(op ports.FiscalSyncOperation, res *ports.FiscalSyncResult) SincronizacionOpResult {
 	out := SincronizacionOpResult{
@@ -267,7 +279,7 @@ func (uc *SiatUsecase) CatalogReadiness(companyID, pointOfSaleID string) (*domai
 	missing := make([]string, 0)
 	for _, operation := range required {
 		state, ok := byOperation[string(operation)]
-		if !ok || state.Status != "SUCCESS" {
+		if !ok || !catalogStateUsable(&state, time.Now(), catalogSyncMaxAge) {
 			missing = append(missing, string(operation))
 		}
 	}
@@ -305,7 +317,7 @@ func (uc *SiatUsecase) Sincronizar(ctx context.Context, companyID, posID, opRaw 
 		CodigoSistema:    codigoSistema,
 		Nit:              company.Nit,
 		CodigoSucursal:   pointOfSale.CodigoSucursal,
-		CodigoPuntoVenta: pointOfSale.CodigoPuntoVenta,
+		CodigoPuntoVenta: resolveCodigoPuntoVenta(pointOfSale),
 		Cuis:             *pointOfSale.Cuis,
 	}
 	out := &SincronizacionResultado{Company: company, PointOfSale: pointOfSale}
@@ -330,14 +342,27 @@ func (uc *SiatUsecase) Sincronizar(ctx context.Context, companyID, posID, opRaw 
 		result, err := svc.Synchronize(ctx, req, op)
 		if err != nil {
 			_ = uc.saveSyncState(domain.CatalogSyncState{CompanyID: company.ID, PointOfSaleID: pointOfSale.ID, Operation: string(op), Status: "FAILED", Error: err.Error()})
-			out.Errors = append(out.Errors, SincronizacionOpError{Operation: string(op), Error: err.Error()})
+			out.Errors = append(out.Errors, SincronizacionOpError{Operation: string(op), Error: err.Error(), Cause: err})
 			continue
 		}
 		if perr := uc.PersistSincronizacionAt(company.ID, pointOfSale.ID, op, &result); perr != nil {
-			out.Errors = append(out.Errors, SincronizacionOpError{Operation: string(op), Error: "persistencia: " + perr.Error()})
+			out.Errors = append(out.Errors, SincronizacionOpError{Operation: string(op), Error: "No se pudo guardar el catálogo sincronizado", Cause: perr})
 		}
 		out.Operations = append(out.Operations, toSincronizacionOpResult(op, &result))
 	}
 
 	return out, nil
+}
+
+// RefreshCatalog is the narrow preparation port. A transport success or an
+// empty catalog is not enough to authorize emission.
+func (uc *SiatUsecase) RefreshCatalog(ctx context.Context, companyID, posID, op string) error {
+	result, err := uc.Sincronizar(ctx, companyID, posID, op)
+	if err != nil {
+		return err
+	}
+	if result == nil || len(result.Operations) != 1 || result.Operations[0].Status != "SUCCESS" {
+		return &domain.OperationError{Cause: domain.NewConflictError("sincronización incompleta"), Reason: "CATALOG_NOT_READY", Operation: op, Field: "catalogs." + op, Message: fmt.Sprintf("El catálogo %s no quedó listo después de la sincronización automática (sin datos o sin confirmación).", op), Action: "Revise el resultado de la sincronización y las habilitaciones del contribuyente; el backend volverá a intentarlo."}
+	}
+	return nil
 }

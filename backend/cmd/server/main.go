@@ -37,11 +37,15 @@ func run() (err error) {
 	}
 	defer func() { err = errors.Join(err, application.Close()) }()
 
+	// Web-only installs also maintain prerequisites. On-demand preparation
+	// still works if the scheduler is disabled or the process was asleep.
+	if cfg.RunMode.RunsAPI() || cfg.RunMode.RunsWorker() {
+		stopMaintenance := app.StartMaintenanceScheduler(ctx, application.MaintenanceService(), cfg.Maintenance)
+		defer stopMaintenance()
+	}
 	if cfg.RunMode.RunsWorker() {
 		stopContingency := app.StartContingencyRecovery(ctx, application.ContingencyRecovery())
 		defer stopContingency()
-		stopMaintenance := app.StartMaintenanceScheduler(ctx, application.MaintenanceService(), cfg.Maintenance)
-		defer stopMaintenance()
 		stopReaper := app.StartStaleEmissionReaper(ctx, application.InvoiceRepo())
 		defer stopReaper()
 

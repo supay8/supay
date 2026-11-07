@@ -10,6 +10,7 @@ import (
 )
 
 type services struct {
+	fiscalReadiness     *usecase.FiscalReadinessService
 	contingencyRecovery *usecase.ContingencyRecoveryService
 	// Usecases
 	companyUsecase     *usecase.CompanyUsecase
@@ -44,6 +45,8 @@ func configureServices(c *App) {
 	c.customerUsecase = usecase.NewCustomerUsecase(c.customerRepo)
 	c.credentialService = usecase.NewCredentialService(c.pointOfSaleRepo, c.cufdRepo, c.fiscalService, c.cfg.SiatInfra.Modalidad)
 	c.credentialService.SetProvider(c.siatProvider)
+	renewalGuard := postgres.NewFiscalRenewalGuard(c.db)
+	c.credentialService.SetRenewalGuard(renewalGuard, c.pointOfSaleRepo)
 
 	c.credentialService.SetRenewalPolicy(
 		c.cfg.Maintenance.CuisRenewalLead,
@@ -92,6 +95,11 @@ func configureServices(c *App) {
 		c.invoiceRepo, c.siatProvider,
 	)
 	c.siatUsecase.SetFileService(c.invoiceFileService)
+	c.fiscalReadiness = usecase.NewFiscalReadinessService(c.companyRepo, c.pointOfSaleRepo, c.cufdRepo, c.syncStateRepo, c.credentialService, c.siatUsecase, renewalGuard, c.cfg.Maintenance.CufdRenewalLead)
+	c.fiscalReadiness.SetCuisPolicy(c.cfg.Maintenance.CuisRenewalLead, c.cfg.Maintenance.CuisFallbackValidity)
+	c.fiscalReadiness.SetMetrics(c.maintenanceMetrics)
+	c.invoiceUsecase.SetFiscalReadiness(c.fiscalReadiness)
+	c.maintenanceService.SetFiscalPreparation(c.fiscalReadiness)
 	c.contingencyRecovery = usecase.NewContingencyRecoveryService(postgres.NewPostgresContingencyRecoveryRepository(c.db), c.invoiceUsecase, c.siatUsecase, c.credentialService)
 	if c.cfg.InvoiceEmail.Enabled {
 		c.siatUsecase.SetEmailDispatcher(c.emailDispatcher)

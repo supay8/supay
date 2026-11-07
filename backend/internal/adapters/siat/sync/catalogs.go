@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"fmt"
+	"github.com/brandsrx/supay/internal/domain"
 	"reflect"
 	"strconv"
 	"strings"
@@ -482,7 +483,7 @@ func (s *Service) sincronizarVerificarComunicacion(ctx context.Context) (*Respue
 }
 
 func errSincronizacionRechazada(op SincronizacionOp) error {
-	return fmt.Errorf("siat sincronizar %s: operación rechazada por el SIAT", op)
+	return &domain.OperationError{Cause: &domain.SiatRejectionError{Operation: string(op)}, Reason: "SIAT_SYNC_REJECTED", Operation: string(op), Message: fmt.Sprintf("El SIAT rechazó la sincronización de %s. La respuesta del servicio no incluye un código ni una descripción del motivo.", op), Action: "Verifique la vigencia de las credenciales, el CUIS y la configuración de ambiente y sistema. Conserve la referencia de diagnóstico; la causa específica no fue informada por el SIAT."}
 }
 
 func parseCodigoInt(raw string) int {

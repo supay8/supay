@@ -52,6 +52,7 @@ func (uc *SiatUsecase) SolicitarCUFD(ctx context.Context, companyID, posID strin
 // SetupResultado es la respuesta de POST /setup: credenciales resueltas,
 // resultado de la sincronización y readiness final.
 type SetupResultado struct {
+	RequestID string `json:"requestId,omitempty"`
 	// Cuis es la respuesta del SIAT solo cuando se solicitó uno nuevo;
 	// nil cuando el punto de venta ya tenía CUIS.
 	Cuis       *ports.CuisResult        `json:"cuis,omitempty"`

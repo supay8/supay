@@ -108,7 +108,7 @@ case "$*" in
  'run services describe supay-email-worker '*) echo https://worker.run.app ;;
  'run services describe '*) echo https://service.run.app ;;
  'run services replace '*email-worker.yaml*) if [ "${FAIL_WORKER:-0}" = 1 ]; then exit 1; fi ;;
- 'scheduler jobs describe '*) echo ENABLED ;;
+ 'scheduler jobs describe '*) if [ "${PAUSED_SCHEDULER:-0}" = 1 ]; then echo PAUSED; else echo ENABLED; fi ;;
  'run jobs execute '*) if [ "${FAIL_MIGRATE:-0}" = 1 ]; then exit 1; fi ;;
 esac
 ''')
@@ -175,6 +175,31 @@ esac
         self.assertNotEqual(result.returncode, 0)
         calls = (self.work / "gcloud.log").read_text()
         self.assertNotIn("run services replace " + str(self.work / "rendered/service.yaml"), calls)
+
+
+    def test_email_bootstrap_grants_worker_secrets_and_task_identity(self):
+        self.mock_gcloud()
+        result = subprocess.run([str(ROOT / "bootstrap-gcp.sh")], env=dict(self.env, ENABLE_EMAIL="true"), capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = (self.work / "gcloud.log").read_text()
+        self.assertIn("services enable cloudtasks.googleapis.com cloudscheduler.googleapis.com", calls)
+        self.assertIn("tasks queues update invoice-emails", calls)
+        self.assertIn("--role roles/cloudtasks.enqueuer", calls)
+        self.assertIn("service-123456789@gcp-sa-cloudtasks.iam.gserviceaccount.com", calls)
+        smtp_grants = [line for line in calls.splitlines() if "secrets add-iam-policy-binding supay-smtp-" in line]
+        self.assertEqual(len(smtp_grants), 2)
+        for grant in smtp_grants:
+            self.assertIn("--member serviceAccount:supay-email-worker@", grant)
+            self.assertNotIn("--member serviceAccount:supay-runtime@", grant)
+
+    def test_enabling_email_resumes_previously_paused_recovery(self):
+        self.assertEqual(self.render(ENABLE_EMAIL="true", EMAIL_WORKER_URL="https://worker.run.app",
+                                    EMAIL_FROM="invoices@example.com").returncode, 0)
+        self.mock_gcloud()
+        result = subprocess.run([str(ROOT / "deploy.sh")], env=dict(self.env, PAUSED_SCHEDULER="1"), capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = (self.work / "gcloud.log").read_text()
+        self.assertIn("scheduler jobs resume supay-email-dispatcher", calls)
 
 
 

@@ -2,7 +2,9 @@ package siat
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"github.com/brandsrx/supay/internal/domain"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -264,8 +266,10 @@ func TestServiceSincronizarRechazado(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected rejection error, got nil")
 	}
-	if !strings.Contains(err.Error(), "rechazada") {
-		t.Fatalf("expected rejection error message, got: %v", err)
+	var diagnostic *domain.OperationError
+	var rejection *domain.SiatRejectionError
+	if !errors.As(err, &diagnostic) || diagnostic.Reason != "SIAT_SYNC_REJECTED" || diagnostic.Operation != "tipoPuntoVenta" || !errors.As(err, &rejection) || !strings.Contains(err.Error(), "no incluye un código") {
+		t.Fatalf("missing truthful sync diagnostic: %v", err)
 	}
 }
 

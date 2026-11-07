@@ -105,6 +105,11 @@ func (uc *InvoiceUsecase) ProcessEmission(ctx context.Context, tenantID, id stri
 		inv.ContingencyEventId = &active.ID
 		inv.EmissionType = "OFFLINE"
 	} else if inv.Archivo == "" {
+		if uc.fiscalReadiness != nil {
+			if err := uc.fiscalReadiness.EnsureReady(ctx, tenantID, inv.PointOfSaleId); err != nil {
+				return nil, err
+			}
+		}
 		if err := uc.prepareCredentialsForEmission(ctx, inv); err != nil {
 			return nil, err
 		}

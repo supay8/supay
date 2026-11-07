@@ -94,6 +94,7 @@ type EmisionBootstrapResult struct {
 // SincronizacionResumen es la respuesta pública del POST de sincronización:
 // solo estado del proceso, sin ítems de catálogo.
 type SincronizacionResumen struct {
+	RequestID     string                   `json:"requestId,omitempty"`
 	Success       bool                     `json:"success"`
 	CompanyID     string                   `json:"companyId"`
 	PointOfSaleID string                   `json:"posId"`

@@ -16,6 +16,7 @@ import (
 )
 
 type InvoiceUsecase struct {
+	fiscalReadiness      ports.FiscalReadiness
 	invoiceRepo          ports.InvoiceRepository
 	syncStateRepo        ports.CatalogSyncStateRepository
 	customerRepo         ports.CustomerRepository
@@ -35,6 +36,8 @@ type InvoiceUsecase struct {
 	emailDispatcher      ports.InvoiceEmailTaskDispatcher
 	allowCustomIssueDate bool
 }
+
+func (uc *InvoiceUsecase) SetFiscalReadiness(r ports.FiscalReadiness) { uc.fiscalReadiness = r }
 
 func (uc *InvoiceUsecase) SetFileService(files *InvoiceFileService) { uc.fileService = files }
 
@@ -378,7 +381,7 @@ func (uc *InvoiceUsecase) Create(ctx context.Context, req CreateInvoiceRequest) 
 		return nil, domain.NewNotFoundError("empresa no encontrada")
 	}
 
-	if err := uc.ensureCatalogReadiness(req.CompanyId, req.PointOfSaleId); err != nil {
+	if err := uc.prepareFiscalReadiness(ctx, req.CompanyId, req.PointOfSaleId); err != nil {
 		return nil, err
 	}
 
@@ -681,12 +684,27 @@ func (uc *InvoiceUsecase) ensureCatalogReadiness(companyID, pointOfSaleID string
 		return fmt.Errorf("no se pudo verificar readiness de catálogos: %w", err)
 	}
 	ready := make(map[string]bool, len(states))
+	diagnostic := make(map[string]string, len(states))
 	for _, state := range states {
-		ready[state.Operation] = state.Status == "SUCCESS" && state.SyncedAt != nil && time.Since(*state.SyncedAt) <= catalogSyncMaxAge
+		ready[state.Operation] = catalogStateUsable(state, time.Now(), catalogSyncMaxAge)
+		switch {
+		case state.Status == "EMPTY":
+			diagnostic[state.Operation] = "la sincronización no obtuvo registros"
+		case state.Status != "SUCCESS":
+			diagnostic[state.Operation] = "el último intento de sincronización no fue exitoso"
+		case state.SyncedAt == nil:
+			diagnostic[state.Operation] = "no tiene fecha de sincronización confirmada"
+		case time.Since(*state.SyncedAt) > catalogSyncMaxAge:
+			diagnostic[state.Operation] = "su última sincronización exitosa tiene más de 24 horas"
+		}
 	}
-	for _, required := range []string{"actividades", "productosServicios", "actividadesDocumentoSector", "unidadMedida", "tipoMoneda", "tipoMetodoPago", "leyendasFactura"} {
+	for _, required := range emissionCatalogOperations {
 		if !ready[required] {
-			return domain.NewConflictError(fmt.Sprintf("catálogos SIAT incompletos; sincronice %s antes de crear la factura", required))
+			explanation := diagnostic[required]
+			if explanation == "" {
+				explanation = "no se ha sincronizado para este punto de venta"
+			}
+			return &domain.OperationError{Cause: domain.NewConflictError("catálogos SIAT incompletos"), Reason: "CATALOG_NOT_READY", Operation: "invoice.create", Field: "catalogs." + required, Message: fmt.Sprintf("No se puede crear la factura: el catálogo %s no está listo porque %s.", required, explanation), Action: "Sincronice el catálogo indicado para este punto de venta y revise sus observaciones si el SIAT lo rechaza."}
 		}
 	}
 	return nil
@@ -875,4 +893,19 @@ func (uc *InvoiceUsecase) resolveDocumentoSector(companyID, actividad string) (i
 		return found, nil
 	}
 	return 0, domain.NewConflictError(fmt.Sprintf("la actividad %s no tiene documento-sector sincronizado; sincronice actividadesDocumentoSector", actividad))
+}
+
+func (uc *InvoiceUsecase) prepareFiscalReadiness(ctx context.Context, companyID, posID string) error {
+	if uc.fiscalReadiness != nil {
+		active, err := uc.activeContingency(ctx, posID)
+		if err != nil {
+			return err
+		}
+		if active == nil {
+			if err := uc.fiscalReadiness.EnsureReady(ctx, companyID, posID); err != nil {
+				return err
+			}
+		}
+	}
+	return uc.ensureCatalogReadiness(companyID, posID)
 }

@@ -296,6 +296,8 @@ func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
 		deliveryHttp.RespondError(w, err)
 		return
 	}
+	res.RequestID = w.Header().Get("X-Request-ID")
+	describeSyncFailures(w, res.Errors)
 	deliveryHttp.WriteJSON(w, http.StatusOK, res)
 }
 
@@ -317,6 +319,8 @@ func (h *handler) sincronizar(w http.ResponseWriter, r *http.Request) {
 		slog.Error("error en sincronización de catálogos", "error", err)
 	}
 	resumen := h.siatUC.BuildSincronizacionResumen(companyID, posID, res)
+	resumen.RequestID = w.Header().Get("X-Request-ID")
+	describeSyncFailures(w, resumen.Errors)
 	status := http.StatusOK
 	if !resumen.Success && err != nil {
 		status = http.StatusForbidden
@@ -489,4 +493,18 @@ func (h *handler) downloadPDF(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"factura-%s.pdf\"", invoiceID))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
+}
+
+func describeSyncFailures(w http.ResponseWriter, failures []usecase.SincronizacionOpError) {
+	for i := range failures {
+		failure := &failures[i]
+		cause := failure.Cause
+		if cause == nil {
+			cause = domain.NewConflictError(failure.Error)
+		}
+		problem := deliveryHttp.DescribeError(w, cause)
+		problem.Operation = failure.Operation
+		failure.Error = problem.Message
+		failure.Problem = problem
+	}
 }

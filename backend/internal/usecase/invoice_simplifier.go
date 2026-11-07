@@ -139,7 +139,7 @@ func (s *InvoiceRequestSimplifier) Simplify(ctx context.Context, input MinimalIn
 	if err != nil {
 		return nil, domain.NewNotFoundError("empresa no encontrada")
 	}
-	if err := s.uc.ensureCatalogReadiness(company.ID, pos.ID); err != nil {
+	if err := s.uc.prepareFiscalReadiness(ctx, company.ID, pos.ID); err != nil {
 		return nil, err
 	}
 

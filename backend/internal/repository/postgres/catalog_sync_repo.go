@@ -19,13 +19,17 @@ func NewPostgresCatalogSyncStateRepository(db *gorm.DB) ports.CatalogSyncStateRe
 // una sola sentencia (ON CONFLICT sobre la unicidad company+pos+operación).
 func (r *PostgresCatalogSyncStateRepository) Upsert(state domain.CatalogSyncState) error {
 	row := models.CatalogSyncState{ID: uuid.NewString(), CompanyId: state.CompanyID, PointOfSaleId: state.PointOfSaleID, Operation: state.Operation, Status: state.Status, RowsSaved: state.RowsSaved, SyncedAt: state.SyncedAt, Error: state.Error}
+	updates := clause.AssignmentColumns([]string{"status", "rows_saved", "synced_at", "error", "updated_at"})
+	if state.Status == "FAILED" {
+		updates = clause.Assignments(map[string]any{"status": state.Status, "rows_saved": state.RowsSaved, "error": state.Error, "updated_at": gorm.Expr("NOW()"), "synced_at": gorm.Expr("CASE WHEN catalog_sync_states.status IN ('SUCCESS', 'FAILED') THEN catalog_sync_states.synced_at ELSE NULL END")})
+	}
 	return repositoryError(r.db.Clauses(clause.OnConflict{
 		Columns: []clause.Column{
 			{Name: "tenant_id"},
 			{Name: "point_of_sale_id"},
 			{Name: "operation"},
 		},
-		DoUpdates: clause.AssignmentColumns([]string{"status", "rows_saved", "synced_at", "error", "updated_at"}),
+		DoUpdates: updates,
 	}).Create(&row).Error)
 }
 

@@ -20,7 +20,7 @@ class CloudRunReleaseTests(unittest.TestCase):
                         APP_HOST="app.example.com", API_HOST="api.example.com",
                         OUTPUT_DIR=str(self.work / "rendered"), ENABLE_EMAIL="false",
                         SERVICE_NAME="supay-api", MAX_INSTANCES="3", INGRESS="all")
-        for key in ("IMAGE", "PROVISIONING_SERVICE_ACCOUNT", "R2_BUCKET"):
+        for key in ("IMAGE", "PROVISIONING_SERVICE_ACCOUNT", "R2_BUCKET", "EMAIL_PROVIDER", "SMTP_HOST", "SMTP_PORT", "SMTP_AUTH"):
             self.env.pop(key, None)
 
     def render(self, **overrides):
@@ -68,6 +68,31 @@ class CloudRunReleaseTests(unittest.TestCase):
         self.assertEqual(self.render().returncode, 0)
         self.assertFalse((self.work / "rendered/email-worker.yaml").exists())
 
+    def test_email_defaults_to_azure_and_enables_api_publishing(self):
+        result = self.render(ENABLE_EMAIL="true", EMAIL_WORKER_URL="https://worker.run.app",
+                             EMAIL_FROM="invoices@example.com")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        worker = yaml.safe_load((self.work / "rendered/email-worker.yaml").read_text())
+        env = {entry["name"]: entry.get("value") for entry in worker["spec"]["template"]["spec"]["containers"][0]["env"]}
+        self.assertEqual(env["EMAIL_PROVIDER"], "azure")
+        self.assertEqual(env["SMTP_HOST"], "smtp.azurecomm.net")
+        self.assertEqual(env["SMTP_PORT"], "587")
+        service = yaml.safe_load((self.work / "rendered/service.yaml").read_text())
+        env = {entry["name"]: entry.get("value") for entry in service["spec"]["template"]["spec"]["containers"][0]["env"]}
+        self.assertEqual(env["INVOICE_EMAIL_ENABLED"], "true")
+        self.assertEqual(env["EMAIL_WORKER_URL"], "https://worker.run.app")
+
+    def test_azure_rejects_incompatible_protocol_and_unknown_provider(self):
+        for override in ({"EMAIL_PROVIDER": "azure", "SMTP_AUTH": "plain"},
+                         {"EMAIL_PROVIDER": "azure", "SMTP_PORT": "465"},
+                         {"EMAIL_PROVIDER": "azure", "SMTP_HOST": "smtp.foreign.example"},
+                         {"EMAIL_PROVIDER": "typo"},
+                         {"EMAIL_WORKER_URL": "http://worker.run.app"}):
+            env = dict(ENABLE_EMAIL="true", EMAIL_WORKER_URL="https://worker.run.app", EMAIL_FROM="invoices@example.com")
+            env.update(override)
+            with self.subTest(override=override):
+                self.assertNotEqual(self.render(**env).returncode, 0)
+
     def mock_gcloud(self):
         executable = self.work / "gcloud"
         executable.write_text('''#!/bin/sh
@@ -75,9 +100,15 @@ printf '%s\\n' "$*" >> "$GCLOUD_TEST_LOG"
 case "$*" in
  'config get-value account') echo test@example.com ;;
  'config get-value project') echo supay-test ;;
+ 'secrets versions list supay-smtp-password '*) if [ "${MISSING_SMTP:-0}" = 1 ]; then exit 1; fi; echo projects/test/secrets/test/versions/1 ;;
  'secrets versions list '*) echo projects/test/secrets/test/versions/1 ;;
  'secrets get-iam-policy '*) echo roles/secretmanager.secretAccessor ;;
+ 'projects describe '*) echo 123456789 ;;
+ 'run services get-iam-policy supay-email-worker '*) echo '{"bindings":[{"role":"roles/run.invoker","members":["allUsers","allAuthenticatedUsers"]}]}' ;;
+ 'run services describe supay-email-worker '*) echo https://worker.run.app ;;
  'run services describe '*) echo https://service.run.app ;;
+ 'run services replace '*email-worker.yaml*) if [ "${FAIL_WORKER:-0}" = 1 ]; then exit 1; fi ;;
+ 'scheduler jobs describe '*) echo ENABLED ;;
  'run jobs execute '*) if [ "${FAIL_MIGRATE:-0}" = 1 ]; then exit 1; fi ;;
 esac
 ''')
@@ -107,6 +138,44 @@ esac
         self.assertLess(calls.index("run services replace"), calls.index("run services add-iam-policy-binding"))
         self.assertIn("supay-migration-database-url", calls)
         self.assertNotIn("supay-backend-secret", calls)
+
+    def test_email_release_deploys_private_worker_and_recovery_before_api(self):
+        self.assertEqual(self.render(ENABLE_EMAIL="true", EMAIL_WORKER_URL="https://worker.run.app",
+                                    EMAIL_FROM="invoices@example.com").returncode, 0)
+        self.mock_gcloud()
+        result = subprocess.run([str(ROOT / "deploy.sh")], env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = (self.work / "gcloud.log").read_text()
+        worker = calls.index("run services replace " + str(self.work / "rendered/email-worker.yaml"))
+        api = calls.index("run services replace " + str(self.work / "rendered/service.yaml"))
+        self.assertLess(calls.index("run jobs execute supay-migrate"), worker)
+        self.assertLess(worker, calls.index("run jobs replace " + str(self.work / "rendered/email-dispatcher-job.yaml")))
+        self.assertLess(calls.index("scheduler jobs update http supay-email-dispatcher"), api)
+        self.assertIn("remove-iam-policy-binding supay-email-worker --member allUsers", calls)
+        self.assertIn("remove-iam-policy-binding supay-email-worker --member allAuthenticatedUsers", calls)
+        self.assertNotIn("add-iam-policy-binding supay-email-worker --member allUsers", calls)
+        self.assertIn("supay-email-tasks@supay-test.iam.gserviceaccount.com", calls)
+        self.assertIn("--oauth-service-account-email=supay-scheduler@", calls)
+
+    def test_missing_smtp_secret_blocks_release_before_migration(self):
+        self.assertEqual(self.render(ENABLE_EMAIL="true", EMAIL_WORKER_URL="https://worker.run.app",
+                                    EMAIL_FROM="invoices@example.com").returncode, 0)
+        self.mock_gcloud()
+        result = subprocess.run([str(ROOT / "deploy.sh")], env=dict(self.env, MISSING_SMTP="1"), capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        calls = (self.work / "gcloud.log").read_text()
+        self.assertNotIn("run jobs replace", calls)
+        self.assertNotIn("run services replace", calls)
+
+    def test_failed_email_worker_never_enables_email_in_api(self):
+        self.assertEqual(self.render(ENABLE_EMAIL="true", EMAIL_WORKER_URL="https://worker.run.app",
+                                    EMAIL_FROM="invoices@example.com").returncode, 0)
+        self.mock_gcloud()
+        result = subprocess.run([str(ROOT / "deploy.sh")], env=dict(self.env, FAIL_WORKER="1"), capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        calls = (self.work / "gcloud.log").read_text()
+        self.assertNotIn("run services replace " + str(self.work / "rendered/service.yaml"), calls)
+
 
 
 if __name__ == "__main__":

@@ -57,6 +57,15 @@ do
     --role roles/secretmanager.secretAccessor >/dev/null
 done
 
+case "${ENABLE_EMAIL:-false}" in
+  true)
+    script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+    "$script_dir/bootstrap-email.sh"
+    ;;
+  false) ;;
+  *) printf 'ENABLE_EMAIL must be true or false\n' >&2; exit 1 ;;
+esac
+
 printf '%s\n' \
   'Secret containers and runtime IAM are ready.' \
   'Add secret values with: printf %s "$VALUE" | gcloud secrets versions add SECRET --data-file=-'

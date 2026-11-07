@@ -16,6 +16,17 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 : "${PROVISIONING_SERVICE_ACCOUNT:=supay-cloud@$PROJECT_ID.iam.gserviceaccount.com}"
 : "${R2_BUCKET:=supay-beta-private}"
 : "${ENABLE_EMAIL:=false}"
+: "${EMAIL_PROVIDER:=}"
+# Preserve deployments that already supplied a custom SMTP endpoint.
+if [ -z "$EMAIL_PROVIDER" ]; then
+  if [ -n "${SMTP_HOST:-}" ] && [ "$SMTP_HOST" != smtp.azurecomm.net ]; then
+    EMAIL_PROVIDER=smtp
+  else
+    EMAIL_PROVIDER=azure
+  fi
+fi
+: "${SMTP_PORT:=587}"
+: "${SMTP_AUTH:=auto}"
 : "${OUTPUT_DIR:=$script_dir/rendered}"
 : "${IMAGE:=$REGION-docker.pkg.dev/$PROJECT_ID/supay/backend:$TAG}"
 
@@ -25,7 +36,11 @@ esac
 case "$ENABLE_EMAIL" in
   true)
     : "${EMAIL_WORKER_URL:?EMAIL_WORKER_URL is required when ENABLE_EMAIL=true}"
-    : "${SMTP_HOST:?SMTP_HOST is required when ENABLE_EMAIL=true}"
+    if [ "$EMAIL_PROVIDER" = azure ]; then
+      : "${SMTP_HOST:=smtp.azurecomm.net}"
+    else
+      : "${SMTP_HOST:?SMTP_HOST is required with EMAIL_PROVIDER=smtp}"
+    fi
     : "${EMAIL_FROM:?EMAIL_FROM is required when ENABLE_EMAIL=true}"
     ;;
   false) ;;
@@ -36,6 +51,7 @@ export PROJECT_ID PROJECT_NUMBER REGION TAG IMAGE AUTH_HOST APP_HOST API_HOST R2
 export EMAIL_WORKER_URL="${EMAIL_WORKER_URL-}"
 export SMTP_HOST="${SMTP_HOST-}"
 export EMAIL_FROM="${EMAIL_FROM-}"
+export EMAIL_PROVIDER SMTP_PORT SMTP_AUTH ENABLE_EMAIL
 
 # Validate before substituting into YAML, including quoted values. No cloud
 # credentials are needed to render and verify a release locally or in CI.
@@ -68,10 +84,29 @@ if not re.fullmatch(r"[a-z0-9][a-z0-9./_-]+(?::[A-Za-z0-9_.-]+|@sha256:[a-f0-9]{
 for name in ("EMAIL_WORKER_URL", "SMTP_HOST", "EMAIL_FROM"):
     if any(ord(c) < 32 or c in chr(34) + chr(92) for c in os.environ[name]):
         raise SystemExit(f"invalid {name}")
+if os.environ["EMAIL_PROVIDER"] not in ("azure", "smtp"):
+    raise SystemExit("EMAIL_PROVIDER must be azure or smtp")
+if os.environ["SMTP_AUTH"] not in ("auto", "plain", "login"):
+    raise SystemExit("SMTP_AUTH must be auto, plain or login")
+if not re.fullmatch(r"[0-9]+", os.environ["SMTP_PORT"]) or not 1 <= int(os.environ["SMTP_PORT"]) <= 65535:
+    raise SystemExit("invalid SMTP_PORT")
+if os.environ["ENABLE_EMAIL"] == "true":
+    from email.utils import parseaddr
+    from urllib.parse import urlparse
+    worker = urlparse(os.environ["EMAIL_WORKER_URL"])
+    if worker.scheme != "https" or not worker.hostname or worker.username or worker.query or worker.fragment or worker.path not in ("", "/"):
+        raise SystemExit("EMAIL_WORKER_URL must be the HTTPS origin of the worker")
+    if not re.fullmatch(hostname, os.environ["SMTP_HOST"]):
+        raise SystemExit("invalid SMTP_HOST")
+    name, address = parseaddr(os.environ["EMAIL_FROM"])
+    if name or address != os.environ["EMAIL_FROM"] or "@" not in address:
+        raise SystemExit("EMAIL_FROM must be a verified sender address")
+    if os.environ["EMAIL_PROVIDER"] == "azure" and (os.environ["SMTP_HOST"] != "smtp.azurecomm.net" or os.environ["SMTP_PORT"] != "587" or os.environ["SMTP_AUTH"] not in ("auto", "login")):
+        raise SystemExit("Azure requires smtp.azurecomm.net:587 with LOGIN and STARTTLS")
 PY
 
 mkdir -p "$OUTPUT_DIR"
-vars='${PROJECT_ID} ${PROJECT_NUMBER} ${REGION} ${TAG} ${IMAGE} ${AUTH_HOST} ${APP_HOST} ${API_HOST} ${R2_BUCKET} ${SERVICE_NAME} ${MAX_INSTANCES} ${INGRESS} ${PROVISIONING_SERVICE_ACCOUNT} ${EMAIL_WORKER_URL} ${SMTP_HOST} ${EMAIL_FROM}'
+vars='${PROJECT_ID} ${PROJECT_NUMBER} ${REGION} ${TAG} ${IMAGE} ${AUTH_HOST} ${APP_HOST} ${API_HOST} ${R2_BUCKET} ${SERVICE_NAME} ${MAX_INSTANCES} ${INGRESS} ${PROVISIONING_SERVICE_ACCOUNT} ${EMAIL_WORKER_URL} ${SMTP_HOST} ${EMAIL_FROM} ${EMAIL_PROVIDER} ${SMTP_PORT} ${SMTP_AUTH} ${ENABLE_EMAIL}'
 
 render() {
   input=$1
@@ -121,7 +156,7 @@ required = {
     "DEPLOYMENT_MODE": "cloud",
     "AUTO_MIGRATE": "false",
     "STORAGE_DRIVER": "r2",
-    "INVOICE_EMAIL_ENABLED": "false",
+    "INVOICE_EMAIL_ENABLED": "true" if email_enabled else "false",
     "RUN_MODE": "both",
     "CLOUD_METRICS_ENABLED": "false",
 }
@@ -148,6 +183,16 @@ if command != ["/app/supay-migrate"]:
 
 if email_enabled and not {"email-worker.yaml", "email-dispatcher-job.yaml"}.issubset(docs):
     raise SystemExit("email manifests missing")
+if email_enabled:
+    worker = docs["email-worker.yaml"]
+    worker_container = worker["spec"]["template"]["spec"]["containers"][0]
+    worker_env = {item["name"]: item.get("value") for item in worker_container["env"]}
+    if worker["metadata"]["annotations"]["run.googleapis.com/ingress"] != "internal":
+        raise SystemExit("email worker must remain private")
+    if worker_container["image"] != container["image"]:
+        raise SystemExit("email worker must use the release image")
+    if worker_env["EMAIL_WORKER_URL"] != env["EMAIL_WORKER_URL"]:
+        raise SystemExit("worker audience and publisher URL must agree")
 if not email_enabled and ({"email-worker.yaml", "email-dispatcher-job.yaml"} & set(docs)):
     raise SystemExit("email manifests rendered while email is disabled")
 

@@ -42,7 +42,17 @@ spec:
             - name: CLOUD_METRICS_ENABLED
               value: "false"
             - name: INVOICE_EMAIL_ENABLED
-              value: "false"
+              value: "${ENABLE_EMAIL}"
+            - name: GOOGLE_CLOUD_PROJECT
+              value: "${PROJECT_ID}"
+            - name: CLOUD_TASKS_LOCATION
+              value: "${REGION}"
+            - name: CLOUD_TASKS_INVOICE_EMAIL_QUEUE
+              value: invoice-emails
+            - name: EMAIL_WORKER_URL
+              value: "${EMAIL_WORKER_URL}"
+            - name: CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL
+              value: supay-email-tasks@${PROJECT_ID}.iam.gserviceaccount.com
             - name: AUTO_MIGRATE
               value: "false"
             - name: STORAGE_DRIVER

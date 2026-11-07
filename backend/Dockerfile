@@ -14,6 +14,7 @@ WORKDIR /app
 COPY --from=builder /app/supay /app/supay
 COPY --from=builder /app/supay-migrate /app/supay-migrate
 COPY --from=builder /app/supay-email-dispatcher /app/supay-email-dispatcher
+COPY --from=builder /app/third_party /app/licenses
 # Storage dir for the self-hosted STORAGE_DRIVER=local path.
 RUN addgroup -g 10001 supay && adduser -D -u 10001 -G supay supay \
     && mkdir -p /app/storage/pdfs /app/data/files \

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -54,6 +55,19 @@ func configureRouter(c *App) {
 
 	deliveryHttp.SetVerifyAPIKey(postgres.VerifyKey)
 	c.authOptions.SignedDownload = c.signedDownloadHandler()
+	c.authOptions.Readiness = func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		db, err := c.db.DB()
+		if err == nil {
+			err = db.PingContext(ctx)
+		}
+		if err != nil {
+			deliveryHttp.WriteErrorBody(w, http.StatusServiceUnavailable, deliveryHttp.CodeInternal, "base de datos no disponible")
+			return
+		}
+		deliveryHttp.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	}
 
 	c.router = deliveryHttp.NewRouter(c.cfg, c.modules, c.apiKeyRepo, c.authOptions)
 }

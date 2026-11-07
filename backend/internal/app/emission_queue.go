@@ -17,6 +17,10 @@ type emissionQueueLifecycle interface {
 // graceful shutdown function. Disabled deployments keep the legacy synchronous
 // usecase path for local tooling.
 func StartEmissionQueue(parent context.Context, queue emissionQueueLifecycle, enabled bool, stopTimeout time.Duration) (func() error, error) {
+	return StartEmissionQueueWithShutdown(parent, queue, enabled, stopTimeout, context.Background())
+}
+
+func StartEmissionQueueWithShutdown(parent context.Context, queue emissionQueueLifecycle, enabled bool, stopTimeout time.Duration, shutdownCtx context.Context) (func() error, error) {
 	if !enabled || queue == nil {
 		return func() error { return nil }, nil
 	}
@@ -36,7 +40,7 @@ func StartEmissionQueue(parent context.Context, queue emissionQueueLifecycle, en
 	var stopErr error
 	return func() error {
 		once.Do(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), stopTimeout)
+			ctx, cancel := context.WithTimeout(shutdownCtx, stopTimeout)
 			defer cancel()
 			stopErr = queue.Stop(ctx)
 		})

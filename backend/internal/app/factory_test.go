@@ -92,6 +92,7 @@ func TestFactoryRejectsInvalidModesAndMissingDatabase(t *testing.T) {
 
 func TestCloudFactoryComposesWithoutExternalCalls(t *testing.T) {
 	cfg := selfHostedConfig(t)
+	cfg.CloudProvisioning = config.CloudProvisioningConfig{Audience: "https://api.example.invalid", ServiceAccount: "supay-cloud@project.iam.gserviceaccount.com"}
 	cfg.JWTSecret = ""
 	cfg.StorageDriver = "r2"
 	cfg.R2 = config.R2Config{Bucket: "test", AccessKeyID: "test", SecretAccessKey: "test", Endpoint: "https://storage.example.invalid"}

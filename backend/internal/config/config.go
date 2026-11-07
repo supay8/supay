@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -42,11 +43,12 @@ type Config struct {
 	JWTAccessTTL time.Duration
 	// BetterAuth configura la validación de los access tokens emitidos por el
 	// plugin JWT/JWKS de Better Auth. Solo se usa en DEPLOYMENT_MODE=cloud.
-	BetterAuth BetterAuthConfig
+	BetterAuth        BetterAuthConfig
+	CloudProvisioning CloudProvisioningConfig
 	// EncryptionKey es la llave maestra AES-GCM para cifrar tokens y P12 por empresa.
 	EncryptionKey        string
-	DeploymentMode       string // selfhosted | cloud
-	StorageDriver        string // none | local | r2
+	DeploymentMode       string // selfhosted (user-managed) | cloud (our Google Cloud Run service)
+	StorageDriver        string // local | r2
 	StoragePath          string // base path para driver local
 	StorageSigningSecret string
 	StoragePresignTTL    time.Duration
@@ -56,10 +58,17 @@ type Config struct {
 	Maintenance          MaintenanceConfig
 	Queue                QueueConfig
 	InvoiceEmail         InvoiceEmailConfig
+	CloudMetricsEnabled  bool
 }
 
-// RunMode controls which long-lived components run in this process. The beta
-// defaults to both so a single dormible Cloud Run service serves HTTP and River.
+func (c Config) ShutdownTimeout() time.Duration {
+	if c.DeploymentMode == "cloud" {
+		return 8 * time.Second // leave room before Cloud Run's forced termination
+	}
+	return 30 * time.Second
+}
+
+// RunMode controls which components run, independently from deployment mode.
 type RunMode string
 
 const (
@@ -95,6 +104,11 @@ type BetterAuthConfig struct {
 	HTTPTimeout  time.Duration
 }
 
+type CloudProvisioningConfig struct {
+	Audience       string
+	ServiceAccount string
+}
+
 // SiatInfraConfig retiene solo infra compartida, sin credenciales por empresa.
 type SiatInfraConfig struct {
 	BaseURL        string
@@ -106,7 +120,7 @@ type SiatInfraConfig struct {
 	Modalidad      int // default fallback, override por certificado/empresa
 }
 
-// R2Config agrupa credenciales de Cloudflare R2 (solo en modo cloud + r2).
+// R2Config is required in cloud and optional for self-hosted installations.
 type R2Config struct {
 	AccountID       string
 	AccessKeyID     string
@@ -350,8 +364,13 @@ func Load() Config {
 			JWKSCacheTTL: parseDuration(getEnv("BETTER_AUTH_JWKS_CACHE_TTL", "1h"), time.Hour),
 			HTTPTimeout:  parseDuration(getEnv("BETTER_AUTH_HTTP_TIMEOUT", "5s"), 5*time.Second),
 		},
-		EncryptionKey:        encryptionKey,
-		DeploymentMode:       deploymentMode,
+		EncryptionKey:       encryptionKey,
+		DeploymentMode:      deploymentMode,
+		CloudMetricsEnabled: parseBoolEnv("CLOUD_METRICS_ENABLED", false),
+		CloudProvisioning: CloudProvisioningConfig{
+			Audience:       strings.TrimSpace(os.Getenv("CLOUD_PROVISIONING_AUDIENCE")),
+			ServiceAccount: strings.TrimSpace(os.Getenv("CLOUD_PROVISIONING_SERVICE_ACCOUNT")),
+		},
 		StorageDriver:        storageDriver,
 		StoragePath:          storagePath,
 		StorageSigningSecret: os.Getenv("STORAGE_SIGNING_SECRET"),
@@ -414,6 +433,9 @@ func (c Config) ValidateStorage() error {
 	if c.DeploymentMode == "cloud" && c.StorageDriver != "r2" {
 		return fmt.Errorf("DEPLOYMENT_MODE=cloud requiere STORAGE_DRIVER=r2")
 	}
+	if c.DeploymentMode == "cloud" && c.R2.PublicURL != "" {
+		return fmt.Errorf("R2_PUBLIC_URL no está permitido en cloud: los artefactos fiscales deben permanecer privados")
+	}
 	switch c.StorageDriver {
 	case "local":
 		if len(c.StorageSigningSecret) < 32 {
@@ -454,6 +476,22 @@ func (c Config) ValidateAuth() error {
 	}
 	if c.BetterAuth.HTTPTimeout <= 0 || c.BetterAuth.HTTPTimeout > 30*time.Second {
 		return fmt.Errorf("BETTER_AUTH_HTTP_TIMEOUT debe estar entre 1ns y 30s")
+	}
+	return nil
+}
+
+func (c Config) ValidateCloudProvisioning() error {
+	if c.DeploymentMode != "cloud" || !c.RunMode.RunsAPI() {
+		return nil
+	}
+	u, err := url.Parse(c.CloudProvisioning.Audience)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("CLOUD_PROVISIONING_AUDIENCE debe ser una URL HTTPS del backend")
+	}
+	sa := c.CloudProvisioning.ServiceAccount
+	validAccount, _ := regexp.MatchString(`^[a-z][a-z0-9-]*@[a-z][a-z0-9-]*\.iam\.gserviceaccount\.com$`, sa)
+	if !validAccount {
+		return fmt.Errorf("CLOUD_PROVISIONING_SERVICE_ACCOUNT debe ser el email de la cuenta de servicio autorizada")
 	}
 	return nil
 }

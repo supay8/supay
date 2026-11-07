@@ -1,3 +1,9 @@
+> **Runbook histórico reemplazado.** Para nuevos despliegues use
+> [Google Cloud Run + Neon](../backend/deploy/cloudrun/README.md), que contiene
+> el contrato operativo vigente. El contenido inferior conserva decisiones beta
+> antiguas y no debe ejecutarse como guía de producción: Cloud SQL, secreto de
+> bootstrap y CPU por request ya no son la configuración de lanzamiento.
+
 # Runbook Beta — Cloud (Cloud Run + R2, beta cerrada)
 
 > Audiencia: devs/terceros que ejecutan sin asumir contexto del proyecto.

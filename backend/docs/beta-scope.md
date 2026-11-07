@@ -8,7 +8,10 @@ colateral de un cambio técnico.
 
 El camino crítico de una integración es:
 
-1. Crear el tenant con `POST /internal/companies` usando `BACKEND_SECRET`.
+1. Crear el tenant por el flujo de su modalidad: self-hosted usa
+   `POST /v1/auth/companies` con sesión JWT; nuestro cloud en Google Cloud Run
+   usa el aprovisionamiento administrativo `POST /v1/internal/companies` con
+   ID token Google. Ver [contrato cloud](better-auth-cloud.md).
 2. Conservar la API key devuelta y enviarla como `X-API-Key`.
 3. Crear una factura con `POST /v1/invoices` o crearla y emitirla de forma
    síncrona con `POST /v1/invoices/emit`.
@@ -36,7 +39,9 @@ tenant. Los fallos SIAT de perfiles experimentales son feedback de producto.
 
 ### SaaS beta
 
+- Exclusivamente nuestro servicio administrado en Google Cloud Run, con Neon externo.
 - Se despliega un único servicio con web y River juntos.
+- Usa CPU asignada fuera de requests y mínimo una instancia para los trabajos de fondo.
 - Usa `DEPLOYMENT_MODE=cloud` y almacenamiento privado Cloudflare R2.
 - `AUTO_MIGRATE=false`; un Cloud Run Job ejecuta `/app/supay-migrate` antes de
   actualizar el servicio.
@@ -51,8 +56,9 @@ tenant. Los fallos SIAT de perfiles experimentales son feedback de producto.
 - Emisión asíncrona pública con respuesta `202`.
 - Observabilidad OTel completa.
 - Migración decimal dual-write completa.
-- Aislamiento tenant total fuera del módulo de facturas.
 - Despliegue canary 90/10.
 - Operación de instalaciones self-hosted de terceros.
 
-Estos puntos pertenecen a v1.1 y no bloquean la apertura de la beta.
+Estos recortes históricos no sustituyen los criterios del
+[plan de producción](../PLAN_FIXES_4_CRITICOS_CLOUDRUN.md). El aislamiento tenant,
+la integridad fiscal y la recuperación de los flujos ofrecidos son obligatorios.

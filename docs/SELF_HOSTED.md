@@ -3,7 +3,11 @@
 ## Resumen
 
 - **selfhosted** = Bring Your Own Infra, con salida a internet (obligatorio para SIAT SOAP). `DEPLOYMENT_MODE=selfhosted` (default).
-- **cloud** = Infra administrada (R2 + DB gestionada). `DEPLOYMENT_MODE=cloud`.
+- **cloud** = exclusivamente nuestro servicio administrado en Google Cloud Run, con Neon externo y R2 privado. `DEPLOYMENT_MODE=cloud`.
+
+Una instalación que el usuario administra en su cuenta de Google Cloud, AWS,
+Azure u otro proveedor sigue usando `selfhosted`. Elegir R2 o PostgreSQL externo
+no cambia el modo y no obliga a configurar Better Auth ni servicios de Google.
 
 PDFs/XML: `STORAGE_DRIVER=local` es el default self-hosted. `r2` queda disponible como opción explícita; el SaaS cloud lo exige. La aplicación falla al arrancar si el driver elegido está incompleto.
 
@@ -11,7 +15,7 @@ PDFs/XML: `STORAGE_DRIVER=local` es el default self-hosted. `r2` queda disponibl
 
 ```bash
 cp backend/.env.example backend/.env
-# Edita backend/.env: JWT_SECRET, BACKEND_SECRET, STORAGE_SIGNING_SECRET y SIAT_*.
+# Edita backend/.env: JWT_SECRET, ENCRYPTION_KEY, STORAGE_SIGNING_SECRET y SIAT_*.
 # DATABASE_URL dentro de Compose es configurado por docker-compose.yml.
 docker compose --profile selfhosted up --build
 # o con wrapper legacy:
@@ -75,6 +79,10 @@ motivo SIAT. Cada ejecución del smoke crea una factura nueva.
 El despliegue SaaS en Cloud Run está documentado en `backend/deploy/cloudrun/README.md`; allí `DEPLOYMENT_MODE=cloud` exige R2 y las migraciones se ejecutan mediante un Job separado.
 
 ## Compose profiles
+
+El profile `cloud` se conserva por compatibilidad histórica. No representa el
+despliegue productivo administrado: para Google Cloud Run use exclusivamente
+[`backend/deploy/cloudrun/README.md`](../backend/deploy/cloudrun/README.md).
 
 - Único `docker-compose.yml` con `profiles: ["selfhosted","cloud"]`.
 - `postgres` y `api` llevan ambos profiles, comparten definición (no duplicación).

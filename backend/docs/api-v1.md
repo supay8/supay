@@ -242,5 +242,9 @@ Los nombres sectoriales dentro de `data` e `items[].data` conservan el contrato 
 Las rutas de operaciones SIAT usan `/sync`, `/events`, `/sign`, `/packages`,
 `/bulk`, `/purchases` y `/adjustments`. Se eliminaron los endpoints de borrador,
 preview y emisión por ID, junto con `/internal/companies` y `BACKEND_SECRET`.
-Para crear una empresa, use `POST /v1/auth/companies` con Bearer y después cree
-su API key en `/v1/companies/{id}/api-keys`.
+En self-hosted, cree una empresa con `POST /v1/auth/companies` usando Bearer y
+después cree su API key en `/v1/companies/{id}/api-keys`.
+En cloud, el caller administrativo usa `POST /v1/internal/companies` con un
+ID token Google de la cuenta autorizada. Este contrato interno conserva
+`auth_organization_id` y `business_name` en snake_case; no es una ruta pública
+de registro de usuarios. Consulte [el contrato cloud](better-auth-cloud.md).

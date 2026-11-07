@@ -1,9 +1,14 @@
 package http
 
 import (
+	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/jackc/pgx/v5/pgconn"
 	"log/slog"
+	"net"
 	"net/http"
 	"reflect"
 	"strings"
@@ -18,15 +23,16 @@ import (
 // programan contra estos códigos, nunca contra los mensajes: el texto puede
 // cambiar, el código no.
 const (
-	CodeValidation      = "VALIDATION_ERROR"
-	CodeNotFound        = "NOT_FOUND"
-	CodeConflict        = "CONFLICT"
-	CodeUnauthorized    = "UNAUTHORIZED"
-	CodeForbidden       = "FORBIDDEN"
-	CodeSiatRejected    = "SIAT_REJECTED"
-	CodeSiatUnavailable = "SIAT_UNAVAILABLE"
-	CodeInternal        = "INTERNAL"
-	CodeRateLimited     = "RATE_LIMITED"
+	CodeValidation       = "VALIDATION_ERROR"
+	CodeNotFound         = "NOT_FOUND"
+	CodeConflict         = "CONFLICT"
+	CodeUnauthorized     = "UNAUTHORIZED"
+	CodeForbidden        = "FORBIDDEN"
+	CodeSiatRejected     = "SIAT_REJECTED"
+	CodeSiatUnavailable  = "SIAT_UNAVAILABLE"
+	CodeInternal         = "INTERNAL"
+	CodeRateLimited      = "RATE_LIMITED"
+	CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
 )
 
 // errorDetail es un mensaje individual dentro de un error (p.ej. cada
@@ -38,6 +44,10 @@ type errorDetail struct {
 
 // errorBody es el payload estándar de error.
 type errorBody struct {
+	RequestID   string        `json:"requestId,omitempty"`
+	Reason      string        `json:"reason,omitempty"`
+	Operation   string        `json:"operation,omitempty"`
+	Retryable   bool          `json:"retryable"`
 	Code        string        `json:"code"`
 	Message     string        `json:"message"`
 	Field       string        `json:"field,omitempty"`
@@ -56,10 +66,50 @@ type errorEnvelope struct {
 // classifyError mapea cualquier error de la aplicación a su status HTTP y
 // cuerpo público. Es el ÚNICO punto de mapeo error→respuesta.
 func classifyError(err error) (int, errorBody) {
+	var contextual *domain.OperationError
+	if errors.As(err, &contextual) {
+		status, body := classifyError(contextual.Cause)
+		if contextual.Reason != "" {
+			body.Reason = contextual.Reason
+		}
+		if contextual.Operation != "" {
+			body.Operation = contextual.Operation
+		}
+		if contextual.Field != "" {
+			body.Field = contextual.Field
+		}
+		if contextual.Message != "" {
+			body.Message = contextual.Message
+		}
+		if contextual.Action != "" {
+			body.Action = contextual.Action
+		}
+		return status, body
+	}
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		switch pg.Code {
+		case "42P01", "42703":
+			return http.StatusInternalServerError, errorBody{Code: CodeInternal, Reason: "DATABASE_SCHEMA_MISMATCH", Message: "La estructura de la base de datos no coincide con la versión de la API.", Action: "Solicite al administrador verificar las migraciones de esta versión y conserve la referencia de diagnóstico."}
+		case "23505":
+			return http.StatusConflict, errorBody{Code: CodeConflict, Reason: "DUPLICATE_RECORD", Message: "Ya existe un registro con los mismos datos únicos.", Action: "Consulte el registro existente antes de volver a crearlo."}
+		case "23503":
+			return http.StatusConflict, errorBody{Code: CodeConflict, Reason: "RELATED_RECORD_CONFLICT", Message: "La operación entra en conflicto con un registro relacionado.", Action: "Verifique que el recurso relacionado exista y no tenga dependencias incompatibles."}
+		default:
+			return http.StatusInternalServerError, errorBody{Code: CodeInternal, Reason: "DATABASE_ERROR", Message: "No se pudo completar la operación en la base de datos.", Action: "Conserve la referencia de diagnóstico y contacte a soporte."}
+		}
+	}
+	var network net.Error
+	var upstream *goSiat.SiatError
+	if !errors.As(err, &upstream) && (errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &network) && network.Timeout())) {
+		return http.StatusGatewayTimeout, errorBody{Code: CodeInternal, Reason: "OPERATION_TIMEOUT", Message: "Se agotó el tiempo de espera para completar la operación.", Action: "Consulte el estado del recurso antes de repetir una operación que modifica datos."}
+	}
+
 	var fiscalRejection *domain.SiatRejectionError
 	if errors.As(err, &fiscalRejection) {
 		body := errorBody{
 			Code:        CodeSiatRejected,
+			Operation:   fiscalRejection.Operation,
 			Message:     "El SIAT rechazó la operación: " + fiscalRejection.Operation,
 			Suggestions: []string{"Revise las observaciones del SIAT, el punto de venta y el intervalo de la contingencia."},
 			Action:      "Consulte el evento y corrija los datos indicados antes de volver a registrarlo.",
@@ -128,7 +178,7 @@ func classifyError(err error) (int, errorBody) {
 		return http.StatusForbidden, errorBody{Code: CodeForbidden, Message: err.Error()}
 	case errors.As(err, &badRequest):
 		return http.StatusBadRequest, errorBody{Code: CodeValidation, Message: err.Error()}
-	case errors.As(err, &notFound), errors.Is(err, gorm.ErrRecordNotFound):
+	case errors.As(err, &notFound), errors.Is(err, gorm.ErrRecordNotFound), errors.Is(err, domain.ErrNotFound):
 		return http.StatusNotFound, errorBody{Code: CodeNotFound, Message: err.Error()}
 	default:
 		// Error no tipado: se trata como interno. El detalle nunca viaja al
@@ -143,6 +193,13 @@ func classifyError(err error) (int, errorBody) {
 // enrichError convierte un error técnico en una respuesta que indica al
 // integrador qué revisar y cuál es el siguiente paso seguro.
 func enrichError(status int, body errorBody) errorBody {
+	if body.Reason == "" {
+		body.Reason = body.Code
+	}
+	// A retry flag is advisory; mutations must first be reconciled by resource ID.
+	body.Retryable = body.Code == CodeSiatUnavailable || body.Code == CodeRateLimited
+	originalAction := body.Action
+
 	if body.Field == "" {
 		body.Field = inferErrorField(body.Message)
 	}
@@ -186,6 +243,8 @@ func enrichError(status int, body errorBody) errorBody {
 			"Consulte y reintente la factura existente por su ID, conservando su CUF.",
 		}
 		body.Action = "Reintente más tarde; no duplique la factura."
+	case CodeMethodNotAllowed:
+		body.Action = "Verifique el método y la ruta en la documentación de la API."
 	case CodeRateLimited:
 		body.Suggestions = []string{"Respete el header Retry-After antes de realizar otro intento."}
 		body.Action = "Espere el intervalo indicado y vuelva a intentar."
@@ -194,6 +253,12 @@ func enrichError(status int, body errorBody) errorBody {
 			body.Suggestions = []string{"Conserve el X-Request-ID de la respuesta para diagnóstico."}
 			body.Action = "Reintente más tarde o contacte a soporte con el X-Request-ID."
 		}
+	}
+	if originalAction != "" {
+		body.Action = originalAction
+	}
+	if body.InvoiceID != "" && (status >= 500 || body.Code == CodeSiatUnavailable) {
+		body.Action = "Consulte el estado de la factura existente por invoiceId antes de reintentar; no cree otra factura para la misma operación."
 	}
 	return body
 }
@@ -238,26 +303,20 @@ func isConflict(err error) bool {
 	if errors.As(err, &conflict) {
 		return true
 	}
-	switch err {
-	case domain.ErrCompanyNitConflict,
-		domain.ErrCompanyHasDependencies,
-		domain.ErrBranchSucursalConflict,
-		domain.ErrPointOfSaleCodeConflict,
-		domain.ErrPointOfSaleHasDependencies:
-		return true
+	for _, sentinel := range []error{domain.ErrCompanyNitConflict, domain.ErrCompanyHasDependencies, domain.ErrBranchSucursalConflict, domain.ErrPointOfSaleCodeConflict, domain.ErrPointOfSaleHasDependencies} {
+		if errors.Is(err, sentinel) {
+			return true
+		}
 	}
+
 	return false
 }
 
 // respondError es la salida uniforme de errores HTTP: clasifica el error,
-// loguea el detalle completo server-side y escribe el envelope estándar.
+// registra diagnósticos seguros server-side y escribe el envelope estándar.
 func RespondError(w http.ResponseWriter, err error) {
 	status, body := classifyError(err)
-	if status >= 500 {
-		slog.Error("request fallido", "status", status, "error_code", body.Code, "error_type", reflect.TypeOf(err), "error", err)
-	} else {
-		slog.Warn("request rechazado", "status", status, "error_code", body.Code, "error_type", reflect.TypeOf(err), "error", err)
-	}
+	logError(w, status, body, err)
 	writeErrorBody(w, status, body)
 }
 
@@ -272,11 +331,10 @@ func RespondErrorWithInvoiceID(w http.ResponseWriter, err error, invoiceID strin
 	}
 	status, body := classifyError(err)
 	body.InvoiceID = invoiceID
-	if status >= 500 {
-		slog.Error("request fallido", "status", status, "invoice_id", invoiceID, "error_code", body.Code, "error_type", reflect.TypeOf(err))
-	} else {
-		slog.Warn("request rechazado", "status", status, "invoice_id", invoiceID, "error_code", body.Code, "error_type", reflect.TypeOf(err))
+	if body.Operation == "" {
+		body.Operation = "invoice.operation"
 	}
+	logError(w, status, body, err)
 	writeErrorBody(w, status, body)
 }
 
@@ -293,6 +351,7 @@ func RespondNotFound(w http.ResponseWriter, message string) {
 
 // writeErrorBody serializa el envelope de error.
 func writeErrorBody(w http.ResponseWriter, status int, body errorBody) {
+	body.RequestID = w.Header().Get("X-Request-ID")
 	WriteJSON(w, status, errorEnvelope{Error: enrichError(status, body)})
 }
 
@@ -329,4 +388,35 @@ func WriteJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+// DescribeError applies the same contract to failed operations within a partial
+// result. The legacy error string remains available to older integrations.
+func DescribeError(w http.ResponseWriter, err error) errorBody {
+	status, body := classifyError(err)
+	body.RequestID = w.Header().Get("X-Request-ID")
+	logError(w, status, body, err)
+	return enrichError(status, body)
+}
+
+func logError(w http.ResponseWriter, status int, body errorBody, err error) {
+	body = enrichError(status, body)
+	// Never log SQL, tokens, XML or arbitrary cause messages. Preserve safe
+	// structural diagnostics which survive the log redactor.
+	types := []string{}
+	current := err
+	for i := 0; current != nil && i < 12; i++ {
+		types = append(types, fmt.Sprintf("%T", current))
+		current = errors.Unwrap(current)
+	}
+	attrs := []any{"request_id", w.Header().Get("X-Request-ID"), "status", status, "error_code", body.Code, "reason", body.Reason, "operation", body.Operation, "cause_types", strings.Join(types, " -> "), "failure_fingerprint", fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(err))))}
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		attrs = append(attrs, "sql_state", pg.Code)
+	}
+	if status >= 500 {
+		slog.Error("request fallido", attrs...)
+	} else {
+		slog.Warn("request rechazado", attrs...)
+	}
 }

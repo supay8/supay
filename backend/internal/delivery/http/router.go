@@ -51,7 +51,8 @@ func healthHandler(w http.ResponseWriter, _ *http.Request) {
 func NewEmailWorkerRouter(sendInvoiceEmail http.HandlerFunc) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
-	r.Use(middleware.Recoverer)
+	r.Use(RequestIDHeader)
+	r.Use(RecoverErrors)
 	r.Use(middleware.Timeout(9 * time.Minute))
 	r.Get("/health", healthHandler)
 	r.Post("/internal/tasks/send-invoice-email", sendInvoiceEmail)
@@ -120,9 +121,15 @@ func NewRouter(cfg config.Config, modules []modules.Module, lookup ApiKeyLookup,
 	r.Use(middleware.RequestID)
 	r.Use(observability.HTTPMiddleware(metrics))
 	r.Use(RequestIDHeader)
-	r.Use(middleware.Recoverer)
+	r.Use(RecoverErrors)
 	r.Use(middleware.Timeout(60 * time.Second))
 	r.Use(LimitBody(maxBodyBytes))
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		RespondNotFound(w, "La ruta solicitada no existe en esta versión de la API.")
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		WriteErrorBody(w, http.StatusMethodNotAllowed, CodeMethodNotAllowed, "El método HTTP utilizado no está permitido para esta ruta.")
+	})
 	allowedOrigins := cfg.CORSAllowedOrigins
 	if len(allowedOrigins) == 0 {
 		allowedOrigins = []string{

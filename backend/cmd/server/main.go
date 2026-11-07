@@ -29,6 +29,8 @@ func run() (err error) {
 
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
+	shutdownCtx, cancelShutdown := app.NewShutdownContext(ctx, cfg.ShutdownTimeout())
+	defer cancelShutdown()
 	application, err := app.NewApp(cfg)
 	if err != nil {
 		return fmt.Errorf("inicializar aplicación: %w", err)
@@ -44,7 +46,7 @@ func run() (err error) {
 		defer stopReaper()
 
 		queue := application.EmissionQueue()
-		stopQueue, err := app.StartEmissionQueue(ctx, queue, cfg.Queue.Enabled, cfg.Queue.SoftStopTimeout)
+		stopQueue, err := app.StartEmissionQueueWithShutdown(ctx, queue, cfg.Queue.Enabled, cfg.Queue.SoftStopTimeout, shutdownCtx)
 		if err != nil {
 			return fmt.Errorf("iniciar cola de emisión: %w", err)
 		}
@@ -53,9 +55,7 @@ func run() (err error) {
 				log.Printf("cola de emisión: apagado incompleto: %v", err)
 			}
 		}
-		// El servidor HTTP puede tardar más que la ventana de Cloud Run en
-		// drenar. Iniciar el soft-stop de River apenas llega SIGTERM garantiza
-		// que la cola dispone de sus 10 segundos completos en paralelo.
+		// HTTP and River drain concurrently within the same shutdown budget.
 		go func() {
 			<-ctx.Done()
 			stopQueueLogged()
@@ -70,7 +70,7 @@ func run() (err error) {
 	}
 
 	log.Printf("Servidor escuchando en el puerto :%s (RUN_MODE=%s)", cfg.Port, cfg.RunMode)
-	if err := app.RunServerContext(ctx, application.Server()); err != nil {
+	if err := app.RunServerWithShutdownContext(ctx, application.Server(), shutdownCtx); err != nil {
 		return fmt.Errorf("iniciar servidor: %w", err)
 	}
 	return nil

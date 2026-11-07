@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"os"
 
 	"github.com/brandsrx/supay/internal/repository/database"
 	"github.com/joho/godotenv"
@@ -9,6 +10,9 @@ import (
 
 func main() {
 	_ = godotenv.Load()
+	if err := database.ValidateMigrationConnection(os.Getenv("DATABASE_URL"), os.Getenv("DEPLOYMENT_MODE")); err != nil {
+		log.Fatal(err)
+	}
 	db, err := database.ConnectDB()
 	if err != nil {
 		log.Fatal(err)

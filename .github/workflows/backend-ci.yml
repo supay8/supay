@@ -38,6 +38,14 @@ jobs:
         run: go test -race ./...
       - name: Vet
         run: go vet ./...
+      - name: Install Cloud Run manifest tools
+        run: sudo apt-get update && sudo apt-get install -y gettext-base python3-yaml
+      - name: Verify Cloud Run release contracts
+        run: python3 -m unittest discover -s deploy/cloudrun -p 'test_*.py'
+      - name: Build Cloud Run image
+        run: |
+          docker build --target cloudrun -t supay:cloudrun-ci .
+          test "$(docker image inspect supay:cloudrun-ci --format '{{.Config.User}}')" = '10001:10001'
       - name: Check generated SDK calls
         run: |
           go generate ./internal/adapters/siat

@@ -2,6 +2,7 @@
 set -eu
 
 : "${PROJECT_ID:?PROJECT_ID is required}"
+: "${REGION:?REGION is required}"
 : "${APPLY_GCP:?Set APPLY_GCP=yes to create GCP resources}"
 
 if [ "$APPLY_GCP" != yes ]; then
@@ -19,6 +20,12 @@ if [ "$configured_project" != "$PROJECT_ID" ]; then
   exit 1
 fi
 
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com \
+  secretmanager.googleapis.com iam.googleapis.com iamcredentials.googleapis.com --project "$PROJECT_ID"
+if ! gcloud artifacts repositories describe supay --location "$REGION" --project "$PROJECT_ID" >/dev/null 2>&1; then
+  gcloud artifacts repositories create supay --repository-format docker --location "$REGION" --project "$PROJECT_ID"
+fi
+
 runtime="supay-runtime@$PROJECT_ID.iam.gserviceaccount.com"
 if ! gcloud iam service-accounts describe "$runtime" --project "$PROJECT_ID" >/dev/null 2>&1; then
   gcloud iam service-accounts create supay-runtime \
@@ -26,9 +33,15 @@ if ! gcloud iam service-accounts describe "$runtime" --project "$PROJECT_ID" >/d
     --display-name 'Supay Cloud Run runtime'
 fi
 
+# Assign this identity to the server-side cloud dashboard/provisioner. It has
+# no database or secret access in this backend deployment.
+if ! gcloud iam service-accounts describe "supay-cloud@$PROJECT_ID.iam.gserviceaccount.com" --project "$PROJECT_ID" >/dev/null 2>&1; then
+  gcloud iam service-accounts create supay-cloud --project "$PROJECT_ID" --display-name 'Supay Cloud provisioning caller'
+fi
+
 for secret in \
   supay-database-url \
-  supay-backend-secret \
+  supay-migration-database-url \
   supay-encryption-key \
   supay-r2-account-id \
   supay-r2-access-key-id \

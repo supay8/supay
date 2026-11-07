@@ -8,3 +8,7 @@ data
 coverage.out
 *.log
 *.tmp
+tmp
+output
+deploy/cloudrun/rendered
+__pycache__

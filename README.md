@@ -128,7 +128,7 @@ flowchart LR
 ### 🔌 Integración SIAT (vía `go-siat` v2.1.1)
 
 * ✅ **52 perfiles sectoriales** (51 códigos; el sector 24 expone dos layouts y los códigos 51–55 son experimentales) — 50 con builder y sector 33 vía XML externo (`archivo`/`hash`/`cuf`). Ver `GET /v1/invoices/sectors`
-* ✅ **CUIS/CUFD automáticos** — renovación programada (~4h antes del vencimiento CUFD, diaria para CUIS) + validación antes de emitir
+* ✅ **CUIS/CUFD y catálogos automáticos** — renovación anticipada en segundo plano y recuperación antes de emitir, incluso tras un reinicio. CUIS según su vigencia; CUFD ~4h antes de vencer. [Funcionamiento y pruebas](./backend/docs/automatic-fiscal-renewal.md).
 * ✅ **Firma XAdES-BES** con P12 legacy y moderno (AES-256/PBES2), selección de cert por cadena y normalización DER
 * ✅ **CUF + XML + gzip + Base64 + hash** por `utils.CUF`/`CompressAndHash`
 * ✅ **Sincronización de catálogos** versionados por tenant (productos SIN, actividades, leyendas, doc sectores, paramétricas)
@@ -353,7 +353,9 @@ API_KEY=$(curl -s -X POST "$BASE/v1/companies/$CID/api-keys" \
 curl -H "X-API-Key: $API_KEY" "$BASE/v1/invoices/sectors"
 ```
 
-Flujo mínimo después del bootstrap: **crear sucursal (`/v1/branches`) → crear punto de venta (`/v1/pos`) → subir certificado P12 (`/v1/companies/{id}/certificates`) → setup SIAT (`/v1/siat/setup/{posId}`) → sincronizar catálogos (`/v1/siat/sync/{posId}`) → emitir (`/v1/invoices/emit`)**.
+Flujo mínimo después del bootstrap: **crear sucursal (`/v1/branches`) → crear punto de venta (`/v1/pos`) → subir certificado P12 (`/v1/companies/{id}/certificates`) → setup SIAT (`/v1/siat/setup/{posId}`) → emitir (`/v1/invoices/emit`)**.
+
+Después del setup inicial, el backend mantiene CUIS, CUFD y catálogos sin volver al panel. `/v1/siat/sync/{posId}` queda disponible para una actualización manual o diagnóstico.
 
 ### 8️⃣ Verificación y respaldo
 

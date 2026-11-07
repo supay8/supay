@@ -77,7 +77,7 @@ export function SiatConnectionPage() {
     onError: (error) =>
       toast.error(
         error instanceof ApiError
-          ? `${error.message} Podés reintentar con seguridad.`
+          ? error.message
           : "No se pudo verificar"
       ),
   })

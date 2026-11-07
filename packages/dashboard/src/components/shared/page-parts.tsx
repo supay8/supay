@@ -1,6 +1,5 @@
 import type { ReactNode } from "react"
 import { RefreshCw } from "lucide-react"
-import { ApiError } from "../../host"
 import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert"
 import { Button } from "../../components/ui/button"
 
@@ -38,16 +37,11 @@ export function QueryErrorState({
   return (
     <Alert role="alert" variant="destructive" className="animate-scale-in">
       <AlertTitle>No se pudo cargar la información</AlertTitle>
-      <AlertDescription>
+      <AlertDescription className="whitespace-pre-line break-words">
         {error instanceof Error
           ? error.message
           : "Ocurrió un error al consultar la API."}
-        {error instanceof ApiError && error.action && (
-          <span className="block">{error.action}</span>
-        )}
-        {error instanceof ApiError && error.field && (
-          <span className="block">Campo: {error.field}</span>
-        )}
+
       </AlertDescription>
       <Button variant="outline" size="sm" onClick={onRetry}>
         <RefreshCw data-icon="inline-start" />

@@ -431,6 +431,12 @@ export type ApiErrorCode =
   | "CONFLICT"
   | "BAD_REQUEST"
   | "INTERNAL"
+  | "UNAUTHORIZED"
+  | "FORBIDDEN"
+  | "RATE_LIMITED"
+  | "METHOD_NOT_ALLOWED"
+  | "HTTP_ERROR"
+  | "NETWORK_ERROR"
 
 export interface InvoiceListParams {
   point_of_sale_id?: string

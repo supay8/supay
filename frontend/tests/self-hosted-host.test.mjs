@@ -328,6 +328,35 @@ test("API errors retain field, corrective action and existing invoice identity",
   await assert.rejects(host.getInvoice("i"), error => error.code === "SIAT_UNAVAILABLE" && error.invoiceId === "created-invoice" && error.field === "items[].sku" && error.action === "Consulte la factura")
 })
 
+test("standard problem preserves diagnosis, observations and request reference for UI and support", async () => {
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async () => Response.json({ error: {
+    code: "SIAT_REJECTED", reason: "SIAT_SYNC_REJECTED", operation: "actividades", message: "No se pudo sincronizar actividades",
+    requestId: "trace-42", retryable: false, accion: "Revise el CUIS", sugerencias: ["Compruebe el ambiente"], details: [{ code: 914, message: "CUFD inválido" }],
+  } }, { status: 422 }) })
+  await assert.rejects(host.getInvoice("i"), error => {
+    assert.equal(error.summary, "No se pudo sincronizar actividades")
+    assert.equal(error.requestId, "trace-42")
+    assert.equal(error.reason, "SIAT_SYNC_REJECTED")
+    assert.equal(error.retryable, false)
+    assert.deepEqual(error.observations, [{ code: 914, message: "CUFD inválido" }])
+    for (const text of ["[914] CUFD inválido", "Revise el CUIS", "Compruebe el ambiente", "trace-42", "actividades"]) assert.ok(error.message.includes(text))
+    return true
+  })
+})
+
+test("non-JSON proxy failures retain the request reference without showing the HTML response", async () => {
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async () => new Response("<html>private upstream error</html>", { status: 502, headers: { "X-Request-ID": "proxy-42" } }) })
+  await assert.rejects(host.getInvoice("i"), error => error.status === 502 && error.requestId === "proxy-42" && error.message.includes("HTTP 502") && !error.message.includes("private upstream"))
+})
+
+test("HTTP 200 partial sync failure preserves each operation problem instead of discarding its cause", async () => {
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async () => Response.json({ success: false, requestId: "sync-42", errors: [
+    { operation: "actividades", error: "legacy", problem: { code: "SIAT_REJECTED", reason: "SIAT_SYNC_REJECTED", operation: "actividades", message: "El SIN no informó el motivo", accion: "Verifique el CUIS", requestId: "sync-42" } },
+    { operation: "productosServicios", error: "Catálogo de productos rechazado" },
+  ] }) })
+  await assert.rejects(host.sincronizar("pos-1"), error => error.requestId === "sync-42" && error.message.includes("El SIN no informó el motivo") && error.message.includes("productosServicios") && error.message.includes("Verifique el CUIS") && !error.message.includes("legacy"))
+})
+
 test("catalogs and certificates use camelCase responses and multipart stays intact", async () => {
   const calls = []
   const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async (url, options) => {

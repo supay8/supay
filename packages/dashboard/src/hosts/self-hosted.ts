@@ -1,3 +1,4 @@
+import { parseApiProblem } from "../lib/api-errors"
 import type {
     APIUsageOverview,
     APIRequest,
@@ -96,26 +97,9 @@ function fromWire(value: unknown): unknown {
 }
 
 async function toHostError(response: Response): Promise<HostError> {
-    let code = "UNKNOWN"
-    let message = response.statusText
-    let details: Record<string, string[]> | undefined
-    let context: ConstructorParameters<typeof HostError>[4]
-    try {
-        const body = await response.json()
-        if (body?.error?.code) code = body.error.code
-        if (body?.error?.message) message = body.error.message
-        if (Array.isArray(body?.error?.details)) {
-            const observations = body.error.details.map((d: { code?: number; message?: string }) => `[${d.code}] ${d.message ?? ""}`).join("; ")
-            if (observations) message += ` ${observations}`
-        } else if (body?.error?.details) details = body.error.details
-        context = {
-            field: body?.error?.field, action: body?.error?.accion,
-            suggestions: body?.error?.sugerencias, invoiceId: body?.error?.invoiceId ?? body?.invoiceId,
-        }
-    } catch {
-        /* cuerpo no JSON */
-    }
-    return new HostError(response.status, code, message, details, context)
+    let body: unknown
+    try { body = await response.json() } catch { /* proxy/offline response without JSON */ }
+    return parseApiProblem(response.status, body, response.headers.get("X-Request-ID"))
 }
 
 interface RequestOptions {
@@ -270,9 +254,34 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
         const batches = (Array.isArray(r.batches) ? r.batches : []) as Record<string, unknown>[]
         const failed = batches.filter(b => b.error || (b.response as Record<string, unknown> | undefined)?.transaccion === false)
         if (response.transaccion === false || response.success === false || (Array.isArray(r.errors) && r.errors.length > 0) || failed.length) {
+            const errors = (Array.isArray(r.errors) ? r.errors : []).filter(e => e !== null && typeof e === "object") as Record<string, unknown>[]
+            const problems = errors.map(e => parseApiProblem(422, e.problem ?? {
+                code: "SIAT_REJECTED", message: typeof e.error === "string" ? e.error : "Operación no completada", operation: e.operation,
+            }))
+            const observations: { code?: number; message: string }[] = problems.map(p => ({ message: p.message }))
+            const serviceMessages = response.mensajes ?? response.details
+            if (Array.isArray(serviceMessages)) for (const value of serviceMessages) {
+                if (!value || typeof value !== "object") continue
+                const m = value as Record<string, unknown>
+                const message = m.descripcion ?? m.message
+                const code = m.codigo ?? m.code
+                if (typeof message === "string") observations.push({code: typeof code === "number" ? code : undefined, message})
+            }
+            for (const b of failed) {
+                const result = (b.response ?? {}) as Record<string, unknown>
+                const messages = (result.mensajes ?? result.details) as unknown
+                if (Array.isArray(messages)) for (const value of messages) {
+                    if (!value || typeof value !== "object") continue
+                    const m = value as Record<string, unknown>
+                    observations.push({ message: `[${m.codigo ?? m.code ?? "SIAT"}] ${m.descripcion ?? m.message ?? "Lote rechazado"}` })
+                }
+            }
             throw new HostError(422, "SIAT_REJECTED", failed.length
                 ? `${failed.length} lote(s) con errores. Revisá el estado de las facturas antes de reenviar.`
-                : "El SIAT rechazó la operación. Revisá los datos y el estado antes de reenviar.")
+                : "El SIAT no completó la operación.", undefined, {
+                    observations, requestId: typeof r.request_id === "string" ? r.request_id : undefined,
+                    action: "Revise las observaciones de cada operación antes de volver a enviarla.", retryable: false,
+                })
         }
         return {
             ok: true,

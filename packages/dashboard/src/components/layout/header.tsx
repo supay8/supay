@@ -31,7 +31,7 @@ function NotificationsMenu() {
   const companyId = activeCompany?.company.id ?? ""
 
   const rejectedQuery = useQuery({
-    queryKey: ["invoices", companyId, "rejected-count"],
+    queryKey: ["invoices", companyId, "home-rejected"],
     queryFn: () => host.listInvoices({ status: ["REJECTED"], limit: 5 }),
     staleTime: 15_000,
     refetchInterval: 30_000,

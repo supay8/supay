@@ -461,40 +461,17 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
         getAPIBaseUrl: () => buildUrl(baseUrl, API_V1),
 
         // Invoices (contrato estable /v1)
-        listInvoices: async (params: InvoiceListParams) => {
-            const query = {
-                posId: params.point_of_sale_id,
-                status: params.status?.length === 1 ? params.status[0] : undefined,
-                from: params.from && new Date(params.from.length === 10 ? `${params.from}T00:00:00-04:00` : params.from).toISOString(),
-                to: params.to && new Date(params.to.length === 10 ? `${params.to}T23:59:59.999-04:00` : params.to).toISOString(),
-            }
-            if (params.point_of_sale_id && !params.q && (params.status?.length ?? 0) <= 1) {
-                return request<Paginated<Invoice>>("/invoices", { query: { ...query, limit: params.limit, offset: params.offset } })
-            }
-            // The backend requires a POS. Aggregate explicitly for company-wide views.
-            const points = params.point_of_sale_id ? [{ id: params.point_of_sale_id }]
-                : (await request<Paginated<PointOfSale>>("/pos", { query: { companyId: activeCompanyId } })).items
-            const groups = await Promise.all(points.map(async pos => {
-                const items: Invoice[] = []
-                let page: Paginated<Invoice>
-                do {
-                    page = await request<Paginated<Invoice>>("/invoices", {
-                        query: { ...query, posId: pos.id, limit: 100, offset: items.length },
-                    })
-                    items.push(...page.items)
-                } while (page.items.length > 0 && items.length < page.total)
-                return items
-            }))
-            const search = params.q?.trim().toLocaleLowerCase()
-            const items = groups.flat().filter(i =>
-                (!params.status?.length || params.status.includes(i.status)) &&
-                (!search || [i.invoice_number, i.cuf, i.customer?.name, i.customer?.document_number]
-                    .some(v => String(v ?? "").toLocaleLowerCase().includes(search)))
-            ).sort((a, b) => b.issue_date.localeCompare(a.issue_date))
-            const offset = params.offset ?? 0
-            const limit = params.limit ?? 20
-            return { items: items.slice(offset, offset + limit), total: items.length, limit, offset }
-        },
+        // Pagination, status filtering and search run in the tenant-scoped API.
+        // Never enumerate POS or download historical pages to render one screen.
+        listInvoices: (params: InvoiceListParams) => request<Paginated<Invoice>>("/invoices", { query: {
+            posId: params.point_of_sale_id,
+            status: params.status?.length ? params.status.join(",") : undefined,
+            q: params.q?.trim() || undefined,
+            from: params.from && new Date(params.from.length === 10 ? `${params.from}T00:00:00-04:00` : params.from).toISOString(),
+            to: params.to && new Date(params.to.length === 10 ? `${params.to}T23:59:59.999-04:00` : params.to).toISOString(),
+            limit: params.limit ?? 20,
+            offset: params.offset ?? 0,
+        } }),
         getInvoice: (id) => request<Invoice>(`/invoices/${encodeURIComponent(id)}`, { query: { include: "pos,cufd" } }),
         listSectores: async () => {
             const result = await request<Record<string, unknown>[] | { data?: Record<string, unknown>[] }>("/invoices/sectors")

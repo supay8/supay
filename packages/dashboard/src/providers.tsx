@@ -19,6 +19,7 @@ export function DashboardProviders({ children, queryClient }: DashboardProviders
         queries: {
           retry: (count, error) => count < 1 && !(error instanceof HostError && error.status < 500),
           refetchOnWindowFocus: false,
+          staleTime: 30_000,
         },
       },
     })

@@ -20,7 +20,7 @@ export function SandboxPage() {
   >(company?.sandbox_scenario || "accepted");
   const [failure, setFailure] = useState("");
   const pos = useQuery({
-    queryKey: ["sandbox-pos", id],
+    queryKey: ["point-of-sales", id],
     queryFn: () => host.listPointsOfSale(id),
     enabled: Boolean(company?.sandbox),
   });

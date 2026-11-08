@@ -1,20 +1,26 @@
 import * as React from "react"
 import { useQueryClient } from "@tanstack/react-query"
+import { useAuth } from "../auth-context"
 
-/**
- * Limpia el caché de React Query al cambiar de empresa o cerrar sesión.
- * Sin esto, los listados con key sin companyId muestran datos ajenos.
- * Se monta dentro de DashboardProviders (tiene acceso al QueryClient).
+/** Retire the outgoing workspace after React commits the new selection.
+ * Every tenant query carries its company ID at queryKey[1]. Keeping the current
+ * queries avoids destroying observers that are already loading the new view.
  */
 export function CompanyScopeSync() {
   const queryClient = useQueryClient()
-  React.useEffect(() => {
-    function onChange() {
+  const { activeCompany, user } = useAuth()
+  const companyId = activeCompany?.company.id ?? ""
+  const userId = user?.id ?? ""
+  React.useLayoutEffect(() => {
+    if (!userId || !companyId) {
       void queryClient.cancelQueries()
       queryClient.clear()
+      return
     }
-    window.addEventListener("supay:company-changed", onChange)
-    return () => window.removeEventListener("supay:company-changed", onChange)
-  }, [queryClient])
+    const outgoing = { predicate: (query: { queryKey: readonly unknown[] }) =>
+      query.queryKey.length > 1 && query.queryKey[1] !== companyId }
+    void queryClient.cancelQueries(outgoing)
+    queryClient.removeQueries(outgoing)
+  }, [queryClient, companyId, userId])
   return null
 }

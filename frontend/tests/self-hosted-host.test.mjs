@@ -273,27 +273,27 @@ test("v1 serializes nested invoice fields while preserving arbitrary fiscal data
   assert.deepEqual(invoice.siat_mensajes, [{ codigo: 1, descripcion: "OK" }])
 })
 
-test("company invoice overview aggregates required POS queries, pages, filters and sorts", async () => {
+test("company invoice overview delegates filtering and paging to one authenticated server request", async () => {
   const calls = []
-  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async url => {
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async (url, options) => {
     const parsed = new URL(url)
     calls.push(parsed)
-    if (parsed.pathname === "/v1/pos") {
-      assert.equal(parsed.searchParams.get("companyId"), "c")
-      return Response.json({ items: [{ id: "p1" }, { id: "p2" }] })
-    }
-    const pos = parsed.searchParams.get("posId")
-    assert.ok(pos)
-    assert.equal(parsed.searchParams.get("status"), null)
-    const offset = Number(parsed.searchParams.get("offset"))
-    const item = { id: `${pos}-${offset}`, posId: pos, invoiceNumber: offset + 1, issueDate: pos === "p2" ? "2026-10-10" : "2026-10-09", status: offset ? "CANCELLED" : "OFFLINE", customer: { name: "Ada" }, total: 10 }
-    return Response.json({ items: [item], total: pos === "p1" ? 2 : 1, limit: 1, offset })
+    assert.equal(parsed.pathname, "/v1/invoices")
+    assert.equal(parsed.searchParams.get("posId"), null)
+    assert.equal(parsed.searchParams.get("status"), "OFFLINE,ACCEPTED")
+    assert.equal(parsed.searchParams.get("q"), "ada")
+    assert.equal(parsed.searchParams.get("from"), "2026-10-01T04:00:00.000Z")
+    assert.equal(parsed.searchParams.get("to"), "2026-10-11T03:59:59.999Z")
+    assert.equal(parsed.searchParams.get("limit"), "1")
+    assert.equal(parsed.searchParams.get("offset"), "0")
+    assert.equal(options.headers["X-Company-ID"], "c")
+    return Response.json({ items: [{ id: "p2-0", posId: "p2", invoiceNumber: 1, issueDate: "2026-10-10", status: "OFFLINE", customer: { name: "Ada" }, total: 10 }], total: 2, limit: 1, offset: 0 })
   } })
   host.setActiveCompanyId("c")
-  const result = await host.listInvoices({ status: ["OFFLINE", "ACCEPTED"], q: "ada", limit: 1, offset: 0 })
+  const result = await host.listInvoices({ status: ["OFFLINE", "ACCEPTED"], q: "ada", from: "2026-10-01", to: "2026-10-10", limit: 1, offset: 0 })
   assert.equal(result.total, 2)
   assert.equal(result.items[0].id, "p2-0")
-  assert.equal(calls.length, 4)
+  assert.equal(calls.length, 1)
 })
 
 test("v1 SIAT routes use batch IDs, surface partial failures and submit purchases metadata", async () => {
@@ -518,4 +518,28 @@ test("API monitoring host preserves tenant auth and maps usage, key filters and 
   assert.equal(calls[1].url.searchParams.get("offset"), "25")
   assert.equal(calls[1].url.searchParams.get("q"), "invoice-1")
   assert.equal(calls[1].url.searchParams.get("status"), "4xx")
+})
+
+test("invoice list fetches one bounded server page even for a large workspace history", async () => {
+  const calls = []
+  const host = createSelfHostedHost({
+    baseUrl: "https://api.test",
+    fetchImpl: async (url) => {
+      const request = new URL(url)
+      calls.push(request)
+      assert.ok(calls.length <= 3, "client is walking the entire invoice history")
+      if (request.pathname.endsWith("/pos")) return Response.json({ items: [{ id: "pos-a" }], total: 1 })
+      return Response.json({ items: [{ id: "invoice-40", invoiceNumber: 40, status: "PENDING", issueDate: "2026-11-07T12:00:00Z" }], total: 500000, limit: 5, offset: 40 })
+    },
+  })
+  host.setActiveCompanyId("workspace-live")
+  const page = await host.listInvoices({ status: ["PENDING", "SENDING"], q: "Cliente", limit: 5, offset: 40 })
+  assert.equal(calls.length, 1, "one list request must never enumerate POS or historical pages")
+  assert.equal(calls[0].pathname, "/v1/invoices")
+  assert.equal(calls[0].searchParams.get("status"), "PENDING,SENDING")
+  assert.equal(calls[0].searchParams.get("q"), "Cliente")
+  assert.equal(calls[0].searchParams.get("limit"), "5")
+  assert.equal(calls[0].searchParams.get("offset"), "40")
+  assert.equal(page.total, 500000)
+  assert.equal(page.items.length, 1)
 })

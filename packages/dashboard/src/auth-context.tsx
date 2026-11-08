@@ -223,7 +223,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const switchCompany = React.useCallback(
     (companyId: string) => {
-      if (!companies.some(item => item.company.id === companyId)) return
+      if (companyId === activeCompanyId || !companies.some(item => item.company.id === companyId)) return
       setActiveCompanyId(companyId)
       setStoredActiveCompanyId(companyId)
       host.setActiveCompanyId?.(companyId)
@@ -231,7 +231,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         window.dispatchEvent(new CustomEvent("supay:company-changed", { detail: { companyId } }))
       }
     },
-    [host, companies]
+    [host, companies, activeCompanyId]
   )
 
   const openWorkspace = React.useCallback(async (sandbox: boolean, nit?: string) => {

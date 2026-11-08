@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "../../auth-context";
 import { useDashboardHost } from "../../host-context";
@@ -19,6 +19,7 @@ export function WorkspaceSwitcher() {
   const { activeCompany, companies, switchCompany, openWorkspace } = useAuth();
   const host = useDashboardHost();
   const navigate = useNavigate();
+  const location = useLocation();
   const [pending, setPending] = useState(false);
   const [liveOpen, setLiveOpen] = useState(false);
   const [nit, setNit] = useState("");
@@ -27,7 +28,7 @@ export function WorkspaceSwitcher() {
   const account = company.workspace_account_id ?? company.id;
 
   async function select(sandbox: boolean, liveNit?: string) {
-    if (!company || pending) return;
+    if (!company || pending || Boolean(company.sandbox) === sandbox) return;
     const existing = companies.find(
       ({ company: c }) =>
         (c.workspace_account_id ?? c.id) === account &&
@@ -35,7 +36,7 @@ export function WorkspaceSwitcher() {
     );
     if (existing) {
       switchCompany(existing.company.id);
-      navigate(sandbox ? "/sandbox" : "/dashboard");
+      if (location.pathname === "/sandbox" && !sandbox) navigate("/dashboard");
       return;
     }
     if (!sandbox && !liveNit) {
@@ -52,7 +53,7 @@ export function WorkspaceSwitcher() {
     try {
       await openWorkspace(sandbox, liveNit);
       setLiveOpen(false);
-      navigate(sandbox ? "/sandbox" : "/setup");
+      if (location.pathname === "/sandbox" && !sandbox) navigate("/setup");
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "No se pudo abrir el espacio",

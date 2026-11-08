@@ -23,7 +23,7 @@ let AppShell, ThemeProvider, TooltipProvider
 let useAuth
 let SiatTools
 let LotesPage, ContingenciaPage
-let APIPage, SandboxPage, WorkspaceSwitcher
+let APIPage, SandboxPage, WorkspaceSwitcher, CompanyScopeSync
 let root, client, router, container
 
 before(async () => {
@@ -112,6 +112,7 @@ before(async () => {
   ;({ APIPage } = await load("pages/api-page.tsx"))
   ;({ SandboxPage } = await load("pages/sandbox-page.tsx"))
   ;({ WorkspaceSwitcher } = await load("components/layout/workspace-switcher.tsx"))
+  ;({ CompanyScopeSync } = await load("components/company-scope-sync.tsx"))
   ;({ NAV_SECTIONS, SETTINGS_SECTIONS, isNavItemActive, findActiveNav } =
     await load("lib/nav-config.ts"))
   ;({ CompanyPage } = await load("pages/company-page.tsx"))
@@ -1018,3 +1019,58 @@ test("workspace selector changes the active tenant without rewriting a company o
   assert.equal(selections.at(-1), sandbox.id)
   assert.equal(writes, 0)
 })
+
+
+function WorkspaceTrafficHarness() {
+  return React.createElement(React.StrictMode, null,
+    React.createElement(CompanyScopeSync),
+    React.createElement(ThemeProvider, { defaultTheme: "light" },
+      React.createElement(TooltipProvider, null,
+        React.createElement(Routes, null,
+          React.createElement(Route, { element: React.createElement(AppShell) },
+            React.createElement(Route, { path: "/invoices", element: React.createElement(InvoicesPage) }),
+            React.createElement(Route, { path: "/sandbox", element: React.createElement(SandboxPage) }),
+            React.createElement(Route, { path: "/dashboard", element: React.createElement(DashboardHomePage) })
+          )
+        )
+      )
+    )
+  )
+}
+
+for (const [initialRoute, expectedInvoiceReads] of [["/dashboard", 4], ["/invoices?page=2&q=Cliente", 2], ["/sandbox", 4]]) {
+test(`changing workspace from ${initialRoute} fetches each needed query once`, async () => {
+  const sandbox = { ...company, sandbox: true, workspace_account_id: company.id }
+  const live = { ...company, id: "live-tenant", sandbox: false, workspace_account_id: company.id }
+  let active = ""
+  const requests = []
+  const host = makeHost({
+    listMyCompanies: async () => [{ company: sandbox, role: "owner" }, { company: live, role: "owner" }],
+    setActiveCompanyId: id => { active = id },
+    listPointsOfSale: async id => { requests.push([active, "pos", id]); await new Promise(resolve => setTimeout(resolve, 10)); return { items: [], total: 0 } },
+    listInvoices: async params => { requests.push([active, "invoices", params]); await new Promise(resolve => setTimeout(resolve, 10)); return { items: [], total: 0 } },
+  })
+  await mount(WorkspaceTrafficHarness, host, initialRoute)
+  requests.length = 0
+  await click(button("Real"))
+  await settle(); await settle()
+  const points = requests.filter(r => r[1] === "pos")
+  assert.equal(points.length, 1)
+  assert.deepEqual(points[0], [live.id, "pos", live.id])
+  const invoices = requests.filter(r => r[1] === "invoices")
+  assert.equal(invoices.length, expectedInvoiceReads)
+  if (initialRoute.startsWith("/invoices")) {
+    assert.equal(router.state.location.pathname, "/invoices")
+    assert.equal(router.state.location.search, "?page=2&q=Cliente")
+    assert.equal(invoices.filter(r => r[2].offset === 20 && r[2].q === "Cliente").length, 1)
+  } else {
+    assert.equal(invoices.some(r => r[2].offset !== undefined), false, "outgoing invoice list was fetched under the new workspace")
+  }
+  assert.equal(invoices.every(r => r[0] === live.id), true)
+  assert.equal(client.getQueryCache().getAll().some(query => query.queryKey[1] === sandbox.id), false)
+  const settled = requests.length
+  await click(button("Real")); await settle()
+  assert.equal(requests.length, settled, "selecting the active workspace repeated its queries")
+})
+
+}

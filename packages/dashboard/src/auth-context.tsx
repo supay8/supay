@@ -38,6 +38,7 @@ interface AuthContextValue {
   updateProfile: (name: string) => Promise<void>
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>
   createCompany: (payload: CreateMyCompanyInput) => Promise<UserCompany>
+  openWorkspace: (sandbox: boolean, nit?: string) => Promise<void>
   switchCompany: (companyId: string) => void
 }
 
@@ -233,6 +234,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [host, companies]
   )
 
+  const openWorkspace = React.useCallback(async (sandbox: boolean, nit?: string) => {
+    if (!activeCompany || !host.createWorkspace) throw new Error("Gestión de espacios no disponible")
+    const workspace = await host.createWorkspace(activeCompany.company.id, { sandbox, nit })
+    const list = await loadCompanies()
+    if (!list.some(item => item.company.id === workspace.id)) throw new Error("No se pudo recuperar el espacio autorizado")
+    setActiveCompanyId(workspace.id)
+    setStoredActiveCompanyId(workspace.id)
+    host.setActiveCompanyId?.(workspace.id)
+    window.dispatchEvent(new CustomEvent("supay:company-changed", { detail: { companyId: workspace.id } }))
+  }, [activeCompany, host, loadCompanies])
+
   const value = React.useMemo(
     () => ({
       sessionError,
@@ -252,6 +264,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       changePassword,
       createCompany,
       switchCompany,
+      openWorkspace,
     }),
     [
       sessionError,
@@ -269,6 +282,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       changePassword,
       createCompany,
       switchCompany,
+      openWorkspace,
     ]
   )
 

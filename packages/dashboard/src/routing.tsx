@@ -22,6 +22,7 @@ const DashboardHomePage = React.lazy(() =>
     default: m.DashboardHomePage,
   }))
 )
+const SandboxPage = React.lazy(() => import("./pages/sandbox-page").then(m => ({ default: m.SandboxPage })))
 const SetupPage = React.lazy(() =>
   import("./pages/setup-page").then((m) => ({ default: m.SetupPage }))
 )
@@ -205,6 +206,7 @@ export function DashboardRoutes({
           <Route path="/dashboard" element={<DashboardHomePage />} />
           <Route path="/api" element={<APIPage />} />
           <Route path="/setup" element={<SetupPage />} />
+          <Route path="/sandbox" element={<SandboxPage />} />
           <Route path="/account" element={<AccountPage />} />
           <Route path="/invoices" element={<InvoicesPage />} />
           <Route

@@ -1,0 +1,18 @@
+---
+description: Supay es una plataforma cloud de facturación autoservicio con experiencia de integración tipo Stripe
+alwaysApply: true
+---
+
+# Producto cloud de Supay
+
+- Diseñar backend, API y frontend como un servicio multiempresa de autoservicio.
+- El cliente gestiona desde el panel y la API sus espacios, claves, credenciales SIAT, certificados, notificaciones y preferencias; persistirlos por cuenta/espacio.
+- Reservar variables de entorno para infraestructura y secretos del despliegue. Nunca implementar decisiones de un cliente como banderas globales del servidor.
+- Sandbox y operación real coexisten. El selector del panel cambia el espacio consultado; no cambia el comportamiento de integraciones en ejecución.
+- Cada clave pertenece a un espacio inmutable: `sup_test_…` para sandbox, `sup_live_…` para SIAT. Derivar el modo de datos persistidos, nunca del nombre/UUID del tenant.
+- Separar por espacio facturas, numeración, clientes, catálogos, CUIS/CUFD, certificados, eventos, paquetes, archivos, estadísticas y preferencias.
+- Cualquier persona debe poder empezar en sandbox sin NIT, token SIAT ni certificado real. Proporcionar identidad y datos de prueba explícitos.
+- Mantener contratos, validaciones y ciclos de vida comparables entre sandbox y SIAT, incluyendo rechazos y errores. No presentar simulación como homologación fiscal.
+- Activar operación real exige completar los datos y credenciales de ese espacio. Nunca convertir facturas o credenciales ficticias en datos reales.
+- Mostrar de forma persistente el espacio activo en el panel; aislar también cachés y formularios al cambiarlo.
+- Mantener creación, revocación de claves, registro de solicitudes y errores accionables accesibles desde el producto.

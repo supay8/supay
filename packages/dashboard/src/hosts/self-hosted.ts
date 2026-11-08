@@ -342,6 +342,8 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
         },
 
         // Company
+        createWorkspace: (id, payload) => request<Company>(`/companies/${encodeURIComponent(id)}/workspaces`, { method: "POST", body: payload }),
+        listWorkspaces: id => request<Company[]>(`/companies/${encodeURIComponent(id)}/workspaces`),
         deleteCompany: id => request<void>(`/companies/${encodeURIComponent(id)}`, { method: "DELETE" }),
         getCompanyByNit: (nit) => request<Company>("/companies", { query: { nit } }),
         createCompany: (payload) => request<Company>("/auth/companies", { method: "POST", body: payload }),

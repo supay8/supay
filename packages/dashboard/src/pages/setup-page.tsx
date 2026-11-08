@@ -1,3 +1,4 @@
+import { SandboxPage } from "./sandbox-page"
 import { useMemo, useState } from "react"
 import { useDashboardHost } from "../host-context"
 import { useAuth } from "../auth-context"
@@ -110,6 +111,12 @@ function Stepper({
 }
 
 export function SetupPage() {
+ const { activeCompany: workspace } = useAuth()
+ if (workspace?.company.sandbox) return <SandboxPage />
+ return <RealSetupPage />
+}
+
+function RealSetupPage() {
   const host = useDashboardHost()
   const { activeCompany, createCompany } = useAuth()
   const navigate = useNavigate()

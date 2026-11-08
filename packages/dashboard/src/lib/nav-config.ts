@@ -38,6 +38,7 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { label: "Resumen", to: "/dashboard", icon: LayoutDashboard },
       { label: "API", to: "/api", icon: Activity },
+      { label: "Sandbox", to: "/sandbox", icon: Plug },
     ],
   },
   {

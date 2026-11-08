@@ -10,6 +10,7 @@ import { findActiveNav } from "../../lib/nav-config"
 import { useDashboardExtensions } from "../../dashboard-context"
 import { formatDateTime } from "../../lib/format"
 import { NavigationSearch } from "./navigation-search"
+import { WorkspaceSwitcher } from "./workspace-switcher"
 import { OrganizationSwitcher } from "../../components/layout/organization-switcher"
 import { Badge } from "../../components/ui/badge"
 import { Button } from "../../components/ui/button"
@@ -155,7 +156,8 @@ export function AppHeader() {
       <div className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-2 lg:flex-nowrap">
         <SidebarTrigger />
         <OrganizationSwitcher />
-        {environment && (
+        <WorkspaceSwitcher />
+        {environment && !activeCompany?.company.sandbox && (
           <Badge
             variant="outline"
             className="shrink-0 gap-1.5 px-2 py-1 text-[10px] font-medium"

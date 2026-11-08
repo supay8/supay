@@ -14,6 +14,9 @@ export type InvoiceStatus = (typeof INVOICE_STATUSES)[number]
 export type SiatEnvironment = "PILOTO" | "PRODUCCION"
 
 export interface Company {
+  sandbox?: boolean
+  workspace_account_id?: string
+  sandbox_scenario?: "accepted" | "rejected" | "unavailable"
   id: string
   nit: string
   business_name: string

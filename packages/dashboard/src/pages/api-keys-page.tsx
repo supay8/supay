@@ -103,7 +103,7 @@ export function ApiKeysPage() {
     <div className="mx-auto flex max-w-3xl flex-col gap-8 pb-10">
       <PageHeader
         title="API Keys"
-        description={`Credenciales de integración para ${activeCompany?.company.business_name ?? "tu empresa"}.`}
+        description={`Claves de ${activeCompany?.company.sandbox ? "prueba (sup_test_)" : "operación real (sup_live_)"} para ${activeCompany?.company.business_name ?? "tu empresa"}. Cada clave funciona solo en este espacio.`}
         actions={
           <Button 
             onClick={() => { 

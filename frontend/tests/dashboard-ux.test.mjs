@@ -23,7 +23,7 @@ let AppShell, ThemeProvider, TooltipProvider
 let useAuth
 let SiatTools
 let LotesPage, ContingenciaPage
-let APIPage
+let APIPage, SandboxPage, WorkspaceSwitcher
 let root, client, router, container
 
 before(async () => {
@@ -110,6 +110,8 @@ before(async () => {
   ;({ LotesPage } = await load("pages/operation-pages.tsx"))
   ;({ ContingenciaPage } = await load("pages/contingencia-page.tsx"))
   ;({ APIPage } = await load("pages/api-page.tsx"))
+  ;({ SandboxPage } = await load("pages/sandbox-page.tsx"))
+  ;({ WorkspaceSwitcher } = await load("components/layout/workspace-switcher.tsx"))
   ;({ NAV_SECTIONS, SETTINGS_SECTIONS, isNavItemActive, findActiveNav } =
     await load("lib/nav-config.ts"))
   ;({ CompanyPage } = await load("pages/company-page.tsx"))
@@ -513,7 +515,8 @@ function SettingsHarness() {
 
 test("sidebar contains daily tasks and one settings entry; settings deep links stay discoverable", async () => {
   const links = NAV_SECTIONS.flatMap((section) => section.items)
-  assert.equal(links.length, 8)
+  assert.equal(links.length, 9)
+  assert.ok(links.some(item => item.to === "/sandbox"))
   assert.ok(links.some(item => item.to === "/api"))
   assert.equal(links.filter((item) => item.to.startsWith("/company")).length, 1)
   for (const destination of SETTINGS_SECTIONS.flatMap(
@@ -972,4 +975,46 @@ test("API monitor exposes storage errors without fabricating zero usage", async 
   }), "/api")
   assert.ok(document.body.textContent.includes("No se pudo cargar la información"))
   assert.equal(document.body.textContent.includes("Todavía no hay solicitudes registradas"), false)
+})
+
+
+test("sandbox prepares an integration without a certificate and saves scenarios only in its workspace", async () => {
+  const sandbox = { ...company, sandbox: true, workspace_account_id: company.id }
+  const calls = []
+  let prepared = false
+  await mount(SandboxPage, makeHost({
+    listMyCompanies: async () => [{ company: sandbox, role: "owner" }],
+    listBranches: async () => ({ items: [{ id: "branch-test", codigo_sucursal: 0 }], total: 1 }),
+    listPointsOfSale: async () => ({ items: prepared ? [{ ...pos, branch_id: "branch-test" }] : [], total: prepared ? 1 : 0 }),
+    createPointOfSale: async payload => { calls.push(["pos", payload]); prepared = true; return pos },
+    setupPointOfSale: async id => { calls.push(["setup", id]); return {} },
+    updateCompany: async (id, payload) => { calls.push(["settings", id, payload]); return sandbox },
+  }), "/sandbox")
+  assert.match(container.textContent, /sin NIT, token SIAT ni certificado/)
+  assert.equal(container.querySelector('input[type="file"]'), null)
+  await click(button("Preparar datos de prueba"))
+  assert.ok(calls.some(call => call[0] === "setup" && call[1] === pos.id))
+  assert.match(container.querySelector("pre").textContent, new RegExp(pos.id))
+  assert.match(container.querySelector("pre").textContent, /codigoProductoSin/)
+  await click(button("Guardar escenario"))
+  assert.deepEqual(calls.find(call => call[0] === "settings"), ["settings", sandbox.id, { sandbox_scenario: "accepted" }])
+})
+
+test("workspace selector changes the active tenant without rewriting a company or key", async () => {
+  const sandbox = { ...company, sandbox: true, workspace_account_id: company.id }
+  const live = { ...company, id: "live-tenant", sandbox: false, workspace_account_id: company.id }
+  const selections = []
+  let writes = 0
+  await mount(WorkspaceSwitcher, makeHost({
+    listMyCompanies: async () => [{ company: sandbox, role: "owner" }, { company: live, role: "owner" }],
+    setActiveCompanyId: id => selections.push(id),
+    updateCompany: async () => { writes += 1; return live },
+  }), "/sandbox")
+  assert.equal(button("Sandbox").getAttribute("aria-pressed"), "true")
+  await click(button("Real"))
+  assert.equal(selections.at(-1), live.id)
+  assert.equal(button("Real").getAttribute("aria-pressed"), "true")
+  await click(button("Sandbox"))
+  assert.equal(selections.at(-1), sandbox.id)
+  assert.equal(writes, 0)
 })

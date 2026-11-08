@@ -113,6 +113,8 @@ export interface AuthHost {
 }
 
 export interface CompanyAdminHost {
+  createWorkspace?(companyId: string, payload: { sandbox: boolean; nit?: string; business_name?: string }): Promise<Company>
+  listWorkspaces?(companyId: string): Promise<Company[]>
   getCompanyByNit(nit: string): Promise<Company>
   createCompany(payload: Partial<Company>): Promise<Company>
   updateCompany(id: string, payload: Partial<Company>): Promise<Company>
@@ -265,7 +267,8 @@ export interface UserCompany {
 }
 
 export interface CreateMyCompanyInput {
-  nit: string
+  sandbox?: boolean
+  nit?: string
   business_name: string
   municipio?: string
   direccion?: string

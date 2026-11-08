@@ -19,6 +19,7 @@ function roleLabel(role: string): string {
 export function CompaniesPage() {
   const { companies, companiesLoading, activeCompany, switchCompany, createCompany, refreshCompanies } = useAuth()
   const navigate = useNavigate()
+  const [sandbox, setSandbox] = useState(true)
   const [nit, setNit] = useState("")
   const [businessName, setBusinessName] = useState("")
   const [municipio, setMunicipio] = useState("")
@@ -31,20 +32,21 @@ export function CompaniesPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError(null)
-    if (!nitValid) {
+    if (!sandbox && !nitValid) {
       setError(NIT_ERROR)
       return
     }
     setIsLoading(true)
     try {
       await createCompany({
-        nit: nit.trim(),
+        sandbox,
+        nit: sandbox ? undefined : nit.trim(),
         business_name: businessName.trim(),
         municipio: municipio.trim() || undefined,
         direccion: direccion.trim() || undefined,
         telefono: telefono.trim() || undefined,
       })
-      navigate("/setup", { replace: true })
+      navigate(sandbox ? "/sandbox" : "/setup", { replace: true })
     } catch (err) {
       if (err instanceof HostError && err.status === 409) {
         setError("Ya existe una empresa registrada con este NIT.")
@@ -74,7 +76,7 @@ export function CompaniesPage() {
           <p className="text-muted-foreground mt-1 font-mono text-sm">
             {companies.length > 0
               ? "Una cuenta, varias empresas. Cambiá cuando quieras desde el encabezado."
-              : "Necesitas un tenant para empezar a facturar"}
+              : "Empieza a integrar sin NIT ni credenciales del SIAT"}
           </p>
         </div>
 
@@ -94,10 +96,10 @@ export function CompaniesPage() {
                   <Building2 className="text-muted-foreground size-5 shrink-0" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">
-                      {formatCompanyTitle(company.business_name, company.nit)}
+                      {company.sandbox ? company.business_name : formatCompanyTitle(company.business_name, company.nit)}
                     </span>
                     <span className="text-muted-foreground text-xs">
-                      Rol {roleLabel(role)} · {company.ambiente === "PRODUCCION" ? "Producción" : "Piloto"}
+                      Rol {roleLabel(role)} · {company.sandbox ? "Sandbox" : "Operación real"}
                     </span>
                   </span>
                   {isActive && <Check className="size-4 shrink-0 text-success" />}
@@ -120,7 +122,11 @@ export function CompaniesPage() {
                 {error}
               </p>
             )}
-            <div className="space-y-1.5">
+            <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
+              <input type="checkbox" checked={sandbox} onChange={e => setSandbox(e.target.checked)} className="mt-1" />
+              <span><strong className="block">Empezar en sandbox</strong><span className="text-muted-foreground">Prueba la integración sin NIT ni certificado. Los datos reales tendrán su propio espacio.</span></span>
+            </label>
+            {!sandbox && <div className="space-y-1.5">
               <label htmlFor="company-nit" className="text-muted-foreground block font-mono text-xs uppercase tracking-wider">
                 NIT *
               </label>
@@ -133,7 +139,7 @@ export function CompaniesPage() {
                 placeholder="123456789"
                 className="bg-background border-input text-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:ring-primary h-10 w-full rounded-md border px-3 font-mono text-sm transition-all focus:ring-1 focus:outline-none"
               />
-            </div>
+            </div>}
             <div className="space-y-1.5">
               <label htmlFor="company-name" className="text-muted-foreground block font-mono text-xs uppercase tracking-wider">
                 Razón social *

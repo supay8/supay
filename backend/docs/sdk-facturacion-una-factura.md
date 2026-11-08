@@ -20,6 +20,6 @@ Los estados `OFFLINE` se concilian mediante eventos y paquetes.
 
 No hay preview, creación de borrador ni emisión por ID en el contrato público.
 El catálogo de perfiles está en `GET /v1/invoices/sectors`.
-Los filtros del listado usan `GET /v1/invoices?posId=<uuid>`.
+Los filtros del listado usan `GET /v1/invoices?posId=<uuid>`. `posId` es opcional: sin él se pagina todo el espacio autenticado. Se pueden enviar `status=PENDING,SENDING`, `q`, `limit` y `offset`; cada consulta devuelve una sola página.
 
 Consulte [API v1](api-v1.md) para pagos, ajustes, sectores y autenticación.

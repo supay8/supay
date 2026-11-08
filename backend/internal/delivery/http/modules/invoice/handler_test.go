@@ -888,3 +888,31 @@ func TestDirectEmissionErrorPreservesCreatedInvoiceID(t *testing.T) {
 		t.Fatalf("missing invoice ID: %s", recorder.Body.String())
 	}
 }
+
+func TestInvoiceListSupportsBoundedTenantWideFilters(t *testing.T) {
+	var received domain.InvoiceListFilter
+	svc := &mockInvoiceService{listInvoicesFunc: func(filter domain.InvoiceListFilter) ([]*domain.Invoice, int64, error) {
+		received = filter
+		return nil, 500000, nil
+	}}
+	request := withTenant(httptest.NewRequest(http.MethodGet, "/invoices?companyId=other&status=PENDING,SENDING&q=Cliente&limit=5&offset=40", nil), "tenant-authenticated")
+	recorder := httptest.NewRecorder()
+	newHandler(svc).list(recorder, request)
+	if recorder.Code != 200 {
+		t.Fatalf("%d: %s", recorder.Code, recorder.Body.String())
+	}
+	if received.TenantID != "tenant-authenticated" || received.PointOfSaleID != "" || received.Query != "Cliente" || received.Limit != 5 || received.Offset != 40 || len(received.Statuses) != 2 {
+		t.Fatalf("filter: %+v", received)
+	}
+	var page struct {
+		Total  int
+		Limit  int
+		Offset int
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 500000 || page.Limit != 5 || page.Offset != 40 {
+		t.Fatalf("page: %+v", page)
+	}
+}

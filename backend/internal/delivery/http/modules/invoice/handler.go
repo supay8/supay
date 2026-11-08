@@ -154,7 +154,7 @@ func (h *handler) attachRequestedXML(ctx context.Context, inv *domain.Invoice, i
 	return nil
 }
 
-// list expone GET /invoices: listado paginado por punto de venta con filtros
+// list expone GET /invoices: listado paginado del tenant con POS y filtros
 // opcionales de estado y rango de emisión. Nunca devuelve xml/archivo; para
 // el XML usá GET /invoices/{id}.
 func (h *handler) list(w http.ResponseWriter, r *http.Request) {
@@ -164,16 +164,20 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	pointOfSaleID := query.Get("posId")
-	if pointOfSaleID == "" {
-		deliveryHttp.RespondValidation(w, "posId es obligatorio")
-		return
+	filter := domain.InvoiceListFilter{TenantID: tenantID, PointOfSaleID: pointOfSaleID, Limit: usecase.InvoiceListDefaultLimit, Query: query.Get("q")}
+	var statuses []domain.InvoiceStatus
+	for _, raw := range query["status"] {
+		if raw == "" {
+			continue
+		}
+		for _, value := range strings.Split(raw, ",") {
+			statuses = append(statuses, domain.InvoiceStatus(strings.TrimSpace(value)))
+		}
 	}
-
-	filter := domain.InvoiceListFilter{TenantID: tenantID, PointOfSaleID: pointOfSaleID}
-
-	if status := query.Get("status"); status != "" {
-		st := domain.InvoiceStatus(strings.TrimSpace(status))
-		filter.Status = &st
+	if len(statuses) == 1 {
+		filter.Status = &statuses[0]
+	} else {
+		filter.Statuses = statuses
 	}
 	if from := query.Get("from"); from != "" {
 		t, err := time.Parse(time.RFC3339, from)
@@ -196,6 +200,9 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		if err != nil || limit < 1 {
 			deliveryHttp.RespondValidation(w, "limit debe ser un entero mayor a cero")
 			return
+		}
+		if limit > usecase.InvoiceListMaxLimit {
+			limit = usecase.InvoiceListMaxLimit
 		}
 		filter.Limit = limit
 	}

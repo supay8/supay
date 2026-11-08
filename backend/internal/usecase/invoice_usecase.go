@@ -759,30 +759,36 @@ func (uc *InvoiceUsecase) ListByPointOfSale(tenantID, pointOfSaleID string) ([]*
 
 // Limites de paginación del listado de facturas.
 const (
-	invoiceListDefaultLimit = 50
-	invoiceListMaxLimit     = 200
+	InvoiceListDefaultLimit = 50
+	InvoiceListMaxLimit     = 200
 )
 
-// ListInvoices devuelve el listado paginado de facturas de un punto de venta
+// ListInvoices devuelve el listado paginado del tenant, con POS opcional
 // (sin xml/archivo), con filtro opcional por estado y rango de emisión.
 func (uc *InvoiceUsecase) ListInvoices(filter domain.InvoiceListFilter) ([]*domain.Invoice, int64, error) {
 	if strings.TrimSpace(filter.TenantID) == "" {
 		return nil, 0, domain.ErrMissingCompanyID
 	}
-	if strings.TrimSpace(filter.PointOfSaleID) == "" {
-		return nil, 0, domain.NewBadRequestError("point_of_sale_id es obligatorio")
-	}
 	if filter.Status != nil && !filter.Status.Valid() {
 		return nil, 0, domain.NewBadRequestError(fmt.Sprintf("estado %q no es válido; valores: %s", *filter.Status, domain.InvoiceStatuses()))
+	}
+	for _, status := range filter.Statuses {
+		if !status.Valid() {
+			return nil, 0, domain.NewBadRequestError(fmt.Sprintf("estado %q no es válido", status))
+		}
+	}
+	filter.Query = strings.TrimSpace(filter.Query)
+	if len(filter.Query) > 200 {
+		return nil, 0, domain.NewBadRequestError("q debe tener hasta 200 caracteres")
 	}
 	if filter.From != nil && filter.To != nil && filter.From.After(*filter.To) {
 		return nil, 0, domain.NewBadRequestError("from no puede ser posterior a to")
 	}
 	if filter.Limit <= 0 {
-		filter.Limit = invoiceListDefaultLimit
+		filter.Limit = InvoiceListDefaultLimit
 	}
-	if filter.Limit > invoiceListMaxLimit {
-		filter.Limit = invoiceListMaxLimit
+	if filter.Limit > InvoiceListMaxLimit {
+		filter.Limit = InvoiceListMaxLimit
 	}
 	if filter.Offset < 0 {
 		filter.Offset = 0

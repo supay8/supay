@@ -514,3 +514,46 @@ func TestCreateCorrelativoBajoConcurrencia(t *testing.T) {
 }
 
 func ptrString(s string) *string { return &s }
+
+func TestTenantWideInvoicePaginationSearchAndStatusStayIsolated(t *testing.T) {
+	db := newTestDB(t)
+	repo := NewPostgresInvoiceRepository(db)
+	own := seedFixture(t, db)
+	other := seedFixture(t, db)
+	for i := 0; i < 7; i++ {
+		inv := nuevaFacturaPendiente(own)
+		if i < 5 {
+			inv.Customer.Name = "Cliente Histórico 100%_"
+		} else {
+			inv.Customer.Name = "Otro receptor"
+		}
+		if err := repo.Create(inv); err != nil {
+			t.Fatal(err)
+		}
+	}
+	foreign := nuevaFacturaPendiente(other)
+	foreign.Customer.Name = "Cliente Histórico 100%_"
+	if err := repo.Create(foreign); err != nil {
+		t.Fatal(err)
+	}
+	filter := domain.InvoiceListFilter{TenantID: own.companyID, Statuses: []domain.InvoiceStatus{domain.InvoicePending, domain.InvoiceSending}, Query: "HISTÓRICO 100%_", Limit: 2, Offset: 2}
+	page, total, err := repo.ListFiltered(filter)
+	if err != nil || total != 5 || len(page) != 2 {
+		t.Fatalf("page=%d total=%d err=%v", len(page), total, err)
+	}
+	for _, inv := range page {
+		if inv.CompanyId != own.companyID {
+			t.Fatal("foreign tenant invoice leaked")
+		}
+	}
+	filter.Offset = 4
+	page, total, err = repo.ListFiltered(filter)
+	if err != nil || total != 5 || len(page) != 1 {
+		t.Fatalf("last page=%d total=%d err=%v", len(page), total, err)
+	}
+	filter.PointOfSaleID = other.posID
+	page, total, err = repo.ListFiltered(filter)
+	if err != nil || total != 0 || len(page) != 0 {
+		t.Fatal("foreign POS leaked into tenant-wide query")
+	}
+}

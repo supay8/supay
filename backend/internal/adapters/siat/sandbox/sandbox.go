@@ -250,7 +250,7 @@ func (s *FiscalService) SignXML(ctx context.Context, req ports.FiscalSignRequest
 	if err := xml.Unmarshal([]byte(req.Xml), new(any)); err != nil {
 		return ports.FiscalSignResult{}, fmt.Errorf("sandbox: XML inválido: %w", err)
 	}
-	signed := "<!-- SANDBOX: firma simulada, sin validez fiscal -->" + req.Xml
+	signed := req.Xml + "<!-- SANDBOX: firma simulada, sin validez fiscal -->"
 	archive, hash, err := compress([]byte(signed))
 	if err != nil {
 		return ports.FiscalSignResult{}, err

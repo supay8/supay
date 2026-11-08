@@ -86,7 +86,13 @@ func TestListInvoices(t *testing.T) {
 		}
 	})
 
-	t.Run("point_of_sale_id obligatorio", func(t *testing.T) {
+	t.Run("tenant completo sin enumerar POS", func(t *testing.T) {
+		list, total, err := uc.ListInvoices(domain.InvoiceListFilter{TenantID: "comp-1", Statuses: []domain.InvoiceStatus{domain.InvoicePending, domain.InvoiceSending}})
+		if err != nil || total != 1 || len(list) != 1 {
+			t.Fatalf("list=%d total=%d err=%v", len(list), total, err)
+		}
+	})
+	t.Run("tenant obligatorio", func(t *testing.T) {
 		if _, _, err := uc.ListInvoices(domain.InvoiceListFilter{}); err == nil {
 			t.Fatal("se esperaba error de validación")
 		}

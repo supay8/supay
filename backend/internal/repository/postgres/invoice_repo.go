@@ -67,9 +67,18 @@ func (r *PostgresInvoiceRepository) ListFiltered(filter domain.InvoiceListFilter
 	}
 	query := r.db.Model(&models.Invoice{}).
 		Joins("JOIN points_of_sale AS invoice_pos ON invoice_pos.id = invoices.point_of_sale_id AND invoice_pos.tenant_id = invoices.tenant_id").
-		Where("invoices.tenant_id = ? AND invoices.point_of_sale_id = ? AND invoice_pos.tenant_id = ?", filter.TenantID, filter.PointOfSaleID, filter.TenantID)
-	if filter.Status != nil {
+		Where("invoices.tenant_id = ? AND invoice_pos.tenant_id = ?", filter.TenantID, filter.TenantID)
+	if filter.PointOfSaleID != "" {
+		query = query.Where("invoices.point_of_sale_id = ?", filter.PointOfSaleID)
+	}
+	if len(filter.Statuses) > 0 {
+		query = query.Where("invoices.status IN ?", filter.Statuses)
+	} else if filter.Status != nil {
 		query = query.Where("invoices.status = ?", string(*filter.Status))
+	}
+	if text := strings.TrimSpace(filter.Query); text != "" {
+		pattern := "%" + strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(text) + "%"
+		query = query.Where("(invoices.invoice_number::text ILIKE ? OR invoices.cuf ILIKE ? OR invoices.customer_name ILIKE ? OR invoices.customer_document_number ILIKE ?)", pattern, pattern, pattern, pattern)
 	}
 	if filter.From != nil {
 		query = query.Where("invoices.issue_date >= ?", *filter.From)
@@ -81,11 +90,14 @@ func (r *PostgresInvoiceRepository) ListFiltered(filter domain.InvoiceListFilter
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, repositoryError(err)
 	}
+	if filter.PointOfSaleID == "" {
+		query = query.Order("invoices.issue_date DESC")
+	}
 	var ms []models.Invoice
 	if err := query.
 		Omit("archivo").
 		Preload("Items").
-		Order("invoices.invoice_number DESC").
+		Order("invoices.invoice_number DESC, invoices.id DESC").
 		Limit(filter.Limit).Offset(filter.Offset).
 		Find(&ms).Error; err != nil {
 		return nil, 0, repositoryError(err)

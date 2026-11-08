@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/xml"
 	"fmt"
 	"github.com/brandsrx/supay/internal/ports"
 	"io"
@@ -83,5 +84,19 @@ func TestSandboxLifecycleAndScenarios(t *testing.T) {
 	}
 	if _, err := next.Synchronize(ctx, ports.FiscalSyncRequest{}, "unknown"); err == nil {
 		t.Fatal("unknown catalog operation accepted")
+	}
+}
+
+func TestSandboxSigningPreservesXMLDeclaration(t *testing.T) {
+	signed, err := NewFiscalService().SignXML(context.Background(), ports.FiscalSignRequest{Xml: `<?xml version="1.0" encoding="UTF-8"?><invoice/>`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root struct{ XMLName xml.Name }
+	if err := xml.Unmarshal([]byte(signed.XmlFirmado), &root); err != nil {
+		t.Fatalf("simulated signature produced invalid XML: %v", err)
+	}
+	if root.XMLName.Local != "invoice" {
+		t.Fatal("signing changed the document root")
 	}
 }

@@ -62,8 +62,17 @@ func (f *fakeInvoiceRepo) GetByID(tenantID, id string) (*domain.Invoice, error) 
 func (f *fakeInvoiceRepo) ListFiltered(filter domain.InvoiceListFilter) ([]*domain.Invoice, int64, error) {
 	out := make([]*domain.Invoice, 0)
 	for _, inv := range f.invoices {
-		if inv.CompanyId != filter.TenantID || inv.PointOfSaleId != filter.PointOfSaleID {
+		if inv.CompanyId != filter.TenantID || (filter.PointOfSaleID != "" && inv.PointOfSaleId != filter.PointOfSaleID) {
 			continue
+		}
+		if len(filter.Statuses) > 0 {
+			match := false
+			for _, status := range filter.Statuses {
+				match = match || status == inv.Status
+			}
+			if !match {
+				continue
+			}
 		}
 		if filter.Status != nil && inv.Status != *filter.Status {
 			continue

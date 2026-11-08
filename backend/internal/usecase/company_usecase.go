@@ -7,7 +7,6 @@ import (
 
 	"github.com/brandsrx/supay/internal/domain"
 	"github.com/brandsrx/supay/internal/ports"
-	"github.com/google/uuid"
 )
 
 type CompanyUsecase struct {
@@ -21,6 +20,7 @@ func NewCompanyUsecase(repo ports.CompanyRepository, cryptoSvc ports.SecretCiphe
 }
 
 type RegisterCompanyRequest struct {
+	Sandbox            bool                   `json:"sandbox"`
 	Nit                string                 `json:"nit"`
 	BusinessName       string                 `json:"businessName"`
 	AuthOrganizationID string                 `json:"authOrganizationId,omitempty"`
@@ -39,6 +39,8 @@ type RegisterCompanyRequest struct {
 }
 
 type UpdateCompanyRequest struct {
+	SandboxScenario       *string                 `json:"sandboxScenario,omitempty"`
+	Sandbox               *bool                   `json:"sandbox,omitempty"`
 	Nit                   *string                 `json:"nit,omitempty"`
 	BusinessName          *string                 `json:"businessName,omitempty"`
 	Ambiente              *domain.SiatEnvironment `json:"ambiente,omitempty"`
@@ -70,64 +72,17 @@ func (uc *CompanyUsecase) Register(req RegisterCompanyRequest) (*domain.Company,
 // prepareRegistration comparte las reglas de alta entre el bootstrap interno y
 // la creación de empresas desde una sesión JWT.
 func (uc *CompanyUsecase) prepareRegistration(req RegisterCompanyRequest) (*domain.Company, error) {
-	if req.Nit == "" {
-		return nil, domain.NewBadRequestError("el nit es obligatorio")
-	}
-	if req.BusinessName == "" {
-		return nil, domain.NewBadRequestError("el nombre de la empresa es obligatorio")
-	}
-
-	// Regla de negocio: Verificar si ya existe una empresa con el mismo NIT
-	existing, err := uc.repo.GetByNit(req.Nit)
+	company, err := prepareBootstrapCompany(BootstrapCompanyRequest{RegisterCompanyRequest: req})
 	if err != nil {
-		if !errors.Is(err, domain.ErrNotFound) {
-			return nil, err
-		}
-	} else if existing != nil {
+		return nil, err
+	}
+	existing, err := uc.repo.GetByNit(company.Nit)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return nil, err
+	}
+	if existing != nil {
 		return nil, domain.NewConflictError("ya existe una empresa registrada con este nit")
 	}
-
-	company := &domain.Company{
-		Nit:                   req.Nit,
-		BusinessName:          req.BusinessName,
-		AuthOrganizationID:    strings.TrimSpace(req.AuthOrganizationID),
-		Ambiente:              req.Ambiente,
-		Modalidad:             req.Modalidad,
-		UsuarioSiat:           req.UsuarioSiat,
-		Municipio:             req.Municipio,
-		Direccion:             req.Direccion,
-		Telefono:              req.Telefono,
-		CodigoActividad:       req.CodigoActividad,
-		PiePagina:             req.PiePagina,
-		CertificateWebhookURL: strings.TrimSpace(req.CertificateWebhookURL),
-		InvoiceEmailEnabled:   req.InvoiceEmailEnabled,
-	}
-
-	if company.Ambiente == "" {
-		company.Ambiente = domain.EnvironmentPiloto
-	}
-	if company.UsuarioSiat == "" {
-		company.UsuarioSiat = "SUPAY"
-	}
-	if company.Modalidad == 0 {
-		company.Modalidad = 1
-	}
-	if company.AuthOrganizationID != "" {
-		if err := uuid.Validate(company.AuthOrganizationID); err != nil {
-			return nil, domain.NewBadRequestError("auth_organization_id debe ser un UUID válido")
-		}
-	}
-
-	if !validEnvironment(company.Ambiente) {
-		return nil, domain.NewBadRequestError("el ambiente debe ser PILOTO o PRODUCCION")
-	}
-	if !validModalidad(company.Modalidad) {
-		return nil, domain.NewBadRequestError("la modalidad debe ser 1 (electrónica) o 2 (computarizada)")
-	}
-	if !validWebhookURL(company.CertificateWebhookURL) {
-		return nil, domain.NewBadRequestError("certificate_webhook_url debe ser una URL HTTP(S) válida")
-	}
-
 	return company, nil
 }
 
@@ -177,8 +132,36 @@ func (uc *CompanyUsecase) Update(req UpdateCompanyRequest, id string) (*domain.C
 		return nil, domain.NewNotFoundError("empresa no encontrada")
 	}
 
+	copyCompany := *existing
+	existing = &copyCompany
 	siatConfigChanged := false
+	if req.SandboxScenario != nil {
+		if !existing.Sandbox {
+			return nil, domain.NewBadRequestError("los escenarios de prueba solo están disponibles en sandbox")
+		}
+		switch *req.SandboxScenario {
+		case "accepted", "rejected", "unavailable":
+		default:
+			return nil, domain.NewBadRequestError("escenario sandbox inválido")
+		}
+		existing.SandboxScenario = *req.SandboxScenario
+	}
+
+	if req.Sandbox != nil && *req.Sandbox != existing.Sandbox {
+		return nil, domain.NewConflictError("el modo de un espacio es inmutable; seleccione o cree el otro espacio")
+	}
 	if req.Nit != nil {
+		value := strings.TrimSpace(*req.Nit)
+		if value == "" {
+			return nil, domain.NewBadRequestError("el nit no puede estar vacío")
+		}
+		for _, digit := range value {
+			if digit < '0' || digit > '9' {
+				return nil, domain.NewBadRequestError("el nit debe contener solo dígitos")
+			}
+		}
+		req.Nit = &value
+
 		if *req.Nit != existing.Nit {
 			companyWithSameNit, err := uc.repo.GetByNit(*req.Nit)
 			if err == nil && companyWithSameNit != nil && companyWithSameNit.ID != id {
@@ -192,6 +175,9 @@ func (uc *CompanyUsecase) Update(req UpdateCompanyRequest, id string) (*domain.C
 		existing.BusinessName = *req.BusinessName
 	}
 	if req.Ambiente != nil {
+		if existing.Sandbox && *req.Ambiente == domain.EnvironmentProduccion {
+			return nil, domain.NewBadRequestError("el sandbox utiliza datos de prueba; seleccione el espacio SIAT para configurar producción")
+		}
 		if *req.Ambiente == "" {
 			existing.Ambiente = domain.EnvironmentPiloto
 		} else {

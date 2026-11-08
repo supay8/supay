@@ -86,9 +86,6 @@ func run(req request) (result, error) {
 	}
 	_ = godotenv.Load()
 	cfg := config.Load()
-	if cfg.SiatSandbox {
-		return result{}, errors.New("la homologación requiere SIAT real, no sandbox")
-	}
 	db, err := database.Open(cfg.DatabaseURL)
 	if err != nil {
 		return result{}, err
@@ -102,6 +99,9 @@ func run(req request) (result, error) {
 	company, err := postgres.NewPostgresCompanyRepository(db).GetByID(req.CompanyID)
 	if err != nil {
 		return result{}, err
+	}
+	if company.Sandbox {
+		return result{}, errors.New("la homologación requiere un espacio SIAT, no sandbox")
 	}
 	if company.Ambiente != domain.EnvironmentPiloto {
 		return result{}, errors.New("fixtures rechazados: la empresa no está en PILOTO")

@@ -128,7 +128,6 @@ func TestRecentSectorsEndToEnd(t *testing.T) {
 			}))
 			defer soap.Close()
 			cfg := selfHostedConfig(t)
-			cfg.SiatSandbox = false
 			cfg.EncryptionKey = strings.Repeat("e", 32)
 			cfg.SiatInfra.BaseURL = soap.URL
 			cfg.SiatInfra.CodigoSistema = "SYS-123"

@@ -19,6 +19,10 @@ func (a *FiscalAdapter) Serialize(_ context.Context, doc ports.FiscalDocument, e
 	if err := a.svc.applyIdentity(&req); err != nil {
 		return ports.SerializedDocument{}, domain.NewBadRequestError(err.Error())
 	}
+	return serializeFiscalRequest(req, emission)
+}
+
+func serializeFiscalRequest(req SolicitudFactura, emission int) (ports.SerializedDocument, error) {
 	if err := req.validate(); err != nil {
 		return ports.SerializedDocument{}, domain.NewBadRequestError(err.Error())
 	}
@@ -40,4 +44,17 @@ func (a *FiscalAdapter) PrepareEmission(ctx context.Context, doc ports.FiscalDoc
 func (a *FiscalAdapter) DispatchEmission(ctx context.Context, doc ports.FiscalDocument, prepared ports.FiscalResult) (ports.FiscalResult, error) {
 	doc.XML, doc.Cuf, doc.Archivo, doc.HashArchivo = prepared.Xml, prepared.Cuf, prepared.Archivo, prepared.XmlHash
 	return a.Emit(ctx, doc)
+}
+
+// sandboxSerializer shares sector builders, CUF generation and validation with SIAT.
+type sandboxSerializer struct{}
+
+func (sandboxSerializer) Serialize(ctx context.Context, doc ports.FiscalDocument, emission int) (ports.SerializedDocument, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.SerializedDocument{}, err
+	}
+	if doc.CodigoSistema == "" {
+		doc.CodigoSistema = "SANDBOX"
+	}
+	return serializeFiscalRequest(toSiatSolicitudFactura(doc), emission)
 }

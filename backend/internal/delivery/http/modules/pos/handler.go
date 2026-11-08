@@ -25,6 +25,14 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	companyID, ok := deliveryHttp.RequireTenant(w, r)
+	if !ok {
+		return
+	}
+	if err := h.usecase.AssertBranchCompany(req.BranchId, companyID); err != nil {
+		deliveryHttp.RespondError(w, err)
+		return
+	}
 	pos, err := h.usecase.Register(req)
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
@@ -35,7 +43,11 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) list(w http.ResponseWriter, r *http.Request) {
-	pointsOfSale, err := h.usecase.List(r.URL.Query().Get("companyId"))
+	companyID, ok := deliveryHttp.RequireTenant(w, r)
+	if !ok {
+		return
+	}
+	pointsOfSale, err := h.usecase.List(companyID)
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return
@@ -53,6 +65,14 @@ func (h *handler) getByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	companyID, ok := deliveryHttp.RequireTenant(w, r)
+	if !ok {
+		return
+	}
+	if err := h.usecase.AssertCompany(id, companyID); err != nil {
+		deliveryHttp.RespondError(w, err)
+		return
+	}
 	pos, err := h.usecase.GetByID(id)
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
@@ -73,6 +93,20 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 		deliveryHttp.RespondValidation(w, "payload JSON inválido")
 		return
 	}
+	companyID, ok := deliveryHttp.RequireTenant(w, r)
+	if !ok {
+		return
+	}
+	if err := h.usecase.AssertCompany(id, companyID); err != nil {
+		deliveryHttp.RespondError(w, err)
+		return
+	}
+	if req.BranchId != nil {
+		if err := h.usecase.AssertBranchCompany(*req.BranchId, companyID); err != nil {
+			deliveryHttp.RespondError(w, err)
+			return
+		}
+	}
 	pos, err := h.usecase.Update(req, id)
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
@@ -88,6 +122,14 @@ func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	companyID, ok := deliveryHttp.RequireTenant(w, r)
+	if !ok {
+		return
+	}
+	if err := h.usecase.AssertCompany(id, companyID); err != nil {
+		deliveryHttp.RespondError(w, err)
+		return
+	}
 	if err := h.usecase.Delete(id); err != nil {
 		deliveryHttp.RespondError(w, err)
 		return

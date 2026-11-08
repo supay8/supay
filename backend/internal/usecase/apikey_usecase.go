@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"math/big"
 	"strconv"
 	"strings"
 
@@ -65,8 +67,12 @@ func (uc *ApiKeyUsecase) Generate(tenantID, name string) (string, *domain.ApiKey
 		return "", nil, domain.NewConflictError("límite de API keys alcanzado (" + strconv.Itoa(maxKeys) + ")")
 	}
 
+	company, err := uc.companyRepo.GetByID(tenantID)
+	if err != nil {
+		return "", nil, err
+	}
 	env := "live"
-	if strings.Contains(strings.ToLower(tenantID), "test") || strings.Contains(strings.ToLower(tenantID), "piloto") {
+	if company.Sandbox {
 		env = "test"
 	}
 
@@ -192,7 +198,7 @@ func (uc *ApiKeyUsecase) ProvisionCloudCompany(ctx context.Context, req Bootstra
 	created := false
 	err = bootstrap.WithinOrganizationTransaction(ctx, company.AuthOrganizationID, func(existing *domain.Company, companies ports.CompanyRepository, keys ports.APIKeyRepository) error {
 		if existing != nil {
-			if existing.Nit != company.Nit {
+			if existing.Sandbox != company.Sandbox || (!company.Sandbox && existing.Nit != company.Nit) {
 				return domain.NewConflictError("la organización ya está vinculada a otro nit")
 			}
 			result.Company = existing
@@ -212,14 +218,25 @@ func (uc *ApiKeyUsecase) ProvisionCloudCompany(ctx context.Context, req Bootstra
 func prepareBootstrapCompany(req BootstrapCompanyRequest) (*domain.Company, error) {
 	req.Nit = strings.TrimSpace(req.Nit)
 	req.BusinessName = strings.TrimSpace(req.BusinessName)
+	if req.Sandbox && req.Nit == "" {
+		n, err := rand.Int(rand.Reader, new(big.Int).Exp(big.NewInt(10), big.NewInt(14), nil))
+		if err != nil {
+			return nil, err
+		}
+		req.Nit = "9" + fmt.Sprintf("%014s", n.String())
+	}
 	if req.Nit == "" {
-		return nil, domain.NewBadRequestError("el nit es obligatorio")
+		return nil, domain.NewBadRequestError("el nit es obligatorio para operar con SIAT")
+	}
+	if nit, err := strconv.ParseInt(req.Nit, 10, 64); err != nil || nit <= 0 {
+		return nil, domain.NewBadRequestError("el nit debe ser un número positivo válido")
 	}
 	if req.BusinessName == "" {
 		return nil, domain.NewBadRequestError("el nombre de la empresa es obligatorio")
 	}
 
 	company := &domain.Company{
+		Sandbox:               req.Sandbox,
 		Nit:                   req.Nit,
 		BusinessName:          req.BusinessName,
 		AuthOrganizationID:    strings.TrimSpace(req.AuthOrganizationID),
@@ -235,6 +252,19 @@ func prepareBootstrapCompany(req BootstrapCompanyRequest) (*domain.Company, erro
 		InvoiceEmailEnabled:   req.InvoiceEmailEnabled,
 	}
 
+	if company.Sandbox {
+		company.Ambiente = domain.EnvironmentPiloto
+		if company.Municipio == "" {
+			company.Municipio = "La Paz"
+		}
+		if company.Direccion == "" {
+			company.Direccion = "Dirección de prueba"
+		}
+		if company.CodigoActividad == nil {
+			activity := "101010"
+			company.CodigoActividad = &activity
+		}
+	}
 	if company.Ambiente == "" {
 		company.Ambiente = domain.EnvironmentPiloto
 	}

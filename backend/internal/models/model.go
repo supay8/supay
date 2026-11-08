@@ -70,6 +70,8 @@ const (
 // --- Modelos de Base de Datos ---
 
 type Company struct {
+	Sandbox            bool            `gorm:"not null;default:false"`
+	WorkspaceParentID  *string         `gorm:"type:uuid;column:workspace_parent_id"`
 	ID                 string          `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	AuthOrganizationID *string         `gorm:"column:auth_organization_id;type:uuid;uniqueIndex"`
 	Nit                string          `gorm:"type:varchar(20);uniqueIndex;not null"`

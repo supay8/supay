@@ -23,6 +23,11 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 		deliveryHttp.RespondValidation(w, "payload JSON inválido")
 		return
 	}
+	companyID, ok := deliveryHttp.RequireTenant(w, r)
+	if !ok {
+		return
+	}
+	req.CompanyID = companyID
 	b, err := h.uc.Create(req)
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
@@ -33,7 +38,11 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) list(w http.ResponseWriter, r *http.Request) {
-	list, err := h.uc.List(r.URL.Query().Get("companyId"))
+	companyID, ok := deliveryHttp.RequireTenant(w, r)
+	if !ok {
+		return
+	}
+	list, err := h.uc.List(companyID)
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return
@@ -45,6 +54,14 @@ func (h *handler) getByID(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if id == "" {
 		deliveryHttp.RespondValidation(w, "el id es obligatorio")
+		return
+	}
+	companyID, ok := deliveryHttp.RequireTenant(w, r)
+	if !ok {
+		return
+	}
+	if err := h.uc.AssertCompany(id, companyID); err != nil {
+		deliveryHttp.RespondError(w, err)
 		return
 	}
 	b, err := h.uc.GetByID(id)
@@ -59,6 +76,14 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if id == "" {
 		deliveryHttp.RespondValidation(w, "el id es obligatorio")
+		return
+	}
+	companyID, ok := deliveryHttp.RequireTenant(w, r)
+	if !ok {
+		return
+	}
+	if err := h.uc.AssertCompany(id, companyID); err != nil {
+		deliveryHttp.RespondError(w, err)
 		return
 	}
 	var req usecase.UpdateBranchRequest
@@ -78,6 +103,14 @@ func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if id == "" {
 		deliveryHttp.RespondValidation(w, "el id es obligatorio")
+		return
+	}
+	companyID, ok := deliveryHttp.RequireTenant(w, r)
+	if !ok {
+		return
+	}
+	if err := h.uc.AssertCompany(id, companyID); err != nil {
+		deliveryHttp.RespondError(w, err)
 		return
 	}
 	if err := h.uc.Delete(id); err != nil {

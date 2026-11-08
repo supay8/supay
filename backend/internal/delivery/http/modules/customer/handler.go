@@ -17,7 +17,11 @@ func newHandler(uc *usecase.CustomerUsecase) *handler {
 }
 
 func (h *handler) list(w http.ResponseWriter, r *http.Request) {
-	list, err := h.uc.List(r.URL.Query().Get("companyId"))
+	companyID, ok := deliveryHttp.RequireTenant(w, r)
+	if !ok {
+		return
+	}
+	list, err := h.uc.List(companyID)
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
 		return
@@ -34,6 +38,14 @@ func (h *handler) getByID(w http.ResponseWriter, r *http.Request) {
 	c, err := h.uc.GetByID(id)
 	if err != nil {
 		deliveryHttp.RespondError(w, err)
+		return
+	}
+	companyID, ok := deliveryHttp.RequireTenant(w, r)
+	if !ok {
+		return
+	}
+	if c.CompanyId != companyID {
+		deliveryHttp.RespondNotFound(w, "cliente no encontrado")
 		return
 	}
 	deliveryHttp.WriteJSON(w, http.StatusOK, c)

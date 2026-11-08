@@ -27,11 +27,6 @@ type Config struct {
 	// Deprecated: no usar en código nuevo; preferir SiatInfra. Sunset: 2026-12-31.
 	SIAT          siat.Config `json:"-"`
 	SiatModalidad int         `json:"-"`
-	// SiatSandbox habilita respuestas fiscales deterministas únicamente cuando
-	// se solicita de forma explícita. Nunca debe activarse como fallback ante
-	// credenciales SIAT faltantes o inválidas.
-	SiatSandbox bool
-
 	// SiatInfra contiene solo parámetros de infraestructura compartida.
 	SiatInfra SiatInfraConfig
 	// APIKey se conserva para compatibilidad de configuración. Las API keys de
@@ -362,7 +357,6 @@ func Load() Config {
 		}),
 		SIAT:          siatConfig,
 		SiatModalidad: modalidad,
-		SiatSandbox:   parseBoolEnv("SIAT_SANDBOX", false),
 		SiatInfra:     siatInfra,
 		APIKey:        strings.TrimSpace(os.Getenv("API_KEY")),
 		JWTSecret:     strings.TrimSpace(os.Getenv("JWT_SECRET")),

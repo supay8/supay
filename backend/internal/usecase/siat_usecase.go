@@ -112,7 +112,7 @@ func (uc *SiatUsecase) resolveService(ctx context.Context, companyID string) (po
 	if uc.siatProvider != nil && companyID != "" {
 		if svc, err := uc.siatProvider.GetForCompany(ctx, companyID); err == nil {
 			return svc, nil
-		} else if uc.siatService == nil {
+		} else {
 			return nil, err
 		}
 	}

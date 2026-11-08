@@ -45,6 +45,7 @@ func queueInvoiceEmailNotification(tx *gorm.DB, tenantID, invoiceID string) erro
 		INSERT INTO invoice_email_notifications (tenant_id, invoice_id, recipient, is_automatic)
 		SELECT i.tenant_id, i.id, lower(trim(i.customer_email)), true
 		FROM invoices AS i
+ JOIN tenants t ON t.id = i.tenant_id AND NOT t.sandbox
 		JOIN tenant_configs AS tc ON tc.tenant_id = i.tenant_id
 		WHERE i.tenant_id = ? AND i.id = ?
 		  AND tc.settings @> '{"invoice_email":{"enabled":true}}'::jsonb
@@ -65,7 +66,7 @@ func (r *PostgresInvoiceEmailNotificationRepository) QueueDelivery(ctx context.C
 	err = r.db.WithContext(ctx).Raw(`
   INSERT INTO invoice_email_notifications AS n (tenant_id, invoice_id, recipient, is_automatic)
   SELECT i.tenant_id, i.id, ?, false FROM invoices i
-  JOIN tenants t ON t.id = i.tenant_id AND t.is_active
+  JOIN tenants t ON t.id = i.tenant_id AND t.is_active AND NOT t.sandbox
   JOIN tenant_configs tc ON tc.tenant_id = i.tenant_id
   WHERE i.tenant_id = ? AND i.id = ? AND i.status = 'ACCEPTED'
     AND tc.settings @> '{"invoice_email":{"enabled":true}}'::jsonb

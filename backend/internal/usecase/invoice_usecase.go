@@ -55,7 +55,7 @@ func (uc *InvoiceUsecase) resolveEmissionService(ctx context.Context, companyID 
 	if uc.siatProvider != nil && companyID != "" {
 		if svc, err := uc.siatProvider.GetForCompany(ctx, companyID); err == nil {
 			return svc, nil
-		} else if uc.siatService == nil {
+		} else {
 			return nil, err
 		}
 	}

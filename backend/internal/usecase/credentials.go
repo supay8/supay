@@ -99,7 +99,7 @@ func (s *CredentialService) resolveClient(ctx context.Context, company *domain.C
 	if s.provider != nil && company != nil && company.ID != "" {
 		if svc, err := s.provider.GetForCompany(ctx, company.ID); err == nil && svc != nil {
 			return svc, nil
-		} else if s.siatService == nil {
+		} else {
 			if err != nil {
 				return nil, err
 			}

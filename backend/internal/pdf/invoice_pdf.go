@@ -157,7 +157,9 @@ func drawHeader(page *template.PageBuilder, inv *models.Invoice) {
 			c.Spacer(document.Mm(1))
 			text(c, "Emisión: "+inv.IssueDate.In(fiscal.LaPaz).Format("02/01/2006 15:04:05"), 7.5, false, document.AlignRight)
 			text(c, "Hora de Bolivia (UTC-4)", 6.5, false, document.AlignRight)
-			if invoiceEnvironment(inv) == models.EnvironmentPiloto {
+			if inv.Company.Sandbox {
+				text(c, "SANDBOX - SIN VALIDEZ FISCAL", 7, true, document.AlignRight)
+			} else if invoiceEnvironment(inv) == models.EnvironmentPiloto {
 				text(c, "AMBIENTE PILOTO", 6.5, true, document.AlignRight)
 			}
 		})
@@ -324,6 +326,16 @@ func drawTotals(page *template.PageBuilder, inv *models.Invoice) {
 }
 
 func drawVerification(page *template.PageBuilder, inv *models.Invoice) {
+	if inv.Company.Sandbox {
+		page.AutoRow(func(r *template.RowBuilder) {
+			r.Col(12, func(c *template.ColBuilder) {
+				text(c, "DOCUMENTO DE PRUEBA - SIN VALIDEZ FISCAL", 9, true, document.AlignLeft)
+				text(c, "Emitido en el sandbox de Supay. No fue enviado al SIAT.", 8, false, document.AlignLeft)
+			})
+		})
+		return
+	}
+
 	verificationURL := invoiceQRURL(inv)
 	page.AutoRow(func(r *template.RowBuilder) {
 		r.Col(9, func(c *template.ColBuilder) {
@@ -366,7 +378,9 @@ func invoiceQRURL(inv *models.Invoice) string {
 		return ""
 	}
 	host := "siat.impuestos.gob.bo"
-	if invoiceEnvironment(inv) == models.EnvironmentPiloto {
+	if inv.Company.Sandbox {
+		return ""
+	} else if invoiceEnvironment(inv) == models.EnvironmentPiloto {
 		host = "pilotosiat.impuestos.gob.bo"
 	}
 	return "https://" + host + "/consulta/QR?nit=" + url.QueryEscape(strings.TrimSpace(inv.Company.Nit)) + "&cuf=" + url.QueryEscape(strings.TrimSpace(*inv.Cuf)) + "&numero=" + strconv.Itoa(inv.InvoiceNumber) + "&t=2"

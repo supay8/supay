@@ -61,8 +61,15 @@ func (s *FiscalService) prepareBatch(ctx context.Context, documents []ports.Fisc
 			return nil, nil, fmt.Errorf("sandbox: no se puede regenerar un documento fiscal ya emitido")
 		}
 		if d.XML == "" {
-			d.Cuf = s.nextCode("FAKE-CUF-BATCH")
-			d.XML = fmt.Sprintf("<fake-batch xmlns=\"sandbox\"><cuf>%s</cuf><numeroFactura>%d</numeroFactura></fake-batch>", d.Cuf, d.NumeroFactura)
+			emission := 2
+			if bulk {
+				emission = 3
+			}
+			prepared, err := s.prepare(ctx, *d, emission)
+			if err != nil {
+				return nil, nil, err
+			}
+			d.Cuf, d.XML = prepared.Cuf, prepared.Xml
 		}
 		if d.Cuf == "" {
 			return nil, nil, fmt.Errorf("sandbox: el XML persistido requiere su CUF")
@@ -113,7 +120,17 @@ func (s *FiscalService) sendPrepared(ctx context.Context, opaque any, bulk bool)
 	if !ok || prepared == nil || prepared.service != s || prepared.bulk != bulk {
 		return ports.FiscalPackageResult{}, fmt.Errorf("sandbox: preparación incompatible con el envío")
 	}
+	if s.scenario == "unavailable" {
+		return ports.FiscalPackageResult{}, context.DeadlineExceeded
+	}
 	result := s.packageResult(prepared.result.CantidadFacturas)
 	result.Archivo, result.HashArchivo, result.Cufs = prepared.result.Archivo, prepared.result.HashArchivo, prepared.result.Cufs
+	kind := "package"
+	if bulk {
+		kind = "bulk"
+	}
+	if err := s.store.PutSandboxRecord(ctx, s.owner, kind, result.CodigoRecepcion, ports.SandboxRecord{State: 901, Receipt: result.CodigoRecepcion, Count: result.CantidadFacturas, Cufs: result.Cufs}); err != nil {
+		return ports.FiscalPackageResult{}, err
+	}
 	return result, nil
 }

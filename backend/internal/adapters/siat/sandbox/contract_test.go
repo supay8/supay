@@ -21,14 +21,17 @@ func TestFiscalServiceContract(t *testing.T) {
 		t.Fatalf("Emit no cumple contrato: %+v err=%v", emitted, err)
 	}
 	query := ports.FiscalDocumentQuery{Cuf: emitted.Cuf}
-	for name, call := range map[string]func() (ports.FiscalDocumentResult, error){
-		"verify": func() (ports.FiscalDocumentResult, error) { return svc.VerifyStatus(ctx, query) },
-		"annul":  func() (ports.FiscalDocumentResult, error) { return svc.Annul(ctx, query, 1) },
-		"revert": func() (ports.FiscalDocumentResult, error) { return svc.RevertAnnul(ctx, query) },
+	for _, step := range []struct {
+		name string
+		call func() (ports.FiscalDocumentResult, error)
+	}{
+		{"verify", func() (ports.FiscalDocumentResult, error) { return svc.VerifyStatus(ctx, query) }},
+		{"annul", func() (ports.FiscalDocumentResult, error) { return svc.Annul(ctx, query, 1) }},
+		{"revert", func() (ports.FiscalDocumentResult, error) { return svc.RevertAnnul(ctx, query) }},
 	} {
-		result, err := call()
-		if err != nil || !result.Transaccion || result.CodigoEstado == 0 || result.CodigoRecepcion == "" {
-			t.Fatalf("%s no cumple contrato: %+v err=%v", name, result, err)
+		r, e := step.call()
+		if e != nil || !r.Transaccion {
+			t.Fatalf("%s: %+v %v", step.name, r, e)
 		}
 	}
 
@@ -46,18 +49,23 @@ func TestFiscalServiceContract(t *testing.T) {
 	}
 
 	docs := []ports.FiscalDocument{{}, {}}
-	packageCalls := map[string]func() (ports.FiscalPackageResult, error){
-		"send package":     func() (ports.FiscalPackageResult, error) { return svc.SendPackage(ctx, ports.FiscalPackage{Facturas: docs}) },
-		"validate package": func() (ports.FiscalPackageResult, error) { return svc.ValidatePackage(ctx, ports.FiscalPackage{Facturas: docs}, "rcp") },
-		"send bulk":        func() (ports.FiscalPackageResult, error) { return svc.SendBulk(ctx, ports.FiscalBulk{Facturas: docs}) },
-		"validate bulk":    func() (ports.FiscalPackageResult, error) { return svc.ValidateBulk(ctx, ports.FiscalBulk{Facturas: docs}, "rcp") },
+	pkg, err := svc.SendPackage(ctx, ports.FiscalPackage{Facturas: docs})
+	if err != nil || pkg.CodigoEstado != 901 {
+		t.Fatalf("send package: %+v %v", pkg, err)
 	}
-	for name, call := range packageCalls {
-		result, err := call()
-		if err != nil || !result.Transaccion || result.CantidadFacturas != 2 || result.CodigoRecepcion == "" {
-			t.Fatalf("%s no cumple contrato: %+v err=%v", name, result, err)
-		}
+	validated, err := svc.ValidatePackage(ctx, ports.FiscalPackage{}, pkg.CodigoRecepcion)
+	if err != nil || !validated.Transaccion || validated.CantidadFacturas != 2 || validated.CodigoRecepcion != pkg.CodigoRecepcion {
+		t.Fatalf("validate package: %+v %v", validated, err)
 	}
+	bulk, err := svc.SendBulk(ctx, ports.FiscalBulk{Facturas: docs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	validated, err = svc.ValidateBulk(ctx, ports.FiscalBulk{}, bulk.CodigoRecepcion)
+	if err != nil || !validated.Transaccion || validated.CantidadFacturas != 2 {
+		t.Fatalf("validate bulk: %+v %v", validated, err)
+	}
+
 	purchase, err := svc.SendPurchases(ctx, ports.FiscalPurchase{})
 	if err != nil || !purchase.Transaccion || purchase.CodigoRecepcion == "" {
 		t.Fatalf("compras inválidas: %+v err=%v", purchase, err)

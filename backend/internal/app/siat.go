@@ -7,7 +7,7 @@ import (
 
 	"github.com/brandsrx/supay/internal/adapters/notification"
 	"github.com/brandsrx/supay/internal/adapters/siat"
-	"github.com/brandsrx/supay/internal/adapters/siat/sandbox"
+
 	"github.com/brandsrx/supay/internal/crypto"
 	"github.com/brandsrx/supay/internal/pdf"
 	"github.com/brandsrx/supay/internal/ports"
@@ -58,10 +58,6 @@ func configureSIAT(c *App) error {
 	if err != nil {
 		return fmt.Errorf("Cert storage no disponible (STORAGE_DRIVER=%s): %v", c.cfg.StorageDriver, err)
 	}
-	if c.cfg.SiatSandbox {
-		c.fiscalService = sandbox.NewFiscalService()
-		return nil
-	}
 	c.siatProvider = siat.NewFiscalProvider(siat.NewSiatClientProviderWithStorage(
 		c.companyRepo,
 		c.certificateRepo,
@@ -77,6 +73,7 @@ func configureSIAT(c *App) error {
 			Modalidad:      c.cfg.SiatInfra.Modalidad,
 		},
 	))
+	c.siatProvider = siat.NewSandboxProvider(c.companyRepo, c.siatProvider, postgres.NewSandboxStore(c.db))
 	// Deprecated: puente de Config.SIAT para consumidores embebidos.
 	// Sunset: 2026-12-31. Migrar credenciales/certificados por empresa y usar
 	// exclusivamente siatProvider; retirar este bloque y Config.SIAT juntos.

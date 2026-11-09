@@ -155,6 +155,7 @@ func (h *handler) enviarPaquete(w http.ResponseWriter, r *http.Request) {
 
 	res, err := h.siatUC.EnviarPaquete(r.Context(), companyID, chi.URLParam(r, "posId"), usecase.PaqueteInput{FacturaIDs: body.InvoiceIDs})
 	if err != nil {
+		log.Println(err)
 		deliveryHttp.RespondError(w, err)
 		return
 	}

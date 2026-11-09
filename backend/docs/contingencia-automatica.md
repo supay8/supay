@@ -89,10 +89,12 @@ contingencia pendiente, su CUFD histórico e intervalo. Esta consulta verifica
 la empresa propietaria del POS y no renueva credenciales ni registra eventos.
 El formulario conserva las horas de Bolivia y los milisegundos del intervalo.
 El contexto incluye la cantidad de facturas vinculadas y sus fechas mínima y
-máxima, incluidas las ya enviadas o aceptadas. Antes del registro se comprueba
-que el intervalo cubra todas las facturas; el cierre vuelve a comprobarlo bajo
-el bloqueo del evento para cubrir emisiones concurrentes. Las comparaciones
-usan la precisión de milisegundos del XML firmado y del SIAT.
+máxima, incluidas las ya enviadas o aceptadas. En el registro manual, las fechas explícitas se transmiten al SIAT sin
+compararlas con las fechas de las facturas ni ampliar el intervalo. El SIAT
+decide su validez fiscal y sus códigos/mensajes se conservan en la respuesta.
+Los límites de las facturas son información para el operador. El cierre manual
+mantiene el bloqueo de emisiones concurrentes; la recuperación automática
+conserva sus comprobaciones de cobertura.
 
 Para eventos abiertos, el formulario utiliza por defecto la hora del registro
 como fin, salvo que se ingrese una hora manualmente. Vuelve a consultar las

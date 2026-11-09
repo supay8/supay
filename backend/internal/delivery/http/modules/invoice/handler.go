@@ -24,6 +24,7 @@ import (
 // usecase. El handler depende de la interfaz para facilitar tests con mocks.
 type invoiceService interface {
 	Create(ctx context.Context, req usecase.CreateInvoiceRequest) (*domain.Invoice, error)
+	CreateSimplified(ctx context.Context, req usecase.MinimalInvoiceRequest) (*domain.Invoice, error)
 	EmitSimplified(ctx context.Context, req usecase.MinimalInvoiceRequest) (*domain.Invoice, error)
 	GetByID(ctx context.Context, id string) (*domain.Invoice, error)
 	ListInvoices(filter domain.InvoiceListFilter) ([]*domain.Invoice, int64, error)
@@ -48,6 +49,34 @@ func decodeMinimalInvoice(r *http.Request) (usecase.MinimalInvoiceRequest, error
 		return req, err
 	}
 	return req, nil
+}
+
+// createV1 persists a draft without submitting the invoice to the SIN.
+func (h *handler) createV1(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := deliveryHttp.RequireTenant(w, r)
+	if !ok {
+		return
+	}
+	req, err := decodeMinimalInvoice(r)
+	if err != nil {
+		deliveryHttp.RespondValidation(w, "payload JSON inválido: "+err.Error())
+		return
+	}
+	inv, err := h.uc.CreateSimplified(r.Context(), req)
+	if err != nil {
+		if inv != nil && inv.ID != "" {
+			w.Header().Set("Location", "/v1/invoices/"+inv.ID)
+			deliveryHttp.RespondErrorWithInvoiceID(w, err, inv.ID)
+		} else {
+			deliveryHttp.RespondError(w, err)
+		}
+		return
+	}
+	if !h.respondIfOwned(w, inv, tenantID) {
+		return
+	}
+	w.Header().Set("Location", "/v1/invoices/"+inv.ID)
+	deliveryHttp.WriteJSON(w, http.StatusCreated, toInvoiceDTO(inv, parseIncludes(r.URL.Query().Get("include"))))
 }
 
 func (h *handler) emitV1(w http.ResponseWriter, r *http.Request) {

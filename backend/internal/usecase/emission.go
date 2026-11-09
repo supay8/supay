@@ -146,11 +146,8 @@ func (uc *InvoiceUsecase) ProcessEmission(ctx context.Context, tenantID, id stri
 
 	var req *ports.FiscalDocument
 	if active != nil && inv.Archivo == "" {
-		// Existing fiscal snapshots and cached credentials; never contact SIN here.
-		local := *uc
-		local.credentials = nil
-		local.cufdRepo = nil
-		req, err = local.buildSolicitudFactura(ctx, inv)
+		// Existing fiscal context only; the offline builder cannot renew credentials.
+		req, err = uc.buildOfflineSolicitudFactura(inv)
 	} else {
 		req, err = uc.buildSolicitudFactura(ctx, inv)
 	}

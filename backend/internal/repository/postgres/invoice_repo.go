@@ -47,16 +47,26 @@ func (r *PostgresInvoiceRepository) Create(inv *domain.Invoice) error {
 		if err := tx.Create(&m).Error; err != nil {
 			return err
 		}
-		inv.ID = m.ID
-		inv.CreatedAt = m.CreatedAt
-		for i := range inv.Items {
-			if i < len(m.Items) {
-				inv.Items[i].ID = m.Items[i].ID
-				inv.Items[i].InvoiceId = m.Items[i].InvoiceId
-			}
-		}
+		applyCreatedInvoiceSnapshot(inv, &m)
 		return nil
 	}))
+}
+
+// Return the exact numeric representation written to PostgreSQL. Immediate
+// signing can then reuse this snapshot instead of reloading the invoice.
+func applyCreatedInvoiceSnapshot(inv *domain.Invoice, stored *models.Invoice) {
+	inv.ID, inv.CreatedAt = stored.ID, stored.CreatedAt
+	inv.TipoCambio, inv.Subtotal = decimalFloat(stored.TipoCambio), decimalFloat(stored.Subtotal)
+	inv.Discount, inv.Total = decimalFloat(stored.Discount), decimalFloat(stored.Total)
+	for i := range inv.Items {
+		if i >= len(stored.Items) {
+			break
+		}
+		item := stored.Items[i]
+		inv.Items[i].ID, inv.Items[i].InvoiceId = item.ID, item.InvoiceId
+		inv.Items[i].Quantity, inv.Items[i].UnitPrice = decimalFloat(item.Quantity), decimalFloat(item.UnitPrice)
+		inv.Items[i].Discount, inv.Items[i].Subtotal = decimalFloat(item.Discount), decimalFloat(item.Subtotal)
+	}
 }
 
 // ListFiltered devuelve facturas paginadas según el filtro, omitiendo el

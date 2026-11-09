@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -15,6 +15,7 @@ import (
 
 // MinimalInvoiceRequest is the public camelCase contract for direct emission.
 type MinimalInvoiceRequest struct {
+	Offline            bool                   `json:"offline,omitempty"`
 	PointOfSaleID      string                 `json:"posId"`
 	Customer           MinimalInvoiceCustomer `json:"customer"`
 	Items              []MinimalInvoiceItem   `json:"items"`
@@ -121,7 +122,7 @@ func (s *InvoiceRequestSimplifier) Simplify(ctx context.Context, input MinimalIn
 	if pointOfSaleID == "" {
 		return nil, domain.NewBadRequestError("posId es obligatorio")
 	}
-	log.Println("pointOfSaleID:", pointOfSaleID)
+	slog.Debug("preparar solicitud de factura", "pos_id", pointOfSaleID)
 	pos, err := s.uc.posRepo.GetByID(pointOfSaleID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
@@ -475,7 +476,15 @@ func (uc *InvoiceUsecase) CreateSimplified(ctx context.Context, request MinimalI
 	if err != nil {
 		return nil, err
 	}
-	return uc.Create(ctx, result.Request)
+	invoice, err := uc.Create(ctx, result.Request)
+	if err != nil || !request.Offline {
+		return invoice, err
+	}
+	prepared, err := uc.prepareDeclaredOffline(ctx, invoice)
+	if err != nil {
+		return invoice, err
+	}
+	return prepared, nil
 }
 
 func (uc *InvoiceUsecase) EmitSimplified(ctx context.Context, request MinimalInvoiceRequest) (*domain.Invoice, error) {
@@ -488,7 +497,7 @@ func (uc *InvoiceUsecase) EmitSimplified(ctx context.Context, request MinimalInv
 	}
 	invoice, err := uc.CreateSimplified(ctx, request)
 	if err != nil {
-		return nil, err
+		return invoice, err
 	}
 	if invoice.Status != domain.InvoicePending {
 		return invoice, nil

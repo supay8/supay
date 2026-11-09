@@ -825,7 +825,7 @@ func TestV1RechazaCamposFueraDelContrato(t *testing.T) {
 	}
 }
 
-func TestInvoiceRoutesExposeOnlyDirectEmission(t *testing.T) {
+func TestInvoiceRoutesKeepDirectEmissionAndExcludePreview(t *testing.T) {
 	for _, versioned := range []bool{false, true} {
 		calls := 0
 		svc := &mockInvoiceService{emitSimpleFunc: func(_ context.Context, req usecase.MinimalInvoiceRequest) (*domain.Invoice, error) {
@@ -842,7 +842,7 @@ func TestInvoiceRoutesExposeOnlyDirectEmission(t *testing.T) {
 			register = module.RegisterV1Routes
 		}
 		router.Route("/invoices", register)
-		for _, path := range []string{"/invoices", "/invoices/preview", "/invoices/inv-1/emit"} {
+		for _, path := range []string{"/invoices/preview"} {
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, withTenant(httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`)), "comp-1"))
 			if recorder.Code != http.StatusNotFound && recorder.Code != http.StatusMethodNotAllowed {
@@ -914,5 +914,92 @@ func TestInvoiceListSupportsBoundedTenantWideFilters(t *testing.T) {
 	}
 	if page.Total != 500000 || page.Limit != 5 || page.Offset != 40 {
 		t.Fatalf("page: %+v", page)
+	}
+}
+
+func TestDraftRoutesPersistWithoutEmission(t *testing.T) {
+	for _, versioned := range []bool{false, true} {
+		calls := 0
+		svc := &mockInvoiceService{
+			createSimpleFunc: func(ctx context.Context, req usecase.MinimalInvoiceRequest) (*domain.Invoice, error) {
+				calls++
+				if req.PointOfSaleID != "pos-1" || req.Customer.DocumentNumber != "1234567" || len(req.Items) != 1 || req.Items[0].Price != 100 {
+					t.Fatalf("wrong draft request: %+v", req)
+				}
+				inv := sampleInvoice()
+				inv.Status = domain.InvoicePending
+				return inv, nil
+			},
+			emitSimpleFunc: func(context.Context, usecase.MinimalInvoiceRequest) (*domain.Invoice, error) {
+				t.Fatal("draft invoked direct emission")
+				return nil, nil
+			},
+			emitFunc: func(context.Context, string) (*domain.Invoice, error) {
+				t.Fatal("draft invoked emission")
+				return nil, nil
+			},
+		}
+		module := &Module{h: newHandler(svc)}
+		router := chi.NewRouter()
+		register := module.RegisterRoutes
+		if versioned {
+			register = module.RegisterV1Routes
+		}
+		router.Route("/invoices", register)
+		body := `{"posId":"pos-1","customer":{"documentType":"CI","documentNumber":"1234567","name":"Cliente"},"items":[{"sku":"TEST","description":"Prueba","codigoActividad":"8550100","codigoProductoSin":1004411,"unidadMedida":57,"quantity":1,"price":100}],"sector":"1"}`
+		for _, path := range []string{"/invoices", "/invoices/"} {
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, withTenant(httptest.NewRequest("POST", path, strings.NewReader(body)), "comp-1"))
+			if rec.Code != 201 || rec.Header().Get("Location") != "/v1/invoices/inv-1" {
+				t.Fatalf("path=%s status=%d body=%s", path, rec.Code, rec.Body)
+			}
+			var out struct {
+				Status string `json:"status"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Status != "PENDING" {
+				t.Fatalf("draft status=%s err=%v", out.Status, err)
+			}
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, withTenant(httptest.NewRequest("POST", "/invoices", strings.NewReader(strings.TrimSuffix(body, "}")+`,"emit":true}`)), "comp-1"))
+		if rec.Code != 400 || calls != 2 {
+			t.Fatalf("unexpected creation/emission: calls=%d status=%d", calls, rec.Code)
+		}
+		emissions := 0
+		svc.emitFunc = func(ctx context.Context, id string) (*domain.Invoice, error) {
+			emissions++
+			if id != "inv-1" {
+				t.Fatalf("wrong draft ID: %s", id)
+			}
+			return sampleInvoice(), nil
+		}
+		rec = httptest.NewRecorder()
+		router.ServeHTTP(rec, withTenant(httptest.NewRequest("POST", "/invoices/inv-1/emit", nil), "comp-1"))
+		if rec.Code != 200 || emissions != 1 || calls != 2 {
+			t.Fatalf("draft emit route: status=%d emissions=%d creations=%d", rec.Code, emissions, calls)
+		}
+	}
+}
+
+func TestCreateV1AcceptsOfflineFlagAndReturnsSignedOfflineInvoice(t *testing.T) {
+	svc := &mockInvoiceService{createSimpleFunc: func(ctx context.Context, req usecase.MinimalInvoiceRequest) (*domain.Invoice, error) {
+		if !req.Offline {
+			t.Fatal("offline flag was dropped")
+		}
+		inv := sampleInvoice()
+		inv.Status = domain.InvoiceOffline
+		inv.EmissionType = "OFFLINE"
+		return inv, nil
+	}, emitSimpleFunc: func(context.Context, usecase.MinimalInvoiceRequest) (*domain.Invoice, error) {
+		t.Fatal("unexpected online emission")
+		return nil, nil
+	}}
+	router := chi.NewRouter()
+	module := &Module{h: newHandler(svc)}
+	router.Route("/v1/invoices", module.RegisterV1Routes)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, withTenant(httptest.NewRequest("POST", "/v1/invoices?include=xml", strings.NewReader(`{"posId":"pos-1","offline":true,"customer":{"documentNumber":"1234567"},"items":[]}`)), "comp-1"))
+	if rec.Code != 201 || !strings.Contains(rec.Body.String(), `"status":"OFFLINE"`) || !strings.Contains(rec.Body.String(), `"xml":`) {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body)
 	}
 }

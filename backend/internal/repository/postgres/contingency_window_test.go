@@ -62,3 +62,85 @@ func TestContingencyClosureRejectsDatesOutsideAllLinkedInvoices(t *testing.T) {
 		t.Fatalf("closed=%v err=%v", closed, err)
 	}
 }
+
+func TestManualEventClosureDoesNotValidateLinkedInvoiceDates(t *testing.T) {
+	db := newTestDB(t)
+	f := seedFixture(t, db)
+	issue := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
+	event := &domain.ContingencyEvent{PointOfSaleID: f.posID, CufdID: &f.cufd.ID, Reason: "OTRO", StartDate: issue.Add(-time.Minute)}
+	events := NewPostgresContingencyEventRepository(db)
+	if err := events.Create(event); err != nil {
+		t.Fatal(err)
+	}
+	inv := nuevaFacturaPendiente(f)
+	inv.IssueDate = issue
+	inv.Status = domain.InvoiceOffline
+	inv.EmissionType = "OFFLINE"
+	inv.ContingencyEventId = &event.ID
+	if err := NewPostgresInvoiceRepository(db).Create(inv); err != nil {
+		t.Fatal(err)
+	}
+	// The user's end precedes the invoice. Manual registration still freezes
+	// that exact interval for SIN; the automatic closure test above stays strict.
+	end := issue.Add(-30 * time.Second)
+	if closed, err := NewPostgresContingencyRecoveryRepository(db).CloseEventForRegistration(context.Background(), event, end); err != nil || !closed {
+		t.Fatalf("closed=%v err=%v", closed, err)
+	}
+	stored, err := events.GetLatestByPointOfSale(f.posID)
+	if err != nil || stored.EndDate == nil || !stored.EndDate.Equal(end) || !stored.StartDate.Equal(issue.Add(-time.Minute)) {
+		t.Fatalf("manual interval rewritten: %+v err=%v", stored, err)
+	}
+}
+
+func TestAutomaticEventClosureRejectsInvalidOrderBeforeReadingInvoices(t *testing.T) {
+	start := time.Now()
+	for _, end := range []time.Time{start, start.Add(-time.Second)} {
+		// A nil transaction is deliberate: invalid ordering must stop before
+		// any invoice query, independently of the database adapter.
+		if err := validateAutomaticEventClosure(nil, nil, start, end); err == nil {
+			t.Fatal("automatic closure accepted an invalid interval")
+		}
+	}
+}
+
+func TestManualEventClosurePreservesPOSAndConcurrentEmissionGuards(t *testing.T) {
+	db := newTestDB(t)
+	f := seedFixture(t, db)
+	start := time.Now().Add(-time.Minute).Truncate(time.Millisecond)
+	end := start.Add(time.Second)
+	event := &domain.ContingencyEvent{PointOfSaleID: f.posID, CufdID: &f.cufd.ID, Reason: "OTRO", StartDate: start}
+	events := NewPostgresContingencyEventRepository(db)
+	if err := events.Create(event); err != nil {
+		t.Fatal(err)
+	}
+	recovery := NewPostgresContingencyRecoveryRepository(db)
+	foreignPOS := *event
+	foreignPOS.PointOfSaleID = uuid.NewString()
+	if closed, err := recovery.CloseEventForRegistration(context.Background(), &foreignPOS, end); err != nil || closed {
+		t.Fatalf("event was closed through a different POS: closed=%v err=%v", closed, err)
+	}
+
+	inv := nuevaFacturaPendiente(f)
+	inv.Status = domain.InvoiceSending
+	inv.IssueDate = start.Add(30 * time.Second)
+	inv.ContingencyEventId = &event.ID
+	if err := NewPostgresInvoiceRepository(db).Create(inv); err != nil {
+		t.Fatal(err)
+	}
+	if closed, err := recovery.CloseEventForRegistration(context.Background(), event, end); err != nil || closed {
+		t.Fatalf("manual closure ignored an emission in progress: closed=%v err=%v", closed, err)
+	}
+	stored, err := events.GetLatestByPointOfSale(f.posID)
+	if err != nil || stored.EndDate != nil || event.EndDate != nil {
+		t.Fatalf("blocked closure changed the event: %+v err=%v", stored, err)
+	}
+
+	if err := db.Exec("UPDATE invoices SET status='OFFLINE' WHERE tenant_id=? AND id=?", f.companyID, inv.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	// The interval has valid ordering for persistence but excludes the linked
+	// invoice. SIN validates that fiscal mismatch during manual registration.
+	if closed, err := recovery.CloseEventForRegistration(context.Background(), event, end); err != nil || !closed {
+		t.Fatalf("manual date policy changed: closed=%v err=%v", closed, err)
+	}
+}

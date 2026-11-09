@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,18 +47,24 @@ type request struct {
 	Legend      string `json:"legend"`
 	Cafc        string `json:"cafc,omitempty"`
 	LeaseOwner  string `json:"leaseOwner"`
+	Reason      int    `json:"reason,omitempty"`
 }
 
 type result struct {
-	InvoiceIDs []string `json:"invoiceIds,omitempty"`
-	EventID    string   `json:"eventId,omitempty"`
-	LeaseOwner string   `json:"leaseOwner,omitempty"`
-	FirstCUF   string   `json:"firstCuf,omitempty"`
-	LastCUF    string   `json:"lastCuf,omitempty"`
-	Error      string   `json:"error,omitempty"`
+	InvoiceIDs []string                 `json:"invoiceIds,omitempty"`
+	EventID    string                   `json:"eventId,omitempty"`
+	LeaseOwner string                   `json:"leaseOwner,omitempty"`
+	FirstCUF   string                   `json:"firstCuf,omitempty"`
+	LastCUF    string                   `json:"lastCuf,omitempty"`
+	Error      string                   `json:"error,omitempty"`
+	Event      *domain.ContingencyEvent `json:"event,omitempty"`
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "serve" {
+		serveLab()
+		return
+	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	var req request
 	err := json.NewDecoder(io.LimitReader(os.Stdin, 1<<20)).Decode(&req)
@@ -121,14 +128,34 @@ func run(req request) (result, error) {
 		}
 		return result{}, recovery.Finish(ctx, target, req.LeaseOwner, time.Now().Add(30*time.Second), "")
 	}
-	if req.Action != "seed" || req.Count < 1 || req.Count > 500 || req.CaseID == "" || req.Activity == "" || req.Product <= 0 || req.Legend == "" {
+	if (req.Action != "seed" && req.Action != "seed-local") || req.Count < 1 || req.Count > 500 || req.CaseID == "" || req.Activity == "" || req.Product <= 0 || req.Legend == "" {
 		return result{}, errors.New("seed requiere caso, 1–500 facturas y producto/actividad/leyenda del catálogo")
+	}
+	owner := "manual:homologation-vi:" + uuid.NewString()
+	leaseTTL := 10 * time.Minute
+	if req.Action == "seed-local" {
+		leaseTTL = 30 * time.Minute
+	}
+	claimed, _, err := recovery.Claim(ctx, target, owner, time.Now(), leaseTTL)
+	if err != nil || !claimed {
+		return result{}, errors.Join(err, errors.New("no se pudo reservar el POS frente al worker de recuperación"))
+	}
+	keepLease := false
+	defer func() {
+		if !keepLease {
+			_ = recovery.Finish(context.WithoutCancel(ctx), target, owner, time.Now().Add(30*time.Second), "")
+		}
+	}()
+	if req.Action == "seed-local" {
+		if err := prepareLocalEvent(db, pos, req); err != nil {
+			return result{}, err
+		}
 	}
 	event, err := postgres.NewPostgresContingencyEventRepository(db).GetLatestByPointOfSale(pos.ID)
 	if err != nil {
 		return result{}, err
 	}
-	if event == nil || !event.IsSynced || event.EndDate == nil || event.SiatEventCode == nil || *event.SiatEventCode != req.EventCode {
+	if event == nil || event.EndDate == nil || (req.Action == "seed" && (!event.IsSynced || event.SiatEventCode == nil || *event.SiatEventCode != req.EventCode)) {
 		return result{}, errors.New("el evento registrado no coincide con el código de recepción de este caso")
 	}
 	if duration := event.EndDate.Sub(event.StartDate); duration <= 0 || duration > time.Minute || event.EndDate.After(time.Now()) {
@@ -141,8 +168,7 @@ func run(req request) (result, error) {
 	if cufd.ID != req.CufdID || pos.Cuis == nil || *pos.Cuis == "" {
 		return result{}, errors.New("el CUFD histórico/CUIS no coincide con el intervalo del caso")
 	}
-	owner := "manual:homologation-vi:" + uuid.NewString()
-	out := result{EventID: event.ID, LeaseOwner: owner, InvoiceIDs: []string{}}
+	out := result{EventID: event.ID, LeaseOwner: owner, InvoiceIDs: []string{}, Event: event}
 	cipher, err := crypto.New(cfg.EncryptionKey)
 	if err != nil {
 		return out, err
@@ -167,10 +193,6 @@ func run(req request) (result, error) {
 	}
 	if closer, ok := objects.(interface{ Close() error }); ok {
 		defer closer.Close()
-	}
-	claimed, _, err := recovery.Claim(ctx, target, owner, time.Now(), 10*time.Minute)
-	if err != nil || !claimed {
-		return result{}, errors.Join(err, errors.New("no se pudo reservar el POS frente al worker de recuperación"))
 	}
 	var createdKeys []string
 	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -268,6 +290,7 @@ func run(req request) (result, error) {
 		out.InvoiceIDs = nil
 		_ = recovery.Finish(context.WithoutCancel(ctx), target, owner, time.Now().Add(30*time.Second), err.Error())
 	}
+	keepLease = err == nil
 	return out, err
 }
 
@@ -303,4 +326,54 @@ func authorize(ctx context.Context, req request) error {
 		}
 	}
 	return errors.New("el usuario debe administrar la empresa PILOTO seleccionada")
+}
+
+// A local, finished two-second event lets Postman create signed offline invoices
+// BEFORE registering the event with SIN. It does not call a fiscal service.
+func prepareLocalEvent(db *gorm.DB, pos *domain.PointOfSale, req request) error {
+	if req.Reason < 5 || req.Reason > 7 {
+		return errors.New("seed-local admite únicamente motivos 5, 6 y 7")
+	}
+	if _, err := uuid.Parse(req.CaseID); err != nil {
+		return errors.New("caseId debe ser UUID")
+	}
+	stamp := fmt.Sprintf("CAFC-LAB:%s", req.CaseID)
+	configHash := sha256.Sum256([]byte(fmt.Sprintf("%d|%d|%s|%d|%s|%s|%s", req.Reason, req.Count, req.Activity, req.Product, req.Legend, req.Cafc, req.CufdID)))
+	description := fmt.Sprintf("%s:%x", stamp, configHash[:8])
+	return db.Transaction(func(tx *gorm.DB) error {
+		repo := postgres.NewPostgresContingencyEventRepository(tx)
+		latest, err := repo.GetLatestByPointOfSale(pos.ID)
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+		if latest != nil && latest.Description != nil && strings.HasPrefix(*latest.Description, stamp+":") {
+			if *latest.Description != description {
+				return errors.New("el caso ya existe con otro CAFC o configuración; use otro caseId")
+			}
+			return nil
+		}
+		if latest != nil && !latest.IsSynced {
+			return errors.New("el POS tiene otro evento local sin registrar; termine ese caso antes de crear el siguiente")
+		}
+		cufd, err := postgres.NewPostgresCufdRepository(tx).GetActiveByPos(pos.ID)
+		if err != nil {
+			return err
+		}
+		if cufd.ID != req.CufdID {
+			return errors.New("el CUFD seleccionado ya no es el vigente")
+		}
+		start, end, err := localEventWindow(time.Now(), cufd.ValidFrom, cufd.ValidTo, latest)
+		if err != nil {
+			return err
+		}
+		return repo.Create(&domain.ContingencyEvent{PointOfSaleID: pos.ID, CufdID: &cufd.ID, Reason: "OTRO", Description: &description, StartDate: start, EndDate: &end})
+	})
+}
+func localEventWindow(now, validFrom, validTo time.Time, latest *domain.ContingencyEvent) (time.Time, time.Time, error) {
+	start := now.Add(-6 * time.Second).Truncate(time.Millisecond)
+	end := start.Add(2 * time.Second)
+	if start.Before(validFrom) || !end.Before(validTo) || (latest != nil && (latest.EndDate == nil || !start.After(*latest.EndDate))) {
+		return time.Time{}, time.Time{}, errors.New("espere unos segundos: no hay intervalo disponible dentro de la vigencia del CUFD y sin solapamientos")
+	}
+	return start, end, nil
 }

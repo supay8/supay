@@ -63,42 +63,66 @@ func (r *PostgresContingencyRecoveryRepository) ListSendingIDs(ctx context.Conte
 		Where("NOT EXISTS (SELECT 1 FROM sent_package_invoices m JOIN sent_packages p ON p.id=m.sent_package_id WHERE m.invoice_id=invoices.id AND p.status<>'REJECTED')").Order("issue_date, id").Pluck("id", &ids).Error
 	return ids, repositoryError(err)
 }
-func (r *PostgresContingencyRecoveryRepository) CloseEvent(ctx context.Context, e *domain.ContingencyEvent, end time.Time) (bool, error) {
-	start := e.StartDate.Truncate(time.Millisecond)
+
+// CloseEvent applies the worker's coverage policy before persisting a closure.
+func (r *PostgresContingencyRecoveryRepository) CloseEvent(ctx context.Context, event *domain.ContingencyEvent, end time.Time) (bool, error) {
+	return r.closeEvent(ctx, event, end, validateAutomaticEventClosure)
+}
+
+// CloseEventForRegistration leaves fiscal date validation to SIN. Concurrency
+// and ownership checks still run inside the same transaction as the closure.
+func (r *PostgresContingencyRecoveryRepository) CloseEventForRegistration(ctx context.Context, event *domain.ContingencyEvent, end time.Time) (bool, error) {
+	return r.closeEvent(ctx, event, end, nil)
+}
+
+type eventClosureValidation func(*gorm.DB, *models.ContingencyEvent, time.Time, time.Time) error
+
+func validateAutomaticEventClosure(tx *gorm.DB, event *models.ContingencyEvent, start, end time.Time) error {
+	if !end.After(start) {
+		return domain.NewConflictError("El fin del evento debe ser posterior a su inicio")
+	}
+	// The event lock serializes offline claims. Query invoice bounds under
+	// that lock so the worker cannot close using stale invoice dates.
+	window, err := (&PostgresContingencyEventRepository{db: tx}).GetInvoiceWindow(event.TenantId, event.ID)
+	if err != nil {
+		return err
+	}
+	return window.Validate(start, end)
+}
+
+func (r *PostgresContingencyRecoveryRepository) closeEvent(ctx context.Context, event *domain.ContingencyEvent, end time.Time, validate eventClosureValidation) (bool, error) {
+	start := event.StartDate.Truncate(time.Millisecond)
 	end = end.Truncate(time.Millisecond)
 	closed := false
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var row models.ContingencyEvent
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND point_of_sale_id=? AND end_date IS NULL AND NOT is_synced", e.ID, e.PointOfSaleID).First(&row).Error
+		var stored models.ContingencyEvent
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id=? AND point_of_sale_id=? AND end_date IS NULL AND NOT is_synced", event.ID, event.PointOfSaleID).
+			First(&stored).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if !end.After(start) {
-			return domain.NewConflictError("El fin del evento debe ser posterior a su inicio")
+		if validate != nil {
+			if err := validate(tx, &stored, start, end); err != nil {
+				return err
+			}
 		}
-		// The row lock also serializes offline claims. Re-read invoice dates
-		// here so a stale form cannot close an event before a newer invoice.
-		window, err := (&PostgresContingencyEventRepository{db: tx}).GetInvoiceWindow(row.TenantId, row.ID)
-		if err != nil {
-			return err
-		}
-		if err := window.Validate(start, end); err != nil {
-			return err
-		}
-		// This separate statement sees claims committed while the event lock was
-		// being acquired; a single UPDATE predicate would use an older snapshot.
-		result := tx.Model(&models.ContingencyEvent{}).Where("id=?", e.ID).
-			Where("NOT EXISTS (SELECT 1 FROM invoices i WHERE i.point_of_sale_id=? AND i.status='SENDING')", e.PointOfSaleID).
+
+		// A separate statement sees claims committed while acquiring the lock;
+		// placing this predicate in the locking SELECT would use an older snapshot.
+		result := tx.Model(&models.ContingencyEvent{}).
+			Where("tenant_id=? AND point_of_sale_id=? AND id=?", stored.TenantId, stored.PointOfSaleId, stored.ID).
+			Where("NOT EXISTS (SELECT 1 FROM invoices i WHERE i.tenant_id=? AND i.point_of_sale_id=? AND i.status='SENDING')", stored.TenantId, stored.PointOfSaleId).
 			Updates(map[string]any{"start_date": start, "end_date": end})
 		closed = result.RowsAffected == 1
 		return result.Error
 	})
 	if err == nil && closed {
-		e.StartDate = start
-		e.EndDate = &end
+		event.StartDate = start
+		event.EndDate = &end
 	}
 	return closed, repositoryError(err)
 }

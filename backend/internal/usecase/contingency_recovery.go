@@ -103,7 +103,7 @@ func (s *ContingencyRecoveryService) recoverPointOfSale(ctx context.Context, tar
 		return err
 	}
 	for _, e := range events {
-		if !e.IsSynced && (e.CufdID == nil || current.ID == *e.CufdID) {
+		if !e.AwaitingManualRegistration() && !e.IsSynced && (e.CufdID == nil || current.ID == *e.CufdID) {
 			_, current, err = s.credentials.RefreshCufd(ctx, company, pos)
 			if err != nil {
 				return err
@@ -130,6 +130,11 @@ func (s *ContingencyRecoveryService) recoverPointOfSale(ctx context.Context, tar
 		return err
 	}
 	for _, e := range events {
+		// An explicit offline declaration is not evidence of a SIN outage.
+		// Wait for the user's actual reason instead of inventing reason 2.
+		if e.AwaitingManualRegistration() {
+			continue
+		}
 		if !e.IsSynced {
 			if e.EndDate == nil {
 				if err := s.probeOfflineEvent(ctx, target, current, e); err != nil {

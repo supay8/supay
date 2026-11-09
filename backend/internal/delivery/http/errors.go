@@ -199,6 +199,11 @@ func enrichError(status int, body errorBody) errorBody {
 	// A retry flag is advisory; mutations must first be reconciled by resource ID.
 	body.Retryable = body.Code == CodeSiatUnavailable || body.Code == CodeRateLimited
 	originalAction := body.Action
+	if body.Reason == "SIAT_AUTH_REJECTED" {
+		body.Retryable = false
+		body.Suggestions = []string{"Verifique el token delegado de la empresa en el portal del SIN y su ambiente y sistema autorizados."}
+		return body
+	}
 
 	if body.Field == "" {
 		body.Field = inferErrorField(body.Message)

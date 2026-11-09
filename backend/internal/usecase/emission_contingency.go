@@ -53,6 +53,10 @@ func (uc *InvoiceUsecase) processOfflineContingency(
 	svc ports.FiscalSingle,
 	req ports.FiscalDocument,
 ) (*domain.Invoice, error) {
+	return uc.prepareOfflineForEvent(ctx, inv, svc, req, nil)
+}
+
+func (uc *InvoiceUsecase) prepareOfflineForEvent(ctx context.Context, inv *domain.Invoice, svc ports.FiscalSingle, req ports.FiscalDocument, declared *domain.ContingencyEvent) (*domain.Invoice, error) {
 	preparer, ok := svc.(ports.OfflineFiscalService)
 	if !ok {
 		return nil, errors.New("el adaptador SIAT no soporta generación offline")
@@ -74,9 +78,12 @@ func (uc *InvoiceUsecase) processOfflineContingency(
 		return nil, fmt.Errorf("generar factura offline: %w", err)
 	}
 
-	event, err := uc.openConnectivityContingency(inv)
-	if err != nil {
-		return nil, fmt.Errorf("registrar contingencia local: %w", err)
+	event := declared
+	if event == nil {
+		event, err = uc.openConnectivityContingency(inv)
+		if err != nil {
+			return nil, fmt.Errorf("registrar contingencia local: %w", err)
+		}
 	}
 
 	if strings.TrimSpace(result.Cuf) != "" {
@@ -104,8 +111,12 @@ func (uc *InvoiceUsecase) processOfflineContingency(
 		"cufd_id": inv.CufdId, "contingency_event_id": event.ID,
 		"emission_type": inv.EmissionType,
 	}
+	trigger := "SIAT_CONNECTIVITY_FAILURE"
+	if declared != nil {
+		trigger = "MANUAL_OFFLINE"
+	}
 	transitionEvent := invoiceTransitionEvent(inv, domain.InvoiceSending, domain.InvoiceOffline, domain.TransitionContingency, map[string]any{
-		"source": "Emit", "contingency_event_id": event.ID, "trigger": "SIAT_CONNECTIVITY_FAILURE",
+		"source": "Emit", "contingency_event_id": event.ID, "trigger": trigger,
 	})
 	claimed, err := uc.invoiceRepo.TransitionStatus(
 		inv.CompanyId, inv.ID, domain.InvoiceSending, domain.InvoiceOffline,

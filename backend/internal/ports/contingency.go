@@ -40,3 +40,9 @@ type ContingencyInvoiceWindowReader interface {
 type ContingencyClaimStore interface {
 	ClaimContingencyEmission(context.Context, *domain.Invoice, string) (bool, error)
 }
+
+// ManualContingencyEventCloser freezes a caller-supplied interval without fiscal
+// date checks. The shared lease and event row lock still serialize emissions.
+type ManualContingencyEventCloser interface {
+	CloseEventForRegistration(context.Context, *domain.ContingencyEvent, time.Time) (bool, error)
+}

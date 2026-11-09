@@ -672,6 +672,9 @@ func (uc *InvoiceUsecase) Create(ctx context.Context, req CreateInvoiceRequest) 
 		return nil, err
 	}
 
+	// Preserve the already resolved fiscal context for immediate offline signing.
+	// These transient associations are not written by toModelInvoice.
+	inv.Company, inv.PointOfSale, inv.CufdRecord = *company, *pos, *activeCufd
 	return inv, nil
 }
 

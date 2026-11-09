@@ -291,3 +291,22 @@ func TestServiceSincronizarValidation(t *testing.T) {
 		t.Fatalf("expected error for unknown operation")
 	}
 }
+
+func TestSynchronizationSOAPFaultIsNotAnEmptyFiscalRejection(t *testing.T) {
+	for _, op := range []SincronizacionOp{OpTipoPuntoVenta, OpTipoMoneda, OpTipoMetodoPago, OpActividades, OpProductosServicios, OpLeyendasFactura, OpActividadesDocumentoSector, OpFechaHora, OpVerificarComunicacion} {
+		t.Run(string(op), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/xml")
+				w.WriteHeader(http.StatusInternalServerError)
+				io.WriteString(w, `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault><faultcode>soap:Server</faultcode><faultstring>API KEY NO VALIDO</faultstring></soap:Fault></soap:Body></soap:Envelope>`)
+			}))
+			defer server.Close()
+			result, err := newTestService(t, server.URL).Sincronizar(context.Background(), SolicitudSincronizacion{Cuis: "CUIS-TEST-001"}, op)
+			var diagnostic *domain.OperationError
+			var rejection *domain.SiatRejectionError
+			if result != nil || !errors.As(err, &diagnostic) || diagnostic.Reason != "SIAT_AUTH_REJECTED" || diagnostic.Operation != string(op) || diagnostic.Field != "tokenDelegado" || !strings.Contains(err.Error(), "API KEY NO VALIDO") || errors.As(err, &rejection) {
+				t.Fatalf("SOAP authentication fault was lost or misclassified: result=%+v err=%v", result, err)
+			}
+		})
+	}
+}

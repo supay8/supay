@@ -394,17 +394,6 @@ var (
 	zeroInt64 = int64(0)
 )
 
-func optionalStringPtr(value *string) *string {
-	if value == nil {
-		return nil
-	}
-	clean := strings.TrimSpace(*value)
-	if clean == "" {
-		return nil
-	}
-	return &clean
-}
-
 func removeEmptyOptionalFacturaFields(data []byte) []byte {
 	// NOTA: "complemento", "telefono" y "cafc" NO se eliminan porque el XSD del SIAT
 	// los exige en secuencia exacta (telefono antes de numeroFactura, cafc antes

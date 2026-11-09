@@ -174,9 +174,6 @@ func (s SolicitudEventoSignificativo) validate() error {
 	if s.FechaHoraInicioEvento.IsZero() || s.FechaHoraFinEvento.IsZero() {
 		return fmt.Errorf("siat evento significativo: fechaHoraInicioEvento y fechaHoraFinEvento son obligatorias")
 	}
-	if !s.FechaHoraFinEvento.After(s.FechaHoraInicioEvento) {
-		return fmt.Errorf("siat evento significativo: fechaHoraFinEvento debe ser posterior a fechaHoraInicioEvento")
-	}
 	return nil
 }
 

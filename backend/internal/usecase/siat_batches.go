@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/brandsrx/supay/internal/domain"
-	"github.com/brandsrx/supay/internal/ports"
+	"log"
 	"log/slog"
 	"strings"
+
+	"github.com/brandsrx/supay/internal/domain"
+	"github.com/brandsrx/supay/internal/ports"
 )
 
 // Los documentos fiscales se construyen exclusivamente a partir de facturas
@@ -17,6 +19,7 @@ func (uc *SiatUsecase) EnviarMasiva(ctx context.Context, companyID, posID string
 }
 
 func (uc *SiatUsecase) EnviarPaquete(ctx context.Context, companyID, posID string, body PaqueteInput) (*PaqueteResultado, error) {
+	log.Println("-----------ENVIAR pquete-------------------------")
 	return uc.sendInvoiceBatches(ctx, companyID, posID, body.FacturaIDs, domain.PackageTypePaquete)
 }
 
@@ -39,6 +42,7 @@ func (uc *SiatUsecase) sendInvoiceBatches(ctx context.Context, companyID, posID 
 	return uc.sendInvoiceBatchesForEvent(ctx, companyID, posID, ids, kind, nil)
 }
 func (uc *SiatUsecase) sendInvoiceBatchesForEvent(ctx context.Context, companyID, posID string, ids []string, kind domain.SentPackageType, selectedEvent *domain.ContingencyEvent) (*PaqueteResultado, error) {
+	log.Println("--------------Send invoice batches----------------------")
 	if err := uc.requireService(); err != nil {
 		return nil, err
 	}
@@ -51,6 +55,7 @@ func (uc *SiatUsecase) sendInvoiceBatchesForEvent(ctx context.Context, companyID
 	}
 	company, pos, err := uc.LoadCompanyAndPointOfSale(companyID, posID)
 	if err != nil {
+		log.Println("--------1----------------------------")
 		return nil, err
 	}
 	status := domain.InvoicePending
@@ -123,6 +128,10 @@ func (uc *SiatUsecase) sendInvoiceBatchesForEvent(ctx context.Context, companyID
 			result, err = svc.SendBulk(ctx, batch.bulk)
 		} else {
 			result, err = svc.SendPackage(ctx, batch.pack)
+			if err != nil {
+				log.Println("--------------- [DEBUG] error al enviar paquete")
+				log.Println(err)
+			}
 		}
 		var invoiceStatus *domain.InvoiceStatus
 		if err != nil {

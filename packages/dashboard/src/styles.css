@@ -7,6 +7,9 @@
    ============================================================ */
 
 @theme {
+  --font-sans: "Geist Variable", "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
   /* Surfaces */
   --color-background: var(--background);
   --color-surface: var(--surface);
@@ -56,7 +59,7 @@
   --color-sidebar-ring: var(--sidebar-ring);
 
   /* Radius */
-  --radius: 0.5rem;
+  --radius: 0.375rem;
   --radius-sm: calc(var(--radius) - 0.125rem);
   --radius-md: calc(var(--radius) - 0.0625rem);
   --radius-lg: var(--radius);
@@ -67,46 +70,46 @@
    Tokens de color: Modo Claro (Light Mode por defecto en :root)
    ------------------------------------------------------------ */
 :root {
-  --background: #ffffff;
-  --surface: #fafafa;
-  --surface-muted: #f4f4f5;
-  --border: #e4e4e7;
-  --text: #09090b;
-  --muted: #52525b;
+  --background: #fcfcfd;
+  --surface: #f6f6f9;
+  --surface-muted: #f0f0f4;
+  --border: #e9e9ed;
+  --text: #161619;
+  --muted: #5b5b64;
   --accent: #27272a;
 
-  --card: var(--background);
+  --card: #ffffff;
   --card-foreground: var(--text);
-  --popover: var(--background);
+  --popover: #ffffff;
   --popover-foreground: var(--text);
 
   /* Rojo principal adaptado para contraste en modo claro */
-  --primary: #e11d48;
-  --primary-hover: #be123c;
-  --primary-accent: #f43f5e;
+  --primary: #cf2439;
+  --primary-hover: #b51b2e;
+  --primary-accent: #e13c50;
   --primary-foreground: #ffffff;
 
-  --secondary: #ffeef0;
-  --secondary-foreground: #9f1239;
+  --secondary: #fcecef;
+  --secondary-foreground: #a91b30;
 
-  --destructive: #ef4444;
+  --destructive: #b91c1c;
 
   /* Sidebar */
-  --sidebar: var(--surface);
+  --sidebar: #f8f8fa;
   --sidebar-foreground: var(--text);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--surface-muted);
-  --sidebar-accent-foreground: var(--text);
+  --sidebar-accent: var(--secondary);
+  --sidebar-accent-foreground: var(--secondary-foreground);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--primary);
 
   /* Semánticos */
-  --success: #15803d;
+  --success: #137333;
   --success-foreground: #ffffff;
-  --warning: #a16207;
+  --warning: #8a5700;
   --warning-foreground: #ffffff;
-  --info: #2563eb;
+  --info: #1d4ed8;
   --info-foreground: #ffffff;
 
   color-scheme: light;
@@ -117,12 +120,12 @@
    ------------------------------------------------------------ */
 .dark,
 :root[data-theme="dark"] {
-  --background: #09090b;
-  --surface: #111113;
-  --surface-muted: #17171a;
-  --border: #27272a;
-  --text: #fafafa;
-  --muted: #a1a1aa;
+  --background: #101013;
+  --surface: #19191e;
+  --surface-muted: #23232b;
+  --border: #2c2c34;
+  --text: #f2f4f8;
+  --muted: #a9b2c1;
   --accent: #e4e4e7;
 
   --card: var(--surface);
@@ -130,24 +133,24 @@
   --popover: var(--surface);
   --popover-foreground: var(--text);
 
-  /* Rojo demoníaco NestJS */
-  --primary: #ea2845;
-  --primary-hover: #f23b56;
-  --primary-accent: #e23770;
+  /* Brand red keeps white button labels readable in dark mode. */
+  --primary: #d52b40;
+  --primary-hover: #bd2135;
+  --primary-accent: #fa8594;
   --primary-foreground: #ffffff;
 
-  --secondary: #1c1215;
-  --secondary-foreground: var(--text);
+  --secondary: #30202a;
+  --secondary-foreground: #fca5b2;
 
   --destructive: #f87171;
 
   /* Sidebar */
-  --sidebar: var(--surface);
+  --sidebar: var(--card);
   --sidebar-foreground: var(--text);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--surface-muted);
-  --sidebar-accent-foreground: var(--text);
+  --sidebar-accent: var(--secondary);
+  --sidebar-accent-foreground: var(--secondary-foreground);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--primary);
 
@@ -156,7 +159,7 @@
   --success-foreground: #052e16;
   --warning: #f59e0b;
   --warning-foreground: #451a03;
-  --info: #3b82f6;
+  --info: #60a5fa;
   --info-foreground: #eff6ff;
 
   color-scheme: dark;
@@ -177,6 +180,7 @@
 
   body {
     @apply bg-background text-foreground transition-colors duration-200;
+    text-rendering: optimizeLegibility;
   }
 
   ::selection {
@@ -209,33 +213,66 @@
    Micro-animaciones globales
    ------------------------------------------------------------ */
 @keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes slideUp {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes slideDown {
-  from { opacity: 0; transform: translateY(-8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes scaleIn {
-  from { opacity: 0; transform: scale(0.95); }
-  to { opacity: 1; transform: scale(1); }
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 @keyframes pulse-dot {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.6; transform: scale(1.4); }
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.6;
+    transform: scale(1.4);
+  }
 }
 
 @keyframes shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
 }
 
 .animate-fade-in {
@@ -259,11 +296,21 @@
 }
 
 /* Staggered animation delays for lists */
-.stagger-1 { animation-delay: 0.04s; }
-.stagger-2 { animation-delay: 0.08s; }
-.stagger-3 { animation-delay: 0.12s; }
-.stagger-4 { animation-delay: 0.16s; }
-.stagger-5 { animation-delay: 0.20s; }
+.stagger-1 {
+  animation-delay: 0.04s;
+}
+.stagger-2 {
+  animation-delay: 0.08s;
+}
+.stagger-3 {
+  animation-delay: 0.12s;
+}
+.stagger-4 {
+  animation-delay: 0.16s;
+}
+.stagger-5 {
+  animation-delay: 0.2s;
+}
 
 /* Glassmorphism utility */
 .glass {
@@ -315,4 +362,20 @@
 
 .animate-marquee:hover {
   animation-play-state: paused;
+}
+/* Shared application patterns: one visual language across every host. */
+@layer components {
+  .page-header {
+    @apply flex flex-wrap items-start justify-between gap-3;
+  }
+  .page-header-actions {
+    @apply flex flex-wrap items-center gap-2;
+  }
+  .section-tab {
+    @apply shrink-0 border-b-2 border-transparent px-3 py-3 text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset;
+  }
+  .section-tab[aria-pressed="true"],
+  .section-tab[aria-current] {
+    @apply border-primary font-medium text-foreground;
+  }
 }

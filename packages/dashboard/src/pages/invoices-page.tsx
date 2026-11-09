@@ -213,6 +213,8 @@ export function InvoicesPage() {
     })
   }
 
+  const selectedPos = posQuery.data?.items.find((pos) => pos.id === posFilter)
+
   const quickViews = [
     { label: "Todas", statuses: [] },
     { label: "En proceso", statuses: ["PENDING", "SENDING"] },
@@ -246,7 +248,7 @@ export function InvoicesPage() {
               onClick={() =>
                 updateFilters({ status: view.statuses, page: null })
               }
-              className={`shrink-0 border-b-2 px-3 py-3 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${active ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+              className={`shrink-0 border-b-2 px-3 py-3 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${active ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
             >
               {view.label}
             </button>
@@ -265,7 +267,13 @@ export function InvoicesPage() {
             className="h-9 w-44 text-xs"
             aria-label="Filtrar por punto de venta"
           >
-            <SelectValue />
+            <SelectValue>
+              {posFilter === "all"
+                ? "Todos los puntos"
+                : selectedPos
+                  ? formatPosShort(selectedPos)
+                  : "Punto no disponible"}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todos los puntos</SelectItem>
@@ -403,102 +411,153 @@ export function InvoicesPage() {
         className="overflow-x-auto rounded-xl border bg-card"
         aria-busy={listQuery.isFetching}
       >
-        <Table aria-label="Facturas de la empresa">
-          <TableHeader>
-            <TableRow className="bg-surface/70 hover:bg-surface/70">
-              <TableHead className="text-xs font-medium text-muted-foreground">
-                N°
-              </TableHead>
-              <TableHead className="text-xs font-medium text-muted-foreground">
-                Cliente
-              </TableHead>
-              <TableHead className="hidden text-xs font-medium text-muted-foreground md:table-cell">
-                Punto de venta
-              </TableHead>
-              <TableHead className="text-right text-xs font-medium text-muted-foreground">
-                Total
-              </TableHead>
-              <TableHead className="text-xs font-medium text-muted-foreground">
-                Fecha
-              </TableHead>
-              <TableHead className="text-xs font-medium text-muted-foreground">
-                Estado
-              </TableHead>
-              <TableHead className="w-10" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {listQuery.isPending &&
-              [...Array(8)].map((_, i) => (
-                <TableRow key={i}>
-                  {[...Array(7)].map((_, j) => (
-                    <TableCell
-                      key={j}
-                      className={j === 2 ? "hidden md:table-cell" : ""}
-                    >
-                      <Skeleton className="h-5 w-full max-w-32" />
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))}
-            {!listQuery.isPending &&
-              invoices.map((invoice) => (
-                <TableRow
-                  key={invoice.id}
-                  className="cursor-pointer"
-                  onClick={() => setSelectedId(invoice.id)}
-                >
-                  <TableCell className="font-mono text-xs">
+        {isMobile ? (
+          <ul aria-label="Facturas de la empresa" className="divide-y">
+            {listQuery.isPending
+              ? Array.from({ length: 3 }, (_, index) => (
+                  <li key={index} className="space-y-3 p-4">
+                    <Skeleton className="h-5 w-2/3" />
+                    <Skeleton className="h-5 w-1/3" />
+                  </li>
+                ))
+              : invoices.map((invoice) => (
+                  <li key={invoice.id}>
                     <button
                       type="button"
                       aria-label={`Ver factura ${invoice.invoice_number} de ${invoice.customer.name}`}
-                      className="rounded py-2 font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        setSelectedId(invoice.id)
-                      }}
+                      className="flex w-full flex-col gap-3 p-4 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                      onClick={() => setSelectedId(invoice.id)}
                     >
-                      {String(invoice.invoice_number).padStart(6, "0")}
-                    </button>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col">
-                      <span className="font-medium">
-                        {invoice.customer.name}
+                      <span className="flex w-full items-center justify-between gap-3">
+                        <span className="text-xs font-medium text-muted-foreground">
+                          N° {String(invoice.invoice_number).padStart(6, "0")}
+                        </span>
+                        <StatusBadge status={invoice.status} />
                       </span>
-                      <span className="text-[11px] text-muted-foreground md:hidden">
+                      <span className="flex w-full items-start justify-between gap-3">
+                        <span className="min-w-0 break-words text-sm font-medium">
+                          {invoice.customer.name}
+                        </span>
+                        <span className="shrink-0 text-sm font-semibold tabular-nums">
+                          {formatCurrency(invoice.total)}
+                        </span>
+                      </span>
+                      <span className="flex w-full items-end justify-between gap-3 text-xs text-muted-foreground">
+                        <span className="min-w-0">
+                          {formatDateTime(invoice.issue_date)}
+                          {invoice.point_of_sale && (
+                            <span className="mt-1 block">
+                              {formatPosShort(invoice.point_of_sale)}
+                            </span>
+                          )}
+                        </span>
+                        <ChevronRight
+                          className="size-4 shrink-0"
+                          aria-hidden="true"
+                        />
+                      </span>
+                    </button>
+                  </li>
+                ))}
+          </ul>
+        ) : (
+          <Table aria-label="Facturas de la empresa">
+            <TableHeader>
+              <TableRow className="bg-surface/70 hover:bg-surface/70">
+                <TableHead className="text-xs font-medium text-muted-foreground">
+                  N°
+                </TableHead>
+                <TableHead className="text-xs font-medium text-muted-foreground">
+                  Cliente
+                </TableHead>
+                <TableHead className="hidden text-xs font-medium text-muted-foreground md:table-cell">
+                  Punto de venta
+                </TableHead>
+                <TableHead className="text-right text-xs font-medium text-muted-foreground">
+                  Total
+                </TableHead>
+                <TableHead className="text-xs font-medium text-muted-foreground">
+                  Fecha
+                </TableHead>
+                <TableHead className="text-xs font-medium text-muted-foreground">
+                  Estado
+                </TableHead>
+                <TableHead className="w-10" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {listQuery.isPending &&
+                [...Array(8)].map((_, i) => (
+                  <TableRow key={i}>
+                    {[...Array(7)].map((_, j) => (
+                      <TableCell
+                        key={j}
+                        className={j === 2 ? "hidden md:table-cell" : ""}
+                      >
+                        <Skeleton className="h-5 w-full max-w-32" />
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+              {!listQuery.isPending &&
+                invoices.map((invoice) => (
+                  <TableRow
+                    key={invoice.id}
+                    className="cursor-pointer"
+                    onClick={() => setSelectedId(invoice.id)}
+                  >
+                    <TableCell className="font-mono text-xs">
+                      <button
+                        type="button"
+                        aria-label={`Ver factura ${invoice.invoice_number} de ${invoice.customer.name}`}
+                        className="rounded py-2 font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          setSelectedId(invoice.id)
+                        }}
+                      >
+                        {String(invoice.invoice_number).padStart(6, "0")}
+                      </button>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col">
+                        <span className="font-medium">
+                          {invoice.customer.name}
+                        </span>
+                        <span className="text-[11px] text-muted-foreground md:hidden">
+                          {invoice.point_of_sale
+                            ? formatPosShort(invoice.point_of_sale)
+                            : "—"}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden text-xs text-muted-foreground md:table-cell">
+                      <span className="inline-flex items-center gap-1.5">
                         {invoice.point_of_sale
                           ? formatPosShort(invoice.point_of_sale)
                           : "—"}
                       </span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="hidden text-xs text-muted-foreground md:table-cell">
-                    <span className="inline-flex items-center gap-1.5">
-                      {invoice.point_of_sale
-                        ? formatPosShort(invoice.point_of_sale)
-                        : "—"}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatCurrency(invoice.total)}
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {formatDateTime(invoice.issue_date)}
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge status={invoice.status} />
-                  </TableCell>
-                  <TableCell>
-                    <RowActions
-                      invoice={invoice}
-                      onOpenDetail={setSelectedId}
-                    />
-                  </TableCell>
-                </TableRow>
-              ))}
-          </TableBody>
-        </Table>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatCurrency(invoice.total)}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {formatDateTime(invoice.issue_date)}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={invoice.status} />
+                    </TableCell>
+                    <TableCell>
+                      <RowActions
+                        invoice={invoice}
+                        onOpenDetail={setSelectedId}
+                      />
+                    </TableCell>
+                  </TableRow>
+                ))}
+            </TableBody>
+          </Table>
+        )}
 
         {!listQuery.isPending &&
           !listQuery.isError &&
@@ -541,7 +600,7 @@ export function InvoicesPage() {
             ? "Cargando…"
             : listQuery.isError && !listQuery.data
               ? "Conteo no disponible"
-              : `${total} facturas`}
+              : `${total} ${total === 1 ? "factura" : "facturas"}`}
           {hasTransient && " · actualización automática activa"}
         </span>
         <div className="flex items-center gap-1">

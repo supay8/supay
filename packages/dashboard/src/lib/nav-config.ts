@@ -1,5 +1,7 @@
 import {
   Activity,
+  Bell,
+  User,
   AlertTriangle,
   Boxes,
   Building2,
@@ -33,18 +35,12 @@ export interface NavSection {
 
 export const NAV_SECTIONS: NavSection[] = [
   {
-    label: "Inicio",
+    label: "Espacio de trabajo",
     flat: true,
     items: [
-      { label: "Resumen", to: "/dashboard", icon: LayoutDashboard },
-      { label: "API", to: "/api", icon: Activity },
+      { label: "Actividad", to: "/dashboard", icon: LayoutDashboard },
+      { label: "API keys", to: "/company/api-keys", icon: KeyRound },
       { label: "Sandbox", to: "/sandbox", icon: Plug },
-    ],
-  },
-  {
-    label: "Operación",
-    flat: false,
-    items: [
       { label: "Facturas", to: "/invoices", icon: FileText },
       { label: "Clientes", to: "/customers", icon: Users },
       {
@@ -54,12 +50,24 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       { label: "Lotes", to: "/operation/lotes", icon: Boxes },
       { label: "Compras", to: "/operation/compras", icon: ShoppingCart },
+      { label: "Configuración", to: "/company", icon: Settings }
     ],
-  },
+  }
+]
+
+/** Personal account navigation is independent of every company. */
+export const ACCOUNT_NAV_SECTIONS: NavSection[] = [
   {
-    label: "Administración",
+    label: "Cuenta personal",
     flat: true,
-    items: [{ label: "Configuración", to: "/company", icon: Settings }],
+    items: [
+      { label: "Empresas", to: "/companies", icon: Building2 },
+      { label: "Perfil", to: "/account/profile", icon: User },
+      { label: "Actividad", to: "/account/activity", icon: Activity },
+      { label: "Notificaciones", to: "/account/notifications", icon: Bell },
+      { label: "Seguridad", to: "/account/security", icon: ShieldCheck },
+      { label: "Configuración", to: "/account/settings", icon: Settings },
+    ],
   },
 ]
 

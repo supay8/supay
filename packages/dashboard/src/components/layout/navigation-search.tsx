@@ -16,8 +16,17 @@ import {
   CommandShortcut,
 } from "../ui/command"
 
+function Kbd({ children }: { children: React.ReactNode }) {
+  return (
+    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-muted/50 px-1.5 font-sans text-[10px] font-medium text-muted-foreground">
+      {children}
+    </kbd>
+  )
+}
+
 export function NavigationSearch() {
   const [open, setOpen] = useState(false)
+  const [isMac, setIsMac] = useState(false)
   const navigate = useNavigate()
   const { navSections } = useDashboardExtensions()
   const hasSettings = navSections.some((section) =>
@@ -31,12 +40,15 @@ export function NavigationSearch() {
         ...navSections,
         ...SETTINGS_SECTIONS.map((section) => ({
           ...section,
+          label: `Configuración · ${section.label}`,
           items: section.items.filter((item) => !visibleRoutes.has(item.to)),
         })).filter((section) => section.items.length > 0),
       ]
     : navSections
 
   useEffect(() => {
+    setIsMac(/Mac|iPhone|iPad/i.test(navigator.platform))
+
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault()
@@ -56,7 +68,7 @@ export function NavigationSearch() {
     <>
       <Button
         variant="outline"
-        className="h-9 gap-2 border-border/70 bg-background px-2.5 text-muted-foreground shadow-none 2xl:w-52 2xl:justify-start"
+        className="h-8 gap-2 rounded-md border-border/70 bg-background px-2.5 text-muted-foreground shadow-none hover:bg-muted/50 hover:text-foreground xl:w-60 xl:justify-start"
         aria-label="Buscar secciones y acciones"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -64,24 +76,28 @@ export function NavigationSearch() {
         onClick={() => setOpen(true)}
       >
         <Search className="size-4" />
-        <span className="hidden text-xs 2xl:inline">Buscar en Supay</span>
-        <kbd className="ml-auto hidden rounded border px-1.5 py-0.5 font-sans text-[10px] 2xl:inline">
-          ⌘ / Ctrl K
-        </kbd>
+        <span className="hidden text-[13px] xl:inline">Buscar en Supay</span>
+        <span className="ml-auto hidden items-center gap-1 xl:flex">
+          <Kbd>{isMac ? "⌘" : "Ctrl"}</Kbd>
+          <Kbd>K</Kbd>
+        </span>
       </Button>
+
       <CommandDialog
         open={open}
         onOpenChange={setOpen}
         title="Buscar en Supay"
         description="Busca una sección o una acción. Usa las flechas para elegir y Enter para abrir."
-        className="sm:max-w-lg"
+        // `!` fuerza el centrado: el CommandDialog de shadcn trae `top-1/3 translate-y-0` por defecto.
+        className="top-1/2! -translate-y-1/2! overflow-hidden rounded-xl p-0 shadow-2xl sm:max-w-xl"
       >
         <Command>
           <CommandInput
             placeholder="Buscar secciones y acciones…"
             aria-label="Buscar secciones y acciones"
           />
-          <CommandList className="max-h-[min(60vh,400px)]">
+          {/* Altura fija: el diálogo no "salta" al filtrar resultados */}
+          <CommandList className="h-[min(55vh,360px)] max-h-none">
             <CommandEmpty>
               No encontramos esa sección. Prueba con facturas, SIAT o empresa.
             </CommandEmpty>
@@ -90,7 +106,7 @@ export function NavigationSearch() {
                 value="Revisar facturas rechazadas errores"
                 onSelect={() => go("/invoices?status=REJECTED")}
               >
-                <FileWarning /> Revisar facturas rechazadas{" "}
+                <FileWarning /> Revisar facturas rechazadas
                 <CommandShortcut>
                   <ArrowRight className="size-3.5" />
                 </CommandShortcut>
@@ -99,7 +115,7 @@ export function NavigationSearch() {
                 value="Configuración inicial pasos integrar empresa"
                 onSelect={() => go("/setup")}
               >
-                <WandSparkles /> Configuración inicial{" "}
+                <WandSparkles /> Configuración inicial
                 <CommandShortcut>
                   <ArrowRight className="size-3.5" />
                 </CommandShortcut>
@@ -120,9 +136,18 @@ export function NavigationSearch() {
               </CommandGroup>
             ))}
           </CommandList>
-          <div className="flex items-center justify-between border-t px-3 py-2 text-[11px] text-muted-foreground">
-            <span>↑ ↓ para navegar · Enter para abrir</span>
-            <span>Esc para cerrar</span>
+          <div className="flex items-center justify-between border-t border-border/60 bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
+            <span className="flex items-center gap-1.5">
+              <Kbd>↑</Kbd>
+              <Kbd>↓</Kbd>
+              navegar
+              <Kbd>↵</Kbd>
+              abrir
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Kbd>Esc</Kbd>
+              cerrar
+            </span>
           </div>
         </Command>
       </CommandDialog>

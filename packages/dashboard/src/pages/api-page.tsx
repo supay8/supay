@@ -13,6 +13,7 @@ import type { APIRequest, APIUsageParams } from "../lib/types"
 import { usageMS, usageNumber, usageTime, usageBytes } from "../lib/api-usage"
 import { exportAuditCsv } from "../lib/operation-audit"
 import { APIOverview, APIIdentity } from "../components/api-monitor"
+import { DashboardHomePage } from "./dashboard-home-page"
 import { APIResources } from "./api-resources"
 import { PageHeader, QueryErrorState } from "../components/shared/page-parts"
 import { Button } from "../components/ui/button"
@@ -133,8 +134,8 @@ export function APIPage() {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-10">
       <PageHeader
-        title="API"
-        description="El pulso de tus integraciones, desde una llamada hasta su factura."
+        title="Actividad"
+        description={`Facturación, consumo y solicitudes de ${activeCompany?.company.business_name ?? "esta empresa"}, en un solo lugar.`}
         actions={
           <Button
             nativeButton={false}
@@ -150,7 +151,7 @@ export function APIPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav
           className="flex gap-5 border-b text-sm"
-          aria-label="Secciones de API"
+          aria-label="Secciones de actividad"
         >
           {[
             ["overview", "Resumen"],
@@ -162,20 +163,12 @@ export function APIPage() {
               type="button"
               aria-current={view === id ? "page" : undefined}
               onClick={() => change("view", id === "overview" ? "" : id)}
-              className={`border-b-2 px-1 pb-3 transition-colors ${view === id ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+              className={`border-b-2 px-1 pb-3 transition-colors ${view === id ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
             >
               {label}
             </button>
           ))}
         </nav>
-        <span className="inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[10px] font-medium">
-          <span
-            className={`size-1.5 rounded-full ${activeCompany?.company.ambiente === "PILOTO" ? "bg-warning" : "bg-success"}`}
-          />
-          {activeCompany?.company.ambiente === "PILOTO"
-            ? "Piloto"
-            : "Producción"}
-        </span>
       </div>
       {view !== "resources" && (
         <div className="flex flex-wrap items-center gap-2">
@@ -228,6 +221,12 @@ export function APIPage() {
       )}
       {keys.isError && view !== "resources" && (
         <QueryErrorState error={keys.error} onRetry={() => keys.refetch()} />
+      )}
+      {view === "overview" && <DashboardHomePage embedded />}
+      {view === "overview" && (
+        <h2 className="text-sm font-semibold">
+          Actividad de la API en el período seleccionado
+        </h2>
       )}
       {view === "overview" &&
         (unsupported ? (

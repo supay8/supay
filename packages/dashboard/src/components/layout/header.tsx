@@ -1,15 +1,15 @@
-import { Link, useLocation, useNavigate } from "react-router-dom"
+import { Link, useNavigate } from "react-router-dom"
 import { useDashboardHost } from "../../host-context"
 import { useAuth } from "../../auth-context"
-import { Bell, MessageSquarePlus } from "lucide-react"
+import { Bell, FileX2 } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
 
-import { useFeedback } from "../../components/feedback/feedback-provider"
-
-import { findActiveNav } from "../../lib/nav-config"
 import { useDashboardExtensions } from "../../dashboard-context"
 import { formatDateTime } from "../../lib/format"
 import { NavigationSearch } from "./navigation-search"
+import { SidebarUserMenu } from "./user-menu"
+import { SupayIcon } from "../logo"
+import { useTheme } from "../theme-provider"
 import { WorkspaceSwitcher } from "./workspace-switcher"
 import { OrganizationSwitcher } from "../../components/layout/organization-switcher"
 import { Badge } from "../../components/ui/badge"
@@ -49,61 +49,71 @@ function NotificationsMenu() {
           <Button
             variant="ghost"
             size="icon-sm"
+            className="relative text-muted-foreground hover:text-foreground"
             aria-label={`Notificaciones${total > 0 ? ` (${total})` : ""}`}
           />
         }
       >
         <Bell className="size-4" />
         {total > 0 && (
-          <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-destructive" />
+          <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-white ring-2 ring-card">
+            {total > 9 ? "9+" : total}
+          </span>
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        sideOffset={10}
-        className="w-80 max-w-[calc(100vw-2rem)] p-0"
+        sideOffset={8}
+        className="w-96 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl p-0 shadow-lg"
       >
         <div className="flex items-center justify-between border-b border-border/60 px-4 py-3">
           <span className="text-sm font-semibold tracking-tight">
             Notificaciones
           </span>
-          <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
-            {rejectedQuery.isSuccess
-              ? `${total} ${total === 1 ? "nueva" : "nuevas"}`
-              : "—"}
-          </Badge>
+          {rejectedQuery.isSuccess && total > 0 && (
+            <Badge
+              variant="secondary"
+              className="h-5 rounded-full px-2 text-[11px] font-medium"
+            >
+              {total} {total === 1 ? "nueva" : "nuevas"}
+            </Badge>
+          )}
         </div>
 
         {rejectedQuery.isPending || rejectedQuery.isError ? (
           <div
-            className="px-4 py-6 text-sm text-muted-foreground"
+            className="px-4 py-8 text-center text-sm text-muted-foreground"
             role="status"
           >
             {rejectedQuery.isPending
               ? "Consultando notificaciones…"
               : "No se pudieron consultar las notificaciones."}
             {rejectedQuery.isError && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-3"
-                onClick={() => rejectedQuery.refetch()}
-              >
-                Reintentar
-              </Button>
+              <div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-3"
+                  onClick={() => rejectedQuery.refetch()}
+                >
+                  Reintentar
+                </Button>
+              </div>
             )}
           </div>
         ) : items.length === 0 ? (
-          <div className="flex flex-col items-center py-8 text-center">
-            <Bell className="mb-3 size-8 text-muted-foreground/20" />
-            <span className="text-[13px] font-medium">Todo al día</span>
+          <div className="flex flex-col items-center px-4 py-10 text-center">
+            <div className="mb-3 flex size-9 items-center justify-center rounded-full border border-border/60 bg-muted/40">
+              <Bell className="size-4 text-muted-foreground" />
+            </div>
+            <span className="text-sm font-medium">Todo al día</span>
             <span className="mt-1 text-xs text-muted-foreground">
               No tienes alertas de facturación pendientes.
             </span>
           </div>
         ) : (
           <>
-            <div className="max-h-64 overflow-y-auto py-1">
+            <div className="max-h-80 overflow-y-auto p-1">
               {items.map((invoice) => (
                 <DropdownMenuItem
                   key={invoice.id}
@@ -112,25 +122,30 @@ function NotificationsMenu() {
                       `/invoices?status=REJECTED&invoice=${encodeURIComponent(invoice.id)}`
                     )
                   }
-                  className="flex-col items-start gap-0.5 px-4 py-2.5"
+                  className="items-start gap-3 rounded-lg px-3 py-2.5"
                 >
-                  <span className="w-full text-[13px] font-medium">
-                    Factura {String(invoice.invoice_number).padStart(6, "0")}{" "}
-                    rechazada por el SIAT
+                  <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-destructive/10 text-destructive">
+                    <FileX2 className="size-3.5" />
                   </span>
-                  <span className="w-full text-xs text-muted-foreground">
-                    {invoice.customer.name} ·{" "}
-                    {formatDateTime(invoice.issue_date)}
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-[13px] leading-snug font-medium">
+                      Factura {String(invoice.invoice_number).padStart(6, "0")}{" "}
+                      rechazada por el SIAT
+                    </span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {invoice.customer.name} ·{" "}
+                      {formatDateTime(invoice.issue_date)}
+                    </span>
                   </span>
                 </DropdownMenuItem>
               ))}
             </div>
             <DropdownMenuSeparator className="m-0" />
-            <div className="p-1.5">
+            <div className="p-1">
               <Button
                 variant="ghost"
                 size="sm"
-                className="w-full text-xs"
+                className="w-full justify-center text-xs text-muted-foreground hover:text-foreground"
                 onClick={() => navigate("/invoices?status=REJECTED")}
               >
                 Ver todas las rechazadas
@@ -143,89 +158,70 @@ function NotificationsMenu() {
   )
 }
 
-export function AppHeader() {
-  const location = useLocation()
-  const { navSections, slots } = useDashboardExtensions()
+export function AppHeader({
+  scope = "company",
+}: {
+  scope?: "account" | "company"
+}) {
+  const { slots } = useDashboardExtensions()
   const { activeCompany } = useAuth()
-  const { openFeedback } = useFeedback()
-  const crumbs = findActiveNav(location.pathname, navSections)
+  const { theme } = useTheme()
   const environment = activeCompany?.company.ambiente
+  const sandbox = activeCompany?.company.sandbox
+
+  const envLabel = sandbox
+    ? "SIAT simulado"
+    : environment === "PRODUCCION"
+      ? "SIAT Producción"
+      : "SIAT Piloto"
+  const envDot = sandbox
+    ? "bg-info"
+    : environment === "PRODUCCION"
+      ? "bg-success"
+      : "bg-warning"
+  const envTitle = sandbox
+    ? "Ejecución simulada: no envía facturas al SIN."
+    : environment === "PRODUCCION"
+      ? "Conectado al ambiente de producción del SIN."
+      : "Operación real conectada al ambiente de pruebas del SIN."
 
   return (
-    <header className="sticky top-0 z-20 grid min-h-16 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b bg-background px-4 py-3 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
-      <div className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-2 lg:flex-nowrap">
-        <SidebarTrigger />
-        <OrganizationSwitcher />
-        <WorkspaceSwitcher />
-        {environment && !activeCompany?.company.sandbox && (
-          <Badge
-            variant="outline"
-            className="shrink-0 gap-1.5 px-2 py-1 text-[10px] font-medium"
-          >
-            <span
-              aria-hidden="true"
-              className={`size-1.5 rounded-full ${environment === "PRODUCCION" ? "bg-success" : "bg-warning"}`}
-            />
-            {environment === "PRODUCCION" ? "Producción" : "Piloto"}
-          </Badge>
-        )}
+    <header className="sticky top-0 z-30 flex min-h-15 w-full flex-wrap items-center justify-between gap-3 border-b bg-card px-4 py-3 md:h-15 md:flex-nowrap md:py-0 lg:px-6">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:gap-3">
+        <SidebarTrigger className="text-muted-foreground hover:text-foreground" />
+       
+        <SidebarUserMenu compact showName align="start" />
+        {scope === "company" ? (
+          <>
+            <span aria-hidden="true" className="text-muted-foreground/40">
+              /
+            </span>
+            <OrganizationSwitcher />
+            <WorkspaceSwitcher />
+          </>
+        ) : null}
       </div>
-
-      {crumbs?.child && (
-        <nav
-          aria-label="Ruta de navegación"
-          className="col-span-2 col-start-1 row-start-2 flex min-w-0 justify-center lg:col-span-1 lg:col-start-2 lg:row-start-1"
-        >
-          <ol className="flex min-w-0 items-center justify-center gap-1.5 text-[13px]">
-            {crumbs.parent && crumbs.child !== crumbs.parent && (
-              <li className="flex min-w-0 items-center gap-1.5">
-                {crumbs.parentTo && crumbs.parentTo !== crumbs.childTo ? (
-                  <Link
-                    to={crumbs.parentTo}
-                    className="truncate rounded font-medium text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {crumbs.parent}
-                  </Link>
-                ) : (
-                  <span className="truncate font-medium text-muted-foreground">
-                    {crumbs.parent}
-                  </span>
-                )}
-                <span
-                  aria-hidden="true"
-                  className="shrink-0 text-muted-foreground/60"
-                >
-                  /
-                </span>
-              </li>
-            )}
-            <li className="min-w-0">
+      <div
+        className={`flex shrink-0 items-center justify-end gap-2 sm:gap-3 ${scope === "company" ? "w-full md:w-auto" : "w-auto"}`}
+      >
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {scope === "company" && environment && (
+            <div
+              title={envTitle}
+              aria-label={`${envLabel}. ${envTitle}`}
+              className="flex h-7 items-center gap-1.5 rounded-md border bg-surface/50 px-2 text-[11px] text-muted-foreground"
+            >
               <span
-                aria-current="page"
-                title={crumbs.child}
-                className="block truncate font-medium"
-              >
-                {crumbs.child}
-              </span>
-            </li>
-          </ol>
-        </nav>
-      )}
-
-      <div className="col-start-2 row-start-1 flex items-center gap-1.5 justify-self-end sm:gap-2 lg:col-start-3">
-        <NavigationSearch />
-        {slots?.headerActions}
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label="Enviar feedback"
-          className="h-9 gap-2 px-2.5"
-          onClick={openFeedback}
-        >
-          <MessageSquarePlus className="size-4" />
-          <span>Feedback</span>
-        </Button>
-        <NotificationsMenu />
+                aria-hidden="true"
+                className={`size-1.5 rounded-full ${envDot}`}
+              />
+              <span className="hidden lg:inline">{envLabel}</span>
+            </div>
+          )}
+          <NavigationSearch />
+          {scope === "company" && slots?.headerActions}
+          {scope === "company" && <NotificationsMenu />}
+        </div>
       </div>
     </header>
   )

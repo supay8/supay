@@ -68,10 +68,11 @@ export function WorkspaceSwitcher() {
       <div
         role="group"
         aria-label="Espacio de trabajo"
-        className="flex shrink-0 rounded-md border p-0.5 text-xs"
+        className="flex shrink-0 rounded-lg border bg-surface p-0.5 text-xs"
       >
         <Button
           size="sm"
+          className="h-7 px-2 text-xs"
           variant={company.sandbox ? "secondary" : "ghost"}
           aria-pressed={Boolean(company.sandbox)}
           disabled={pending}
@@ -81,6 +82,7 @@ export function WorkspaceSwitcher() {
         </Button>
         <Button
           size="sm"
+          className="h-7 px-2 text-xs"
           variant={!company.sandbox ? "secondary" : "ghost"}
           aria-pressed={!company.sandbox}
           disabled={pending}

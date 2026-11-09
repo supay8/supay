@@ -1,6 +1,11 @@
 import * as React from "react"
-import { Navigate, Route, Routes, Outlet } from "react-router-dom"
+import { Navigate, Route, Routes, Outlet, useLocation } from "react-router-dom"
 import { SettingsLayout } from "./components/layout/settings-layout"
+import { AccountShell } from "./components/layout/account-shell"
+import {
+  AccountActivityPage,
+  AccountNotificationsPage,
+} from "./pages/account-overview-pages"
 import { AppShell } from "./components/layout/app-shell"
 import { PlaceholderPage } from "./pages/placeholder-page"
 import { Button } from "./components/ui/button"
@@ -17,12 +22,9 @@ export interface DashboardRoute {
 const InvoicesPage = React.lazy(() =>
   import("./pages/invoices-page").then((m) => ({ default: m.InvoicesPage }))
 )
-const DashboardHomePage = React.lazy(() =>
-  import("./pages/dashboard-home-page").then((m) => ({
-    default: m.DashboardHomePage,
-  }))
+const SandboxPage = React.lazy(() =>
+  import("./pages/sandbox-page").then((m) => ({ default: m.SandboxPage }))
 )
-const SandboxPage = React.lazy(() => import("./pages/sandbox-page").then(m => ({ default: m.SandboxPage })))
 const SetupPage = React.lazy(() =>
   import("./pages/setup-page").then((m) => ({ default: m.SetupPage }))
 )
@@ -91,6 +93,12 @@ const CertificatePage = React.lazy(() =>
 const AccountPage = React.lazy(() =>
   import("./pages/account-page").then((m) => ({ default: m.AccountPage }))
 )
+
+/** Preserve bookmarks, request filters and SDK-resource links after the merge. */
+function LegacyActivityRedirect() {
+  const { search, hash } = useLocation()
+  return <Navigate to={`/dashboard${search}${hash}`} replace />
+}
 
 function RouteLoader() {
   return (
@@ -176,16 +184,38 @@ export function DashboardRoutes({
         />
       </Route>
 
-      {/* Selector de Compañías (Protegida, sin AppShell aún) */}
-      <Route element={<SuspenseLayout />}>
-        <Route
-          path="/companies"
-          element={
-            <ProtectedRoute>
-              <CompaniesPage />
-            </ProtectedRoute>
-          }
-        />
+      <Route
+        element={
+          <ProtectedRoute>
+            <AccountShell />
+          </ProtectedRoute>
+        }
+      >
+        <Route element={<SuspenseLayout />}>
+          <Route path="/" element={<Navigate to="/companies" replace />} />
+          <Route path="/companies" element={<CompaniesPage />} />
+          <Route
+            path="/account"
+            element={<Navigate to="/account/profile" replace />}
+          />
+          <Route
+            path="/account/profile"
+            element={<AccountPage section="profile" />}
+          />
+          <Route
+            path="/account/settings"
+            element={<AccountPage section="settings" />}
+          />
+          <Route
+            path="/account/security"
+            element={<AccountPage section="security" />}
+          />
+          <Route path="/account/activity" element={<AccountActivityPage />} />
+          <Route
+            path="/account/notifications"
+            element={<AccountNotificationsPage />}
+          />
+        </Route>
       </Route>
 
       {/* Rutas del Dashboard Principal (Protegidas, con AppShell y CompanyGate) */}
@@ -202,12 +232,10 @@ export function DashboardRoutes({
             Esto hace que la barra lateral (AppShell) cargue de inmediato 
             y solo muestre el spinner en el contenido principal. */}
         <Route element={<SuspenseLayout />}>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard" element={<DashboardHomePage />} />
-          <Route path="/api" element={<APIPage />} />
+          <Route path="/dashboard" element={<APIPage />} />
+          <Route path="/api" element={<LegacyActivityRedirect />} />
           <Route path="/setup" element={<SetupPage />} />
           <Route path="/sandbox" element={<SandboxPage />} />
-          <Route path="/account" element={<AccountPage />} />
           <Route path="/invoices" element={<InvoicesPage />} />
           <Route
             path="/invoices/new"

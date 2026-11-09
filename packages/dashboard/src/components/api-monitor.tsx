@@ -1,7 +1,4 @@
 import { Link } from "react-router-dom"
-import { useQuery } from "@tanstack/react-query"
-import { useDashboardHost } from "../host-context"
-import { useAuth } from "../auth-context"
 import type { APIUsageOverview } from "../lib/types"
 import { usageBuckets, usageMS, usageNumber, usageTime } from "../lib/api-usage"
 import {
@@ -261,73 +258,5 @@ export function APIIdentity({
         <CopyId label={label} value={value} />
       </div>
     </div>
-  )
-}
-
-export function APIHomeSummary() {
-  const host = useDashboardHost()
-  const { activeCompany } = useAuth()
-  const company = activeCompany?.company.id ?? ""
-  const usage = useQuery({
-    queryKey: ["api-usage", company, "24h", ""],
-    queryFn: () => host.getAPIUsage!({ range: "24h" }),
-    enabled: !!company && !!host.getAPIUsage,
-    refetchInterval: 30000,
-    retry: false,
-  })
-  if (!host.getAPIUsage) return null
-  return (
-    <section className="rounded-lg border">
-      <div className="flex items-center justify-between gap-3 border-b px-5 py-3">
-        <h2 className="text-sm font-medium">
-          Tu API{" "}
-          <span className="ml-2 text-xs font-normal text-muted-foreground">
-            Últimas 24 horas
-          </span>
-        </h2>
-        <Link
-          className="text-xs text-muted-foreground hover:text-foreground"
-          to="/api"
-        >
-          Monitorear API →
-        </Link>
-      </div>
-      {usage.isError ? (
-        <p role="alert" className="p-5 text-xs text-muted-foreground">
-          No se pudo cargar el consumo.{" "}
-          <button
-            type="button"
-            className="underline"
-            onClick={() => usage.refetch()}
-          >
-            Reintentar
-          </button>
-        </p>
-      ) : (
-        <div className="grid grid-cols-3 divide-x">
-          {[
-            [
-              "Solicitudes",
-              usage.data ? usageNumber(usage.data.totals.requests) : "—",
-            ],
-            [
-              "Errores HTTP",
-              usage.data
-                ? usageNumber(
-                    usage.data.totals.client_errors +
-                      usage.data.totals.server_errors
-                  )
-                : "—",
-            ],
-            ["Latencia p95", usageMS(usage.data?.totals.p95_ms)],
-          ].map(([label, value]) => (
-            <div className="grid gap-2 p-4 sm:p-5" key={label}>
-              <p className="text-[11px] text-muted-foreground">{label}</p>
-              <p className="text-xl font-medium tabular-nums">{value}</p>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
   )
 }

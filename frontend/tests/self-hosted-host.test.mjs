@@ -503,12 +503,14 @@ test("API monitoring host preserves tenant auth and maps usage, key filters and 
   const calls = []
   const host = createSelfHostedHost({ baseUrl: "https://api.test/proxy", apiKey: "sup_test_x_secret", fetchImpl: async (url, init) => {
     calls.push({ url: new URL(url), init })
-    return calls.length === 1 ? Response.json({ totals: { requests: 2, p95Ms: 24 }, recordedSince: "2026-10-19T00:00:00Z" })
+    return calls.length === 1 ? Response.json({ totals: { requests: 2, p95Ms: 24 }, series: [{ at: "2026-10-19T00:00:00Z", requests: 2, errors: 0, p50Ms: 12, p95Ms: 24 }], invoiceStatuses: [{ status: "ACCEPTED", count: 1 }], recordedSince: "2026-10-19T00:00:00Z" })
       : Response.json({ items: [{ requestId: "req-test", apiKeyId: "key-1", resourceId: "invoice-1", durationMs: 24 }], total: 1 })
   } })
   assert.equal(host.getAPIBaseUrl(), "https://api.test/proxy/v1")
   const usage = await host.getAPIUsage({ range: "7d", key_id: "key-1" })
   assert.equal(usage.totals.p95_ms, 24)
+  assert.equal(usage.series[0].p95_ms, 24)
+  assert.equal(usage.invoice_statuses[0].count, 1)
   assert.equal(calls[0].url.pathname, "/proxy/v1/api/usage")
   assert.equal(calls[0].url.searchParams.get("keyId"), "key-1")
   assert.equal(calls[0].init.headers["X-API-Key"], "sup_test_x_secret")

@@ -192,10 +192,43 @@ export interface APIUsageOverview {
   from: string
   to: string
   recorded_since?: string | null
-  totals: { requests: number; successes: number; client_errors: number; server_errors: number; p50_ms: number | null; p95_ms: number | null; response_bytes: number }
-  series: { at: string; requests: number; errors: number }[]
-  keys: { id: string; name: string; prefix: string; active: boolean; requests: number; errors: number; last_used_at: string | null }[]
-  endpoints: { method: string; route: string; requests: number; errors: number; p95_ms: number | null }[]
+  totals: {
+    requests: number
+    successes: number
+    client_errors: number
+    server_errors: number
+    p50_ms: number | null
+    p95_ms: number | null
+    response_bytes: number
+  }
+  series: {
+    at: string
+    requests: number
+    errors: number
+    successes?: number
+    client_errors?: number
+    server_errors?: number
+    p50_ms?: number | null
+    p95_ms?: number | null
+  }[]
+  /** Current company-wide status, not filtered by the API time range/key. */
+  invoice_statuses?: { status: InvoiceStatus; count: number }[]
+  keys: {
+    id: string
+    name: string
+    prefix: string
+    active: boolean
+    requests: number
+    errors: number
+    last_used_at: string | null
+  }[]
+  endpoints: {
+    method: string
+    route: string
+    requests: number
+    errors: number
+    p95_ms: number | null
+  }[]
 }
 
 export interface SectorFieldInfo {

@@ -50,9 +50,9 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       { label: "Lotes", to: "/operation/lotes", icon: Boxes },
       { label: "Compras", to: "/operation/compras", icon: ShoppingCart },
-      { label: "Configuración", to: "/company", icon: Settings }
+      { label: "Configuración", to: "/company", icon: Settings },
     ],
-  }
+  },
 ]
 
 /** Personal account navigation is independent of every company. */
@@ -71,7 +71,7 @@ export const ACCOUNT_NAV_SECTIONS: NavSection[] = [
   },
 ]
 
-/** Configuration destinations are local navigation, not global sidebar entries. */
+/** These destinations replace company navigation while configuring the company. */
 export const SETTINGS_SECTIONS: NavSection[] = [
   {
     label: "Empresa",
@@ -103,7 +103,6 @@ export const SETTINGS_SECTIONS: NavSection[] = [
     flat: false,
     items: [
       { label: "Notificaciones", to: "/company/integration", icon: Settings },
-      { label: "API keys", to: "/company/api-keys", icon: KeyRound },
     ],
   },
 ]

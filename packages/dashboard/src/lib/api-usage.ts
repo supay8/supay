@@ -14,6 +14,11 @@ export function usageBuckets(data: APIUsageOverview, range: string) {
         at: new Date(at).toISOString(),
         requests: 0,
         errors: 0,
+        successes: 0,
+        client_errors: 0,
+        server_errors: 0,
+        p50_ms: null,
+        p95_ms: null,
       }
     )
   return result
@@ -40,5 +45,14 @@ export function usageTime(value: string) {
     minute: "2-digit",
     second: "2-digit",
     hour12: false,
+  }).format(new Date(value))
+}
+
+export function chartTime(value: string, range: string) {
+  return new Intl.DateTimeFormat("es-BO", {
+    timeZone: "America/La_Paz",
+    ...(range === "24h"
+      ? ({ hour: "2-digit", minute: "2-digit", hour12: false } as const)
+      : ({ month: "short", day: "2-digit" } as const)),
   }).format(new Date(value))
 }

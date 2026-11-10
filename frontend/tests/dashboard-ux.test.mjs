@@ -21,6 +21,7 @@ let CompanyPage,
   findActiveNav
 let DashboardRoutes, AppShell, ThemeProvider, TooltipProvider
 let useAuth
+let usageBuckets
 let SiatTools, SiatConnectionPage
 let LotesPage, ContingenciaPage
 let APIPage, SandboxPage, WorkspaceSwitcher, CompanyScopeSync
@@ -76,6 +77,13 @@ before(async () => {
     unobserve() {}
     disconnect() {}
   }
+  // JSDOM does not perform layout; give chart containers a deterministic size.
+  const bounds = window.HTMLElement.prototype.getBoundingClientRect
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    if (this.classList.contains("recharts-responsive-container") || this.classList.contains("recharts-wrapper"))
+      return new window.DOMRect(0, 0, 800, 320)
+    return bounds.call(this)
+  }
   globalThis.PointerEvent = window.PointerEvent = window.MouseEvent
   window.HTMLElement.prototype.scrollIntoView = function () {}
   window.HTMLElement.prototype.getAnimations = () => []
@@ -111,6 +119,7 @@ before(async () => {
   ;({ LotesPage } = await load("pages/operation-pages.tsx"))
   ;({ ContingenciaPage } = await load("pages/contingencia-page.tsx"))
   ;({ APIPage } = await load("pages/api-page.tsx"))
+  ;({ usageBuckets } = await load("lib/api-usage.ts"))
   ;({ SandboxPage } = await load("pages/sandbox-page.tsx"))
   ;({ WorkspaceSwitcher } = await load("components/layout/workspace-switcher.tsx"))
   ;({ CompanyScopeSync } = await load("components/company-scope-sync.tsx"))
@@ -699,10 +708,11 @@ test("mobile sidebar opens from the header and closes after following a link", a
 test("company navigation keeps activity, API keys and settings in the company scope", async () => {
   await mount(ShellHarness, makeHost(), "/company/siat")
   const sidebar = document.querySelector('[data-slot="sidebar-container"]')
-  assert.ok(sidebar.querySelector('nav[aria-label="Navegación de empresa"]'))
+  assert.equal(sidebar.querySelector('nav[aria-label="Navegación de empresa"]'), null)
   assert.ok(sidebar.querySelector('a[href="/dashboard"]'))
-  assert.ok(sidebar.querySelector('a[href="/company/api-keys"]'))
+  assert.equal(sidebar.querySelector('a[href="/company/api-keys"]'), null)
   assert.ok(sidebar.querySelector('nav[aria-label="Configuración de empresa"]'))
+  assert.equal(sidebar.querySelector("details"), null, "settings must replace company navigation")
   assert.equal(document.querySelector('nav[aria-label="Navegación de cuenta"]'), null)
   assert.equal(document.querySelector('nav[aria-label="Navegación global"]'), null)
   const header = document.querySelector("header")
@@ -894,7 +904,8 @@ test("contingency audit identifies an invoice outside a registered interval with
 const apiOverview = {
   from: "2026-10-18T04:00:00Z", to: "2026-10-20T02:00:00Z", recorded_since: "2026-10-18T04:00:00Z",
   totals: { requests: 1200, successes: 1190, client_errors: 4, server_errors: 6, p50_ms: 31, p95_ms: 91, response_bytes: 15000 },
-  series: [{ at: "2026-10-19T04:00:00Z", requests: 1200, errors: 10 }],
+  series: [{ at: "2026-10-19T04:00:00Z", requests: 1200, errors: 10, successes: 1190, client_errors: 4, server_errors: 6, p50_ms: 31, p95_ms: 91 }],
+  invoice_statuses: [{ status: "ACCEPTED", count: 8 }, { status: "OFFLINE", count: 2 }],
   keys: [{ id: "key-a", name: "ERP principal", prefix: "sup_test_erp", active: true, requests: 1200, errors: 10, last_used_at: "2026-10-20T01:00:00Z" }],
   endpoints: [{ method: "POST", route: "/v1/invoices/emit", requests: 1200, errors: 10, p95_ms: 91 }],
 }
@@ -912,7 +923,7 @@ test("API overview filters keys and request history preserves filters, paginatio
   assert.ok(document.body.textContent.includes("Latencia p95"))
   assert.ok(document.body.textContent.includes("91 ms"))
   assert.ok(document.body.textContent.includes("no equivale a una factura aceptada"))
-  assert.ok(document.querySelector('svg[role="img"]'))
+  assert.ok(document.querySelector('svg[role="application"]'))
   await click(button("Solicitudes"))
   assert.equal(requestCalls.at(-1).range, "7d")
   await click(button("Siguiente"))
@@ -1225,7 +1236,7 @@ test("legacy API URL opens unified activity and preserves query filters; metrics
   assert.equal(document.querySelectorAll("h1").length, 1)
   assert.equal(document.querySelector("h1").textContent, "Actividad")
   assert.ok(document.querySelector('[aria-label="Resumen de facturación"]'))
-  assert.ok(document.querySelector('svg[role="img"]'))
+  assert.ok(document.querySelector('svg[role="application"]'))
   assert.deepEqual(usageCalls, [{ range: "7d", key_id: "key-a" }])
   assert.equal(document.querySelector('nav[aria-label="Navegación de empresa"] a[href="/api"]'), null)
   await click(button("Solicitudes"))
@@ -1235,4 +1246,112 @@ test("legacy API URL opens unified activity and preserves query filters; metrics
   await React.act(async () => { await router.navigate(-1) })
   await settle()
   assert.ok(document.querySelector('[aria-label="Resumen de facturación"]'))
+})
+
+
+test("activity series uses Bolivia buckets and leaves missing latency as gaps", () => {
+  const filled = usageBuckets({ ...apiOverview, from: "2026-10-19T04:15:00Z", to: "2026-10-19T07:15:00Z", series: [{ at: "2026-10-19T05:00:00Z", requests: 2, errors: 1, p50_ms: 10, p95_ms: 30 }] }, "24h")
+  assert.equal(filled.length, 4)
+  assert.equal(filled[0].at, "2026-10-19T04:00:00.000Z")
+  assert.equal(filled[0].requests, 0)
+  assert.equal(filled[0].p95_ms, null)
+  assert.equal(filled[1].p95_ms, 30)
+  assert.equal(filled[3].p95_ms, null)
+})
+
+test("activity graphs expose true response times and fiscal distribution with keyboard exploration", async () => {
+  await mount(APIPage, makeHost({ getAPIUsage: async () => apiOverview, listAPIRequests: async () => ({ items: [], total: 0 }) }), "/dashboard?range=7d")
+  assert.equal(document.querySelectorAll('[aria-label="Métricas de actividad"] > div').length, 4)
+  assert.ok(document.querySelector('section[aria-label="Solicitudes y errores"]'))
+  const latency = document.querySelector('section[aria-label="Tiempo de respuesta"] svg[role="application"]')
+  assert.ok(latency, "Recharts exposes a keyboard-operable chart")
+  await React.act(async () => { latency.focus() })
+  await settle()
+  const tooltip = () => document.querySelector('section[aria-label="Tiempo de respuesta"] [role="status"]')
+  assert.match(tooltip().textContent, /Sin medición/)
+  assert.equal(tooltip().textContent.includes("0 ms"), false)
+  await React.act(async () => { latency.dispatchEvent(new window.KeyboardEvent("keydown", {key:"ArrowRight",bubbles:true})) })
+  await settle()
+  assert.match(tooltip().textContent, /91 ms/)
+  const p50 = document.querySelector('[aria-label="Mostrar p50 en Tiempo de respuesta"]')
+  await click(p50)
+  assert.equal(p50.getAttribute("aria-pressed"), "false")
+  const p95 = document.querySelector('[aria-label="Mostrar p95 en Tiempo de respuesta"]')
+  await click(p95)
+  assert.equal(p95.getAttribute("aria-pressed"), "true", "one series must remain visible")
+  const fiscal = document.querySelector('[aria-label="Resumen de facturación"]')
+  assert.ok(fiscal.querySelector('a[href="/invoices?status=ACCEPTED"]'))
+  assert.ok(fiscal.textContent.includes("80%"))
+  assert.ok(fiscal.textContent.includes("Toda la empresa"))
+  assert.equal(document.body.textContent.includes("Estado actual de facturación"), false, "the redundant fiscal metric cards are removed")
+})
+
+test("activity filters are secondary and ranking links retain the chosen period", async () => {
+  const calls = []
+  await mount(APIPage, makeHost({ getAPIUsage: async params => { calls.push(params); return apiOverview }, listAPIRequests: async () => ({ items: [], total: 0 }), listApiKeys: async () => [{ id: "key-a", name: "ERP principal", is_active: true }] }), "/dashboard?range=7d")
+  assert.equal(document.querySelector('[aria-label="API key de consumo"]'), null)
+  await click(document.querySelector('[aria-label="Filtrar actividad"]'))
+  const select = document.querySelector('[aria-label="API key de consumo"]')
+  await React.act(async () => { select.value = "key-a"; select.dispatchEvent(new window.Event("change", {bubbles:true})) })
+  await settle()
+  assert.equal(calls.at(-1).key_id, "key-a")
+  assert.equal(new URLSearchParams(router.state.location.search).get("range"), "7d")
+})
+
+test("empty activity never invents latency points or a success percentage", async () => {
+  const empty = {...apiOverview, totals: { requests:0, successes:0, client_errors:0, server_errors:0, p50_ms:null, p95_ms:null, response_bytes:0 }, series:[], keys:[], endpoints:[], invoice_statuses:[]}
+  await mount(APIPage, makeHost({ getAPIUsage: async () => empty, listAPIRequests: async () => ({ items: [], total: 0 }) }), "/dashboard")
+  assert.equal(document.querySelector('section[aria-label="Tiempo de respuesta"] svg'), null)
+  assert.ok(document.querySelector('section[aria-label="Tiempo de respuesta"]').textContent.includes("Sin mediciones"))
+  assert.equal(document.querySelector('[aria-label="Métricas de actividad"]').textContent.includes("100"), false)
+  assert.ok(document.querySelector('[aria-label="Resumen de facturación"]').textContent.includes("todavía no tiene facturas"))
+})
+
+
+test("company settings replaces the sidebar and browser history restores each context", async () => {
+  await mount(ShellHarness, makeHost(), "/dashboard")
+  let main = document.querySelector('nav[aria-label="Navegación de empresa"]')
+  assert.ok(main.querySelector('a[href="/company"]'))
+  assert.equal(document.querySelector('nav[aria-label="Configuración de empresa"]'), null)
+  await click(main.querySelector('a[href="/company"]'))
+  assert.equal(document.querySelector('nav[aria-label="Navegación de empresa"]'), null)
+  assert.ok(document.querySelector('nav[aria-label="Configuración de empresa"]'))
+  assert.equal(document.querySelector('[data-slot="sidebar-container"] details'), null)
+  await click(document.querySelector('[data-slot="sidebar-container"] a[href="/dashboard"]'))
+  main = document.querySelector('nav[aria-label="Navegación de empresa"]')
+  assert.ok(main)
+  await click(main.querySelector('a[href="/company/api-keys"]'))
+  main = document.querySelector('nav[aria-label="Navegación de empresa"]')
+  assert.equal(main.querySelectorAll('[aria-current="page"]').length, 1)
+  assert.equal(main.querySelector('[aria-current="page"]').getAttribute("href"), "/company/api-keys")
+  await React.act(async () => { await router.navigate(-2) })
+  await settle()
+  assert.equal(router.state.location.pathname, "/company")
+  assert.ok(document.querySelector('nav[aria-label="Configuración de empresa"]'))
+  await React.act(async () => { await router.navigate(2) })
+  await settle()
+  assert.equal(document.querySelector('nav[aria-label="Configuración de empresa"]'), null)
+  assert.ok(document.querySelector('nav[aria-label="Navegación de empresa"]'))
+})
+
+
+test("selecting a chart interval zooms both traffic and latency and reset restores the period", async () => {
+  const data = { ...apiOverview, from: "2026-10-17T04:00:00Z", to: "2026-10-22T04:00:00Z", series: [17, 18, 19, 20, 21].map((day, index) => ({ at: `2026-10-${day}T04:00:00Z`, requests: (index + 1) * 10, errors: index, successes: (index + 1) * 10 - index, p50_ms: 10 + index, p95_ms: 30 + index * 20 })) }
+  await mount(APIPage, makeHost({ getAPIUsage: async () => data, listAPIRequests: async () => ({ items: [], total: 0 }) }), "/dashboard?range=7d")
+  const traffic = document.querySelector('section[aria-label="Solicitudes y errores"]')
+  const latency = document.querySelector('section[aria-label="Tiempo de respuesta"]')
+  const dates = (chart) => [...chart.querySelectorAll(".recharts-cartesian-axis-tick-value")].map(node => node.textContent).join(" ")
+  assert.match(dates(traffic), /17/)
+  assert.match(dates(latency), /17/)
+  const start = traffic.querySelector('[role="slider"]')
+  assert.ok(start)
+  await React.act(async () => { start.focus(); start.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })) })
+  await settle()
+  assert.equal(dates(traffic).includes("17"), false)
+  assert.equal(dates(latency).includes("17"), false)
+  assert.match(dates(traffic), /18/)
+  assert.match(dates(latency), /18/)
+  await click(document.querySelector('[aria-label="Restablecer intervalo de Solicitudes y errores"]'))
+  assert.match(dates(traffic), /17/)
+  assert.match(dates(latency), /17/)
 })

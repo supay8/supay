@@ -1,15 +1,37 @@
-import { Link } from "react-router-dom"
+import { Link, useLocation, useSearchParams } from "react-router-dom"
+import { useId, useState, type ReactNode } from "react"
 import type { APIUsageOverview } from "../lib/types"
 import { usageBuckets, usageMS, usageNumber, usageTime } from "../lib/api-usage"
-import {
-  Table,
-  TableHeader,
-  TableHead,
-  TableBody,
-  TableRow,
-  TableCell,
-} from "./ui/table"
+import { INVOICE_STATUS_LABELS } from "../lib/invoice-status"
+import { ActivityChart, Sparkline } from "./activity-chart"
+import type { ChartInterval } from "./activity-chart"
+import { Distribution } from "./activity-distribution"
 import { CopyId } from "./copy-id"
+
+function Panel({
+  title,
+  action,
+  children,
+  label,
+}: {
+  title: string
+  action?: ReactNode
+  children: ReactNode
+  label?: string
+}) {
+  return (
+    <section
+      className="min-w-0 overflow-hidden rounded-xl border bg-card"
+      aria-label={label ?? title}
+    >
+      <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2">
+        <h2 className="text-sm font-medium">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  )
+}
 
 export function APIOverview({
   data,
@@ -18,228 +40,335 @@ export function APIOverview({
   data: APIUsageOverview
   range: string
 }) {
+  const chartGroup = useId()
+  const [selectedInterval, setSelectedInterval] =
+    useState<ChartInterval | null>(null)
+  const [params] = useSearchParams()
+  const { pathname } = useLocation()
+  const requestsLink = (patch: Record<string, string | null> = {}) => {
+    const next = new URLSearchParams(params)
+    next.set("view", "requests")
+    next.delete("page")
+    for (const [key, value] of Object.entries(patch)) {
+      if (value == null) next.delete(key)
+      else next.set(key, value)
+    }
+    return `${pathname}?${next}`
+  }
   const t = data.totals
   const errors = t.client_errors + t.server_errors
   const buckets = usageBuckets(data, range)
-  const max = Math.max(1, ...buckets.map((b) => b.requests))
+  const times = buckets.map((bucket) => bucket.at)
+  const selection = {
+    startIndex: Math.min(
+      selectedInterval?.startIndex ?? 0,
+      Math.max(0, times.length - 1)
+    ),
+    endIndex: Math.min(
+      selectedInterval?.endIndex ?? times.length - 1,
+      Math.max(0, times.length - 1)
+    ),
+  }
+  const counts = buckets.map((bucket) => bucket.requests)
+  const errorCounts = buckets.map((bucket) => bucket.errors)
+  const p50 = buckets.map((bucket) => bucket.p50_ms ?? null)
+  const p95 = buckets.map((bucket) => bucket.p95_ms ?? null)
+  const errorRate = t.requests
+    ? new Intl.NumberFormat("es-BO", { maximumFractionDigits: 1 }).format(
+        (errors / t.requests) * 100
+      )
+    : null
+  const successRate = t.requests
+    ? `${new Intl.NumberFormat("es-BO", { maximumFractionDigits: 1 }).format((t.successes / t.requests) * 100)}%`
+    : "—"
+  const metrics = [
+    {
+      label: "Solicitudes",
+      value: usageNumber(t.requests),
+      hint: "En el período",
+      values: counts,
+    },
+    {
+      label: "Éxito HTTP",
+      value: successRate,
+      hint: "Respuestas 2xx y 3xx",
+      values: buckets.map((bucket) =>
+        bucket.requests && bucket.successes != null
+          ? (bucket.successes / bucket.requests) * 100
+          : null
+      ),
+    },
+    {
+      label: "Errores",
+      value: usageNumber(errors),
+      hint: errorRate == null ? "Sin tráfico" : `${errorRate}% de solicitudes`,
+      values: errorCounts,
+    },
+    {
+      label: "Latencia p95",
+      value: usageMS(t.p95_ms),
+      hint: "Tiempo de respuesta",
+      values: p95,
+    },
+  ]
+  const keys = [...data.keys]
+    .sort((a, b) => b.requests - a.requests)
+    .slice(0, 3)
+  const endpoints = [...data.endpoints]
+    .sort((a, b) => b.requests - a.requests)
+    .slice(0, 3)
+  const largestKey = Math.max(1, ...keys.map((key) => key.requests))
+  const largestEndpoint = Math.max(
+    1,
+    ...endpoints.map((endpoint) => endpoint.requests)
+  )
+  const explore = (
+    <Link
+      to={requestsLink()}
+      className="rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      Explorar →
+    </Link>
+  )
+  const statusColors: Record<string, string> = {
+    ACCEPTED: "var(--success)",
+    REJECTED: "var(--destructive)",
+    OFFLINE: "var(--warning)",
+    OBSERVED: "var(--warning)",
+    PENDING: "var(--muted)",
+    SENDING: "var(--info)",
+    SENT: "var(--info)",
+    CANCELLED: "var(--muted)",
+  }
   return (
-    <div className="grid gap-6">
-      <div className="grid grid-cols-2 divide-x divide-y rounded-lg border sm:grid-cols-4 sm:divide-y-0">
-        {[
-          ["Solicitudes", usageNumber(t.requests), "Autenticadas con API key"],
-          [
-            "Respuestas exitosas",
-            t.requests
-              ? `${((100 * t.successes) / t.requests).toFixed(1)}%`
-              : "—",
-            "HTTP 2xx y 3xx",
-          ],
-          [
-            "Errores",
-            usageNumber(errors),
-            `${usageNumber(t.client_errors)} de cliente · ${usageNumber(t.server_errors)} de servidor`,
-          ],
-          [
-            "Latencia p95",
-            usageMS(t.p95_ms),
-            "El 95% respondió en este tiempo o menos",
-          ],
-        ].map(([label, value, hint]) => (
-          <div key={label} className="grid gap-2 p-5">
-            <p className="text-xs text-muted-foreground">{label}</p>
-            <p className="text-2xl font-medium tracking-tight tabular-nums md:text-3xl">
-              {value}
+    <div className="grid gap-4">
+      <section
+        aria-label="Métricas de actividad"
+        className="grid grid-cols-2 gap-3 xl:grid-cols-4"
+      >
+        {metrics.map((metric) => (
+          <div
+            key={metric.label}
+            className="min-w-0 rounded-xl border bg-card p-4"
+          >
+            <p className="text-xs text-muted-foreground">{metric.label}</p>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-2xl font-semibold tracking-tight tabular-nums">
+                {metric.value}
+              </p>
+              <div className="hidden sm:block">
+                <Sparkline values={metric.values} />
+              </div>
+            </div>
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              {metric.hint}
             </p>
-            <p className="text-[11px] text-muted-foreground">{hint}</p>
           </div>
         ))}
-      </div>
-      <section className="rounded-lg border" aria-label="Tráfico de la API">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
-          <div>
-            <h2 className="text-sm font-medium">Tráfico de solicitudes</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {range === "24h" ? "Por hora" : "Por día"} · Hora de Bolivia
-            </p>
-          </div>
-          <div className="flex gap-4 text-xs text-muted-foreground">
-            <span>
-              <span className="mr-1 inline-block size-2 rounded-sm bg-foreground" />
-              Solicitudes
-            </span>
-            <span>
-              <span className="mr-1 inline-block size-2 rounded-sm bg-destructive" />
-              Errores HTTP
-            </span>
-          </div>
-        </div>
-        <div className="px-4 pt-5 pb-3">
-          <svg
-            viewBox="0 0 900 190"
-            className="h-44 w-full"
-            role="img"
-            aria-label={`${usageNumber(t.requests)} solicitudes y ${usageNumber(errors)} errores en el período seleccionado`}
-          >
-            {[0, 1, 2, 3].map((i) => (
-              <line
-                key={i}
-                x1="0"
-                x2="900"
-                y1={10 + i * 55}
-                y2={10 + i * 55}
-                stroke="currentColor"
-                className="text-border"
-                strokeDasharray="3 5"
-              />
-            ))}
-            {buckets.map((b, i) => {
-              const width = 900 / buckets.length
-              const height = (b.requests / max) * 155
-              return (
-                <g key={b.at}>
-                  <title>
-                    {usageTime(b.at)} · {b.requests} solicitudes · {b.errors}{" "}
-                    errores
-                  </title>
-                  <rect
-                    x={i * width + 2}
-                    y={170 - Math.max(1, height)}
-                    width={Math.max(1, width - 4)}
-                    height={Math.max(1, height)}
-                    rx="2"
-                    fill="currentColor"
-                    className={
-                      b.requests
-                        ? "text-foreground/80 hover:text-foreground"
-                        : "text-muted"
-                    }
-                  />
-                  <rect
-                    x={i * width + 2}
-                    y={170 - (b.errors / max) * 155}
-                    width={Math.max(1, width - 4)}
-                    height={(b.errors / max) * 155}
-                    rx="2"
-                    className="fill-destructive"
-                  />
-                </g>
-              )
-            })}
-          </svg>
-          <div className="flex justify-between px-1 text-[10px] text-muted-foreground">
-            <span>{usageTime(data.from)}</span>
-            <span>{usageTime(data.to)}</span>
-          </div>
-        </div>
-        {t.requests === 0 && (
-          <p className="border-t px-5 py-4 text-xs text-muted-foreground">
-            Todavía no hay solicitudes registradas en este período. Hacé una
-            consulta desde tu integración con una API key para ver su actividad.
-          </p>
-        )}
       </section>
-      <div className="grid gap-6 xl:grid-cols-2">
-        <section className="min-w-0 rounded-lg border">
-          <div className="flex items-center justify-between border-b p-4">
-            <h2 className="text-sm font-medium">Consumo por API key</h2>
-            <Link
-              className="text-xs text-muted-foreground hover:text-foreground"
-              to="/company/api-keys"
-            >
-              Administrar claves →
-            </Link>
-          </div>
-          <div className="divide-y">
-            {data.keys.map((key) => (
-              <div
+      <div className="grid gap-4 xl:grid-cols-2">
+        <ActivityChart
+          title="Solicitudes y errores"
+          description="Volumen de llamadas y fallos HTTP en el tiempo."
+          syncId={chartGroup}
+          selection={selection}
+          onSelectionChange={setSelectedInterval}
+          zoomable
+          times={times}
+          range={range}
+          series={[
+            { label: "Solicitudes", values: counts, color: "var(--primary)" },
+            {
+              label: "Errores",
+              values: errorCounts,
+              color: "var(--warning)",
+              dashed: true,
+            },
+          ]}
+          emptyMessage={
+            t.requests ? undefined : "Sin solicitudes en este período"
+          }
+        />
+        <ActivityChart
+          title="Tiempo de respuesta"
+          description={
+            p95.filter((value) => value != null).length === 1
+              ? "Hay mediciones en un solo intervalo de este período."
+              : "Velocidad habitual y tiempos de las llamadas más lentas."
+          }
+          syncId={chartGroup}
+          selection={selection}
+          times={times}
+          range={range}
+          unit="ms"
+          series={[
+            { label: "p50", values: p50, color: "var(--muted)", dashed: true },
+            { label: "p95", values: p95, color: "var(--primary)" },
+          ]}
+        />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="API keys con más actividad" action={explore}>
+          <ul className="px-4 pb-3">
+            {keys.map((key, index) => (
+              <li
                 key={key.id}
-                className="flex items-center justify-between gap-4 px-4 py-3"
+                className="relative border-b border-border/50 last:border-0"
               >
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">
-                    {key.name}{" "}
+                <Link
+                  className="flex min-h-12 items-center gap-3 rounded py-3 text-xs outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
+                  to={requestsLink({ key: key.id })}
+                >
+                  <span className="w-3 text-muted-foreground">{index + 1}</span>
+                  <span className="min-w-0 flex-1 truncate font-medium">
+                    {key.name}
                     {!key.active && (
-                      <span className="text-xs font-normal text-muted-foreground">
-                        Revocada
+                      <span className="ml-2 font-normal text-muted-foreground">
+                        revocada
                       </span>
                     )}
-                  </p>
-                  <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
-                    {key.prefix}…
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm tabular-nums">
+                  </span>
+                  <span className="tabular-nums">
                     {usageNumber(key.requests)}{" "}
-                    <span className="text-xs text-muted-foreground">
-                      solicitudes
-                    </span>
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {usageNumber(key.errors)} errores
-                  </p>
-                </div>
-              </div>
+                    <span className="text-muted-foreground">solicitudes</span>
+                  </span>
+                </Link>
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 left-6 h-px bg-primary/30"
+                  style={{ width: `${(key.requests / largestKey) * 80}%` }}
+                />
+              </li>
             ))}
-            {!data.keys.length && (
-              <p className="p-5 text-xs text-muted-foreground">
-                Creá una API key para conectar tu integración.
-              </p>
-            )}
-          </div>
-        </section>
-        <section className="min-w-0 rounded-lg border">
-          <div className="border-b p-4">
-            <h2 className="text-sm font-medium">Endpoints más utilizados</h2>
-          </div>
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Endpoint</TableHead>
-                  <TableHead className="text-right">Llamadas</TableHead>
-                  <TableHead className="text-right">p95</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.endpoints.map((endpoint) => (
-                  <TableRow key={`${endpoint.method} ${endpoint.route}`}>
-                    <TableCell>
-                      <p className="font-mono text-[11px]">
-                        <span className="mr-2 text-muted-foreground">
-                          {endpoint.method}
-                        </span>
-                        {endpoint.route}
-                      </p>
-                      <p className="mt-1 text-[10px] text-muted-foreground">
-                        {usageNumber(endpoint.errors)} errores
-                      </p>
-                    </TableCell>
-                    <TableCell className="text-right text-xs tabular-nums">
-                      {usageNumber(endpoint.requests)}
-                    </TableCell>
-                    <TableCell className="text-right text-xs tabular-nums">
-                      {usageMS(endpoint.p95_ms)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            {!data.endpoints.length && (
-              <p className="p-5 text-xs text-muted-foreground">
-                Los endpoints aparecerán con las primeras solicitudes.
-              </p>
-            )}
-          </div>
-        </section>
+          </ul>
+          {!keys.length && (
+            <p className="px-4 pt-3 pb-6 text-xs text-muted-foreground">
+              Sin claves registradas.{" "}
+              <Link className="underline" to="/company/api-keys">
+                Crear API key
+              </Link>
+            </p>
+          )}
+        </Panel>
+        <Panel title="Endpoints más utilizados" action={explore}>
+          <ul className="px-4 pb-3">
+            {endpoints.map((endpoint, index) => (
+              <li
+                key={`${endpoint.method} ${endpoint.route}`}
+                className="relative border-b border-border/50 last:border-0"
+              >
+                <Link
+                  className="flex min-h-12 items-center gap-3 rounded py-3 text-xs outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
+                  to={requestsLink({
+                    method: endpoint.method,
+                    q: endpoint.route,
+                  })}
+                >
+                  <span className="w-3 text-muted-foreground">{index + 1}</span>
+                  <span className="shrink-0 text-[10px] text-muted-foreground">
+                    {endpoint.method}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {endpoint.route}
+                  </span>
+                  <span className="tabular-nums">
+                    {usageNumber(endpoint.requests)}
+                  </span>
+                </Link>
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 left-6 h-px bg-primary/30"
+                  style={{
+                    width: `${(endpoint.requests / largestEndpoint) * 80}%`,
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+          {!endpoints.length && (
+            <p className="px-4 pt-3 pb-6 text-xs text-muted-foreground">
+              Sin solicitudes en este período.
+            </p>
+          )}
+        </Panel>
       </div>
-      <p className="text-[11px] leading-relaxed text-muted-foreground">
-        Las métricas cuentan peticiones HTTP realizadas con API keys. Una
-        respuesta HTTP exitosa no equivale a una factura aceptada por el SIAT.{" "}
-        {data.recorded_since
-          ? `Historial disponible desde ${usageTime(data.recorded_since)} (Bolivia).`
-          : "El historial comienza con las primeras llamadas después de activar el monitoreo."}
-      </p>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="Respuestas HTTP">
+          <Distribution
+            label="Solicitudes"
+            empty="Sin respuestas registradas en este período."
+            items={[
+              {
+                label: "Correctas · 2xx y 3xx",
+                value: t.successes,
+                color: "var(--success)",
+              },
+              {
+                label: "Errores de cliente · 4xx",
+                value: t.client_errors,
+                color: "var(--warning)",
+              },
+              {
+                label: "Errores de servidor · 5xx",
+                value: t.server_errors,
+                color: "var(--destructive)",
+              },
+              {
+                label: "Otras respuestas",
+                value: Math.max(0, t.requests - t.successes - errors),
+                color: "var(--muted)",
+              },
+            ]}
+          />
+        </Panel>
+        <Panel
+          title="Estado de facturas"
+          label="Resumen de facturación"
+          action={
+            <Link
+              to="/invoices"
+              className="rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Ver facturas →
+            </Link>
+          }
+        >
+          <p className="px-4 text-[10px] text-muted-foreground">
+            Toda la empresa · estado actual
+          </p>
+          {data.invoice_statuses ? (
+            <Distribution
+              label="Facturas"
+              empty="Esta empresa todavía no tiene facturas."
+              items={data.invoice_statuses.map((item) => ({
+                label: INVOICE_STATUS_LABELS[item.status] ?? item.status,
+                value: item.count,
+                color: statusColors[item.status] ?? "var(--muted)",
+                to: `/invoices?status=${encodeURIComponent(item.status)}`,
+              }))}
+            />
+          ) : (
+            <p className="px-4 py-5 text-xs text-muted-foreground">
+              El resumen fiscal no está disponible en esta versión de la API.
+            </p>
+          )}
+        </Panel>
+      </div>
+      <details className="text-[11px] text-muted-foreground">
+        <summary className="w-fit cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          Sobre estas métricas
+        </summary>
+        <p className="mt-2 max-w-3xl leading-relaxed">
+          Las métricas cuentan peticiones HTTP realizadas con API keys. Una
+          respuesta HTTP exitosa no equivale a una factura aceptada por el SIAT.
+          La latencia p50 es la mediana; el 95% de las solicitudes responde en
+          el tiempo p95 o menos. Los gráficos usan hora de Bolivia. El estado
+          fiscal incluye todas las facturas de la empresa y no cambia con el
+          período ni la API key seleccionados.{" "}
+          {data.recorded_since &&
+            `Historial disponible desde ${usageTime(data.recorded_since)}.`}
+        </p>
+      </details>
     </div>
   )
 }

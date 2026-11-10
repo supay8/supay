@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router-dom"
 import {
   Activity,
   ArrowDownToLine,
-  ArrowUpRight,
+  SlidersHorizontal,
   RefreshCw,
 } from "lucide-react"
 import { useDashboardHost } from "../host-context"
@@ -13,11 +13,15 @@ import type { APIRequest, APIUsageParams } from "../lib/types"
 import { usageMS, usageNumber, usageTime, usageBytes } from "../lib/api-usage"
 import { exportAuditCsv } from "../lib/operation-audit"
 import { APIOverview, APIIdentity } from "../components/api-monitor"
-import { DashboardHomePage } from "./dashboard-home-page"
 import { APIResources } from "./api-resources"
 import { PageHeader, QueryErrorState } from "../components/shared/page-parts"
 import { Button } from "../components/ui/button"
 import { Input } from "../components/ui/input"
+import {
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+} from "../components/ui/popover"
 import { Skeleton } from "../components/ui/skeleton"
 import {
   Sheet,
@@ -135,17 +139,88 @@ export function APIPage() {
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-10">
       <PageHeader
         title="Actividad"
-        description={`Facturación, consumo y solicitudes de ${activeCompany?.company.business_name ?? "esta empresa"}, en un solo lugar.`}
+        description="Solicitudes, rendimiento y resultados fiscales."
         actions={
-          <Button
-            nativeButton={false}
-            variant="outline"
-            size="sm"
-            render={<Link to="/company/api-keys" />}
-          >
-            <span>Administrar API keys</span>
-            <ArrowUpRight className="size-3.5" />
-          </Button>
+          view !== "resources" ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                className={selectClass}
+                aria-label="Período de consumo"
+                value={range}
+                onChange={(e) => change("range", e.target.value)}
+              >
+                <option value="24h">Últimas 24 horas</option>
+                <option value="7d">Últimos 7 días</option>
+                <option value="30d">Últimos 30 días</option>
+              </select>
+              <Popover>
+                <PopoverTrigger
+                  render={
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      aria-label="Filtrar actividad"
+                      className="relative h-9 w-9"
+                    />
+                  }
+                >
+                  <SlidersHorizontal className="size-4" />
+                  {key && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-1 top-1 size-1.5 rounded-full bg-primary"
+                    />
+                  )}
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-72">
+                  <p className="text-xs font-medium">API key</p>
+                  <select
+                    className={`${selectClass} max-w-64`}
+                    aria-label="API key de consumo"
+                    value={key}
+                    onChange={(e) => change("key", e.target.value)}
+                  >
+                    <option value="">Todas las API keys</option>
+                    {key && !keys.data?.some((k) => k.id === key) && (
+                      <option value={key}>Clave seleccionada</option>
+                    )}
+                    {keys.data?.map((k) => (
+                      <option key={k.id} value={k.id}>
+                        {k.name}
+                        {!k.is_active ? " · Revocada" : ""}
+                      </option>
+                    ))}
+                  </select>
+
+                  {key && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => change("key", "")}
+                    >
+                      Quitar filtro
+                    </Button>
+                  )}
+                </PopoverContent>
+              </Popover>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Actualizar métricas API"
+                disabled={
+                  overview.isFetching || requests.isFetching || unsupported
+                }
+                onClick={() => {
+                  void overview.refetch()
+                  if (view === "requests") void requests.refetch()
+                }}
+              >
+                <RefreshCw
+                  className={`size-3.5 ${overview.isFetching || requests.isFetching ? "animate-spin" : ""}`}
+                />
+              </Button>
+            </div>
+          ) : undefined
         }
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -170,63 +245,8 @@ export function APIPage() {
           ))}
         </nav>
       </div>
-      {view !== "resources" && (
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            className={selectClass}
-            aria-label="Período de consumo"
-            value={range}
-            onChange={(e) => change("range", e.target.value)}
-          >
-            <option value="24h">Últimas 24 horas</option>
-            <option value="7d">Últimos 7 días</option>
-            <option value="30d">Últimos 30 días</option>
-          </select>
-          <select
-            className={`${selectClass} max-w-64`}
-            aria-label="API key de consumo"
-            value={key}
-            onChange={(e) => change("key", e.target.value)}
-          >
-            <option value="">Todas las API keys</option>
-            {key && !keys.data?.some((k) => k.id === key) && (
-              <option value={key}>Clave seleccionada</option>
-            )}
-            {keys.data?.map((k) => (
-              <option key={k.id} value={k.id}>
-                {k.name}
-                {!k.is_active ? " · Revocada" : ""}
-              </option>
-            ))}
-          </select>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label="Actualizar métricas API"
-            disabled={overview.isFetching || requests.isFetching || unsupported}
-            onClick={() => {
-              void overview.refetch()
-              if (view === "requests") void requests.refetch()
-            }}
-          >
-            <RefreshCw
-              className={`size-3.5 ${overview.isFetching || requests.isFetching ? "animate-spin" : ""}`}
-            />
-            <span className="hidden sm:inline">Actualizar</span>
-          </Button>
-          <span className="ml-auto text-[10px] text-muted-foreground">
-            Actualización cada 30 s · Bolivia
-          </span>
-        </div>
-      )}
       {keys.isError && view !== "resources" && (
         <QueryErrorState error={keys.error} onRetry={() => keys.refetch()} />
-      )}
-      {view === "overview" && <DashboardHomePage embedded />}
-      {view === "overview" && (
-        <h2 className="text-sm font-semibold">
-          Actividad de la API en el período seleccionado
-        </h2>
       )}
       {view === "overview" &&
         (unsupported ? (
@@ -246,7 +266,11 @@ export function APIPage() {
             onRetry={() => overview.refetch()}
           />
         ) : (
-          <APIOverview data={overview.data} range={range!} />
+          <APIOverview
+            key={`${range}:${key}`}
+            data={overview.data}
+            range={range!}
+          />
         ))}
       {view === "resources" && <APIResources companyId={companyId} />}
       {view === "requests" && (

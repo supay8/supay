@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "react-router-dom"
+import { useNavigate } from "react-router-dom"
 import { useDashboardHost } from "../../host-context"
 import { useAuth } from "../../auth-context"
 import { Bell, FileX2 } from "lucide-react"
@@ -8,8 +8,6 @@ import { useDashboardExtensions } from "../../dashboard-context"
 import { formatDateTime } from "../../lib/format"
 import { NavigationSearch } from "./navigation-search"
 import { SidebarUserMenu } from "./user-menu"
-import { SupayIcon } from "../logo"
-import { useTheme } from "../theme-provider"
 import { WorkspaceSwitcher } from "./workspace-switcher"
 import { OrganizationSwitcher } from "../../components/layout/organization-switcher"
 import { Badge } from "../../components/ui/badge"
@@ -165,7 +163,6 @@ export function AppHeader({
 }) {
   const { slots } = useDashboardExtensions()
   const { activeCompany } = useAuth()
-  const { theme } = useTheme()
   const environment = activeCompany?.company.ambiente
   const sandbox = activeCompany?.company.sandbox
 
@@ -186,10 +183,9 @@ export function AppHeader({
       : "Operación real conectada al ambiente de pruebas del SIN."
 
   return (
-    <header className="sticky top-0 z-30 flex min-h-15 w-full flex-wrap items-center justify-between gap-3 border-b bg-card px-4 py-3 md:h-15 md:flex-nowrap md:py-0 lg:px-6">
+    <header className="sticky top-0 z-30 flex min-h-15 w-full items-center justify-between gap-3 border-b bg-card px-4 py-3 md:h-15 md:py-0 lg:px-6">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:gap-3">
         <SidebarTrigger className="text-muted-foreground hover:text-foreground" />
-       
         <SidebarUserMenu compact showName align="start" />
         {scope === "company" ? (
           <>
@@ -201,9 +197,7 @@ export function AppHeader({
           </>
         ) : null}
       </div>
-      <div
-        className={`flex shrink-0 items-center justify-end gap-2 sm:gap-3 ${scope === "company" ? "w-full md:w-auto" : "w-auto"}`}
-      >
+      <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-3">
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {scope === "company" && environment && (
             <div

@@ -46,6 +46,8 @@ export default defineConfig(({ command }) => ({
   },
 
   optimizeDeps: {
+    // Scan lazy dashboard routes in the linked package before serving pages.
+    entries: ["index.html", "../packages/dashboard/src/**/*.{ts,tsx}"],
     exclude: ["@supay/dashboard"],
   },
 }))

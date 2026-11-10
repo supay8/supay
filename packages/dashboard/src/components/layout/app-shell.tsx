@@ -2,7 +2,7 @@ import type { CSSProperties } from "react"
 import { ArrowLeft } from "lucide-react"
 import { Link, useLocation, Outlet } from "react-router-dom"
 
-import { useDashboardExtensions } from "../../dashboard-context"
+import { useSidebarNavigation } from "../../hooks/use-sidebar-navigation"
 import { AppHeader } from "./header"
 import { FeedbackProvider } from "../feedback/feedback-provider"
 import {
@@ -21,12 +21,7 @@ import {
   useSidebar,
 } from "../ui/sidebar"
 import { useAuth } from "../../auth-context"
-import {
-  ACCOUNT_NAV_SECTIONS,
-  SETTINGS_SECTIONS,
-  findSettingsSection,
-  isNavItemActive,
-} from "../../lib/nav-config"
+import { isNavItemActive } from "../../lib/nav-config"
 import type { NavSection } from "../../lib/nav-config"
 
 function NavigationItems({
@@ -71,95 +66,48 @@ function NavigationItems({
 }
 
 function ContextNavigation({ scope }: { scope: "account" | "company" }) {
-  const { pathname } = useLocation()
-  const { navSections, slots } = useDashboardExtensions()
+  const navigation = useSidebarNavigation(scope)
   const { isMobile, setOpenMobile } = useSidebar()
-  const settings =
-    !!findSettingsSection(pathname) &&
-    navSections.some((section) =>
-      section.items.some((item) => item.to === "/company")
-    )
-  const sections =
-    scope === "account"
-      ? ACCOUNT_NAV_SECTIONS
-      : navSections
-          .map((section) => ({
-            ...section,
-            items: section.items.filter((item) => item.to !== "/company"),
-          }))
-          .filter((section) => section.items.length > 0)
   return (
     <Sidebar collapsible="icon" className="top-15 h-[calc(100svh-3.75rem)]">
-      {scope === "company" && (
+      {navigation.back && (
         <SidebarHeader className="border-b border-sidebar-border px-3 py-3">
           <SidebarMenuButton
             render={
               <Link
-                to="/companies"
+                to={navigation.back.to}
                 onClick={() => {
                   if (isMobile) setOpenMobile(false)
                 }}
               />
             }
-            tooltip="Mi cuenta"
+            tooltip={navigation.back.label}
             className="text-muted-foreground"
           >
             <ArrowLeft aria-hidden="true" />
-            <span>Mi cuenta</span>
+            <span>{navigation.back.label}</span>
           </SidebarMenuButton>
         </SidebarHeader>
       )}
       <SidebarContent className="gap-3 px-2 py-3 group-data-[collapsible=icon]:px-0">
         <nav
-          aria-label={
-            scope === "account"
-              ? "Navegación de cuenta"
-              : "Navegación de empresa"
-          }
+          key={navigation.context}
+          aria-label={navigation.label}
+          className="sidebar-context-enter"
+          data-context={navigation.context}
         >
-          {sections.map((section) => (
+          {navigation.sections.map((section) => (
             <SidebarGroup key={section.label} className="mb-2">
               <SidebarGroupLabel className="mb-1 px-3 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
                 {section.label}
               </SidebarGroupLabel>
               <SidebarGroupContent>
-                <NavigationItems
-                  section={section}
-                  exact={scope === "account"}
-                />
+                <NavigationItems section={section} exact={navigation.exact} />
               </SidebarGroupContent>
             </SidebarGroup>
           ))}
         </nav>
-        {scope === "company" && (
-          <details
-            open={settings && pathname !== "/company/api-keys"}
-            className="group-data-[collapsible=icon]:hidden"
-          >
-            <summary className="mx-2 cursor-pointer rounded-md px-3 py-2 text-[13px] text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
-              Configuración de empresa
-            </summary>
-            <nav aria-label="Configuración de empresa" className="mt-2">
-              {SETTINGS_SECTIONS.map((section) => ({
-                ...section,
-                items: section.items.filter(
-                  (item) => item.to !== "/company/api-keys"
-                ),
-              })).map((section) => (
-                <SidebarGroup key={section.label}>
-                  <SidebarGroupLabel className="text-[10px] uppercase">
-                    {section.label}
-                  </SidebarGroupLabel>
-                  <SidebarGroupContent>
-                    <NavigationItems section={section} exact />
-                  </SidebarGroupContent>
-                </SidebarGroup>
-              ))}
-            </nav>
-          </details>
-        )}
       </SidebarContent>
-    
       <SidebarRail />
     </Sidebar>
   )
@@ -193,7 +141,7 @@ export function AppShell({
               tabIndex={-1}
               className="min-w-0 flex-1 p-4 outline-none sm:p-6"
             >
-              <div className="mx-auto w-full max-w-[1600px] [&>div]:mx-0 [&>div]:w-full">
+              <div className="mx-auto w-full max-w-7xl [&>div]:mx-auto [&>div]:w-full">
                 <Outlet
                   key={
                     scope === "company" ? activeCompany?.company.id : "account"

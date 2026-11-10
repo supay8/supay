@@ -38,9 +38,14 @@ type APIUsageTotals struct {
 	ResponseBytes int64    `json:"responseBytes"`
 }
 type APIUsageBucket struct {
-	At       time.Time `json:"at"`
-	Requests int64     `json:"requests"`
-	Errors   int64     `json:"errors"`
+	At           time.Time `json:"at"`
+	Requests     int64     `json:"requests"`
+	Errors       int64     `json:"errors"`
+	Successes    int64     `json:"successes"`
+	ClientErrors int64     `json:"clientErrors"`
+	ServerErrors int64     `json:"serverErrors"`
+	P50MS        *float64  `json:"p50Ms" gorm:"column:p50_ms"`
+	P95MS        *float64  `json:"p95Ms" gorm:"column:p95_ms"`
 }
 type APIKeyUsage struct {
 	ID         string     `json:"id"`
@@ -58,12 +63,21 @@ type APIEndpointUsage struct {
 	Errors   int64    `json:"errors"`
 	P95MS    *float64 `json:"p95Ms" gorm:"column:p95_ms"`
 }
+
+// InvoiceStatusCount is a current company-wide snapshot, independent of API
+// time/key filters. Fiscal acceptance is never inferred from an HTTP response.
+type InvoiceStatusCount struct {
+	Status InvoiceStatus `json:"status"`
+	Count  int64         `json:"count"`
+}
+
 type APIUsageOverview struct {
-	From          time.Time          `json:"from"`
-	To            time.Time          `json:"to"`
-	RecordedSince *time.Time         `json:"recordedSince"`
-	Totals        APIUsageTotals     `json:"totals"`
-	Series        []APIUsageBucket   `json:"series"`
-	Keys          []APIKeyUsage      `json:"keys"`
-	Endpoints     []APIEndpointUsage `json:"endpoints"`
+	From            time.Time            `json:"from"`
+	To              time.Time            `json:"to"`
+	RecordedSince   *time.Time           `json:"recordedSince"`
+	Totals          APIUsageTotals       `json:"totals"`
+	Series          []APIUsageBucket     `json:"series"`
+	Keys            []APIKeyUsage        `json:"keys"`
+	Endpoints       []APIEndpointUsage   `json:"endpoints"`
+	InvoiceStatuses []InvoiceStatusCount `json:"invoiceStatuses"`
 }

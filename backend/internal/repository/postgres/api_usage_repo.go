@@ -25,7 +25,7 @@ func usageQuery(db *gorm.DB, company string, f domain.APIUsageFilter) *gorm.DB {
 	return q
 }
 func (r *PostgresAPIUsageRepository) GetAPIUsage(ctx context.Context, company string, f domain.APIUsageFilter) (*domain.APIUsageOverview, error) {
-	out := &domain.APIUsageOverview{From: f.From, To: f.To, Series: []domain.APIUsageBucket{}, Keys: []domain.APIKeyUsage{}, Endpoints: []domain.APIEndpointUsage{}}
+	out := &domain.APIUsageOverview{From: f.From, To: f.To, Series: []domain.APIUsageBucket{}, Keys: []domain.APIKeyUsage{}, Endpoints: []domain.APIEndpointUsage{}, InvoiceStatuses: []domain.InvoiceStatusCount{}}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var since struct{ At *time.Time }
 		if err := tx.Table("api_requests").Select("min(requested_at) AS at").Where("tenant_id=?", company).Scan(&since).Error; err != nil {
@@ -45,11 +45,20 @@ func (r *PostgresAPIUsageRepository) GetAPIUsage(ctx context.Context, company st
 		}
 		// Truncate in Bolivia, then return an absolute timestamp for the UI.
 		group := "date_trunc('" + bucket + "', r.requested_at AT TIME ZONE 'America/La_Paz') AT TIME ZONE 'America/La_Paz'"
-		if err := q().Select(group + " AS at, count(*) requests, count(*) FILTER(WHERE status>=400) errors").Group(group).Order("at").Scan(&out.Series).Error; err != nil {
+		if err := q().Select(group + ` AS at, count(*) requests, count(*) FILTER(WHERE status>=400) errors,
+ count(*) FILTER(WHERE status BETWEEN 200 AND 399) successes,
+ count(*) FILTER(WHERE status BETWEEN 400 AND 499) client_errors,
+ count(*) FILTER(WHERE status>=500) server_errors,
+ percentile_cont(0.5) WITHIN GROUP(ORDER BY duration_ms) p50_ms,
+ percentile_cont(0.95) WITHIN GROUP(ORDER BY duration_ms) p95_ms`).Group(group).Order("at").Scan(&out.Series).Error; err != nil {
 			return err
 		}
 		if err := q().Select(`method,route,count(*) requests,count(*) FILTER(WHERE status>=400) errors,
  percentile_cont(0.95) WITHIN GROUP(ORDER BY duration_ms) p95_ms`).Group("method,route").Order("requests DESC,method,route").Limit(10).Scan(&out.Endpoints).Error; err != nil {
+			return err
+		}
+		// One grouped query replaces per-status invoice-list/count requests.
+		if err := tx.Table("invoices").Select("status, count(*) AS count").Where("tenant_id = ?", company).Group("status").Order("status").Scan(&out.InvoiceStatuses).Error; err != nil {
 			return err
 		}
 		keys := tx.Table("api_keys k").Select(`k.id,k.name,k.key_prefix prefix,k.is_active active,count(r.id) requests,

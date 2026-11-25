@@ -132,7 +132,8 @@ type SectorProfile struct {
 	DetallePar bool `json:"detalle_par,omitempty"`
 	// Soportado indica cobertura técnica del constructor y sus campos. No
 	// significa homologación ni habilitación tributaria de una empresa.
-	Soportado bool `json:"soportado"`
+	Soportado    bool `json:"soportado"`
+	Experimental bool `json:"experimental"`
 	// MontoSujetoIvaCero marca los sectores donde montoTotalSujetoIva se envía
 	// en 0 (tasa cero); en el resto viaja igual al monto total.
 	MontoSujetoIvaCero bool `json:"-"`
@@ -209,6 +210,7 @@ func init() {
 		}
 
 		p.Facade = facadeSelectorFor(p.Fachada)
+		p.Experimental = !EsSectorMVP(p.Codigo, p.Layout)
 		sectorRegistry.entries[key] = p
 		if _, exists := registroSectores[p.Codigo]; !exists {
 			registroSectores[p.Codigo] = p

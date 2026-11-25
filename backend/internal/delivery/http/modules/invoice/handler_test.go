@@ -192,7 +192,7 @@ func TestSectoresExponeSoportadoYEtiquetas(t *testing.T) {
 	}
 	for _, s := range sectores {
 		estadoEsperado := "experimental"
-		if s.Soportado {
+		if s.Soportado && !s.Experimental {
 			estadoEsperado = "soportado"
 		}
 		if s.Estado != estadoEsperado {

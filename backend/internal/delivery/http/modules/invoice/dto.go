@@ -209,6 +209,7 @@ type sectorCampoDTO struct {
 
 // sectorDTO es la representación de un perfil de documento-sector.
 type sectorDTO struct {
+	Experimental       bool   `json:"experimental"`
 	Codigo             int    `json:"codigo"`
 	Nombre             string `json:"nombre"`
 	Estado             string `json:"estado"`

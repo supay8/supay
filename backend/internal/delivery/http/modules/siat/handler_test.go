@@ -619,44 +619,6 @@ func TestValidarMasiva(t *testing.T) {
 	}
 }
 
-func TestEnviarCompras(t *testing.T) {
-	svc := &mockSiatService{
-		enviarComprasFunc: func(ctx context.Context, companyID, posID string, body usecase.ComprasInput) (*usecase.ComprasResultado, error) {
-			if companyID != "comp-1" {
-				t.Fatalf("tenant=%q, se esperaba comp-1 desde contexto", companyID)
-			}
-			if posID != "pos-1" {
-				t.Fatalf("pos=%q, se esperaba pos-1", posID)
-			}
-			comp := &domain.Company{ID: "comp-1"}
-			pos := &domain.PointOfSale{ID: "pos-1"}
-			return &usecase.ComprasResultado{
-				Company:     comp,
-				PointOfSale: pos,
-				Response:    &ports.FiscalPurchaseResult{Transaccion: true, CodigoRecepcion: "RCPT-123"},
-			}, nil
-		},
-	}
-	h := newHandler(svc, nil)
-	r := newTestRouter(h)
-
-	body := `{"descripcion":"Compras del periodo","gestion":2026,"periodo":9}`
-	req := httptest.NewRequest(http.MethodPost, "/siat/compras/pos-1", strings.NewReader(body))
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status=%d, se esperaba 200", rec.Code)
-	}
-	var resp map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("JSON inválido: %v", err)
-	}
-	if responseObjectID(resp, "company") != "comp-1" {
-		t.Errorf("company=%v", resp["company"])
-	}
-}
-
 func TestFirmarFactura(t *testing.T) {
 	svc := &mockSiatService{
 		firmarFacturaFunc: func(ctx context.Context, companyID, posID string, body usecase.FirmaInput) (*usecase.FirmaResultado, error) {
@@ -933,7 +895,6 @@ func TestSiatRequiresAuthenticatedTenant(t *testing.T) {
 		{http.MethodPost, "/siat/masiva/batch-1/validate", ""},
 		{http.MethodPost, "/siat/evento-significativo/pos-1", "{}"},
 		{http.MethodPost, "/siat/firma/pos-1", "{}"},
-		{http.MethodPost, "/siat/compras/pos-1", "{}"},
 		{http.MethodPost, "/siat/documento-ajuste/pos-1", "{}"},
 		{http.MethodPost, "/siat/setup/pos-1", ""},
 		{http.MethodPost, "/setup", `{"companyId":"comp-1","posId":"pos-1"}`},
@@ -969,7 +930,6 @@ func TestSiatRejectsForeignTenantAliases(t *testing.T) {
 		{http.MethodPost, "/siat/masiva/other-company/pos-1"},
 		{http.MethodPost, "/siat/evento-significativo/other-company/pos-1"},
 		{http.MethodPost, "/siat/firma/other-company/pos-1"},
-		{http.MethodPost, "/siat/compras/other-company/pos-1"},
 		{http.MethodPost, "/siat/documento-ajuste/other-company/pos-1"},
 		{http.MethodGet, "/catalogs/other-company"},
 		{http.MethodGet, "/catalogs/other-company/tipoMoneda"},
@@ -1140,7 +1100,6 @@ func TestSiatAcceptsMatchingTenantAliases(t *testing.T) {
 		{http.MethodPost, "/siat/masiva/comp-1/pos-1"},
 		{http.MethodPost, "/siat/evento-significativo/comp-1/pos-1"},
 		{http.MethodPost, "/siat/firma/comp-1/pos-1"},
-		{http.MethodPost, "/siat/compras/comp-1/pos-1"},
 		{http.MethodPost, "/siat/documento-ajuste/comp-1/pos-1"},
 		{http.MethodGet, "/catalogs/comp-1"},
 		{http.MethodGet, "/catalogs/comp-1/tipoMoneda"},

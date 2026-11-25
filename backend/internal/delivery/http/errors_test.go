@@ -13,7 +13,7 @@ import (
 	"github.com/brandsrx/supay/internal/models"
 	"github.com/brandsrx/supay/internal/ports"
 	"github.com/brandsrx/supay/internal/usecase"
-	goSiat "github.com/ron86i/go-siat/v2"
+	goSiat "github.com/supay8/go-siat"
 	"gorm.io/gorm"
 )
 

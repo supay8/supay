@@ -452,7 +452,8 @@ func (h *handler) sectores(w http.ResponseWriter, r *http.Request) {
 		dto := sectorDTO{
 			Codigo:             p.Codigo,
 			Nombre:             p.Nombre,
-			Estado:             estadoSectorBeta(p.Soportado),
+			Estado:             estadoSectorMVP(p),
+			Experimental:       p.Experimental,
 			TipoDocumento:      p.TipoDocumentoResuelto(0),
 			Operacion:          p.Operacion.String(),
 			Fachada:            p.Facade.String(),

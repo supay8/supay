@@ -6,8 +6,8 @@ import (
 	"fmt"
 
 	"github.com/brandsrx/supay/internal/domain/fiscal"
-	goSiat "github.com/ron86i/go-siat/v2"
-	"github.com/ron86i/go-siat/v2/pkg/models"
+	goSiat "github.com/supay8/go-siat"
+	"github.com/supay8/go-siat/pkg/models"
 )
 
 // cuisYaVigente detecta el mensaje 980 del SIAT ("EXISTE UN CUIS VIGENTE PARA

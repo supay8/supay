@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	goSiat "github.com/ron86i/go-siat/v2"
-	"github.com/ron86i/go-siat/v2/pkg/models"
+	goSiat "github.com/supay8/go-siat"
+	"github.com/supay8/go-siat/pkg/models"
 )
 
 // SincronizacionOp identifica una operación de sincronización de catálogos del SIAT.

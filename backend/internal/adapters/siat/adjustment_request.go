@@ -1,6 +1,6 @@
 package siat
 
-import "github.com/ron86i/go-siat/v2/pkg/models"
+import "github.com/supay8/go-siat/pkg/models"
 
 // go-siat v2.1.1 omits WithCodigoModalidad on adjustment lifecycle builders.
 // Infer the SDK's internal request type from its public wrapper to set the

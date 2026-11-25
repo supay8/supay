@@ -12,8 +12,8 @@ import (
 	"time"
 
 	fiscalsync "github.com/brandsrx/supay/internal/adapters/siat/sync"
-	goSiat "github.com/ron86i/go-siat/v2"
-	"github.com/ron86i/go-siat/v2/pkg/models"
+	goSiat "github.com/supay8/go-siat"
+	"github.com/supay8/go-siat/pkg/models"
 	"golang.org/x/crypto/pkcs12"
 	pkcs12Modern "software.sslmate.com/src/go-pkcs12"
 )
@@ -55,14 +55,6 @@ func NewService(cfg Config) (*Service, error) {
 		httpClient = &http.Client{Timeout: timeout}
 	}
 
-	// Copy the caller's client so this SDK compatibility shim stays local.
-	clientCopy := *httpClient
-	baseTransport := clientCopy.Transport
-	if baseTransport == nil {
-		baseTransport = http.DefaultTransport
-	}
-	clientCopy.Transport = eventQueryTransport{base: baseTransport}
-	httpClient = &clientCopy
 	sdk, err := goSiat.New(goSiat.Config{
 		Token:          cfg.Token,
 		Nit:            cfg.Nit,

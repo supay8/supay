@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	goSiat "github.com/ron86i/go-siat/v2"
+	goSiat "github.com/supay8/go-siat"
 )
 
 type sdkSectorCase struct {
@@ -27,7 +27,7 @@ type sdkSectorCase struct {
 // explicitly represented by our registry.
 func sdkCatalogCases(t *testing.T) []sdkSectorCase {
 	t.Helper()
-	cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/ron86i/go-siat/v2")
+	cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/supay8/go-siat")
 	modCacheBytes, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("localizar módulo go-siat: %v", err)

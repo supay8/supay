@@ -84,8 +84,8 @@ func TestRegistrarEventoSignificativo(t *testing.T) {
 		"<codigoAmbiente>2</codigoAmbiente>",
 		// Las fechas del evento deben viajar en hora local de Bolivia (UTC-4):
 		// 09:00Z -> 05:00-04:00 y 10:30Z -> 06:30-04:00.
-		"<fechaHoraInicioEvento>2026-08-14T05:00:00-04:00</fechaHoraInicioEvento>",
-		"<fechaHoraFinEvento>2026-08-14T06:30:00-04:00</fechaHoraFinEvento>",
+		"<fechaHoraInicioEvento>2026-08-14T05:00:00.000</fechaHoraInicioEvento>",
+		"<fechaHoraFinEvento>2026-08-14T06:30:00.000</fechaHoraFinEvento>",
 	} {
 		if !strings.Contains(gotBody, want) {
 			t.Errorf("el payload SOAP no contiene %q", want)
@@ -252,7 +252,7 @@ func TestSignificantEventDateOrderIsRejectedBySINNotLocally(t *testing.T) {
 	start := time.Date(2026, 11, 8, 16, 45, 0, 0, LaPaz)
 	end := time.Date(2026, 11, 8, 16, 35, 0, 0, LaPaz)
 	_, err := newTestService(t, server.URL).RegistrarEventoSignificativo(context.Background(), SolicitudEventoSignificativo{CodigoAmbiente: 2, CodigoSistema: "SYS-123", Nit: "1020304050", Cuis: "CUIS", Cufd: "CUFD", CufdEvento: "HISTORICAL", CodigoMotivoEvento: 5, Descripcion: "Prueba", FechaHoraInicioEvento: start, FechaHoraFinEvento: end})
-	if err == nil || !strings.Contains(err.Error(), "981") || !strings.Contains(body, "<fechaHoraInicioEvento>2026-11-08T16:45:00-04:00</fechaHoraInicioEvento>") || !strings.Contains(body, "<fechaHoraFinEvento>2026-11-08T16:35:00-04:00</fechaHoraFinEvento>") {
+	if err == nil || !strings.Contains(err.Error(), "981") || !strings.Contains(body, "<fechaHoraInicioEvento>2026-11-08T16:45:00.000</fechaHoraInicioEvento>") || !strings.Contains(body, "<fechaHoraFinEvento>2026-11-08T16:35:00.000</fechaHoraFinEvento>") {
 		t.Fatalf("the exact interval never reached SIN or its rejection was lost: body=%s err=%v", body, err)
 	}
 }

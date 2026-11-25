@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/brandsrx/supay/internal/adapters/siat/batch"
-	goSiat "github.com/ron86i/go-siat/v2"
-	"github.com/ron86i/go-siat/v2/pkg/models"
-	"github.com/ron86i/go-siat/v2/pkg/utils"
+	goSiat "github.com/supay8/go-siat"
+	"github.com/supay8/go-siat/pkg/models"
+	"github.com/supay8/go-siat/pkg/utils"
 )
 
 // ClienteFactura son los datos del comprador que requiere la cabecera de la

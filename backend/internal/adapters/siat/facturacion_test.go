@@ -24,8 +24,8 @@ import (
 	"testing"
 	"time"
 
-	goSiat "github.com/ron86i/go-siat/v2"
-	"github.com/ron86i/go-siat/v2/pkg/models"
+	goSiat "github.com/supay8/go-siat"
+	"github.com/supay8/go-siat/pkg/models"
 )
 
 func TestFacturacionReturnsSOAPFaultInsteadOfEmptyResult(t *testing.T) {
@@ -71,7 +71,7 @@ func TestExtraerResultadoFacturacionConservaDescripcionDelRechazo(t *testing.T) 
 			}))
 			defer server.Close()
 			svc := newTestService(t, server.URL)
-			resp, err := svc.sdk.CompraVenta().RecepcionFactura(t.Context(), models.RecepcionFactura{})
+			resp, err := svc.sdk.CompraVenta().RecepcionFactura(t.Context(), models.NewRecepcionFacturaBuilder().Build())
 			if err != nil {
 				t.Fatal(err)
 			}

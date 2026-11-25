@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/brandsrx/supay/internal/domain"
-	"github.com/ron86i/go-siat/v2/pkg/models"
+	"github.com/supay8/go-siat/pkg/models"
 )
 
 // SolicitudEventoSignificativo son los datos para registrar un evento
@@ -186,8 +186,7 @@ func (s *Service) FindSignificantEvent(ctx context.Context, req SolicitudEventoS
 	if SanitizeCufd(req.Cufd) == "" {
 		return nil, domain.NewConflictError("La consulta de eventos requiere el CUFD vigente del punto de venta")
 	}
-	ctx = withEventQueryCufd(ctx, req.Cufd)
-	request := models.NewConsultaEventoSignificativoBuilder().WithCodigoSucursal(req.CodigoSucursal).WithCodigoPuntoVenta(req.CodigoPuntoVenta).WithCuis(req.Cuis).WithFechaEvento(req.FechaHoraInicioEvento.In(LaPaz)).Build()
+	request := models.NewConsultaEventoSignificativoBuilder().WithCufd(SanitizeCufd(req.Cufd)).WithCodigoSucursal(req.CodigoSucursal).WithCodigoPuntoVenta(req.CodigoPuntoVenta).WithCuis(req.Cuis).WithFechaEvento(req.FechaHoraInicioEvento.In(LaPaz)).Build()
 	system := req.CodigoSistema
 	if system == "" {
 		system = s.CodigoSistema()

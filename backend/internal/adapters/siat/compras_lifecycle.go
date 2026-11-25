@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/brandsrx/supay/internal/ports"
-	"github.com/ron86i/go-siat/v2/pkg/models"
+	"github.com/supay8/go-siat/pkg/models"
 )
 
 func (s *Service) purchaseQuery(ctx context.Context, req *ports.FiscalPurchaseQuery) (context.Context, error) {

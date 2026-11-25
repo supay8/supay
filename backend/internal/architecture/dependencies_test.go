@@ -35,7 +35,7 @@ func TestCoreDependencyDirection(t *testing.T) {
 					}
 					continue
 				}
-				if strings.HasPrefix(imported, "gorm.io/") || strings.HasPrefix(imported, "github.com/ron86i/go-siat") {
+				if strings.HasPrefix(imported, "gorm.io/") || strings.HasPrefix(imported, "github.com/ron86i/go-siat") || strings.HasPrefix(imported, "github.com/supay8/go-siat") {
 					t.Errorf("%s imports infrastructure %s", path, imported)
 				}
 				if strings.HasPrefix(imported, module) {

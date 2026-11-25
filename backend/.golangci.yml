@@ -39,7 +39,7 @@ linters:
               desc: "El núcleo no conoce transportes de entrada."
             - pkg: gorm.io
               desc: "El núcleo no depende de GORM."
-            - pkg: github.com/ron86i/go-siat
+            - pkg: github.com/supay8/go-siat
               desc: "El SDK SIAT solo pertenece a adaptadores."
         delivery:
           files:

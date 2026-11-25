@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go"/>
   <img src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React"/>
   <img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL"/>
-  <img src="https://img.shields.io/badge/go--siat-v2.1.1-00ADD8?style=for-the-badge" alt="go-siat"/>
+  <img src="https://img.shields.io/badge/go--siat-v1.0.0-00ADD8?style=for-the-badge" alt="go-siat"/>
   <img src="https://img.shields.io/badge/License-SupayAPI%20v1.0-blue?style=for-the-badge" alt="SupayAPI License v1.0"/>
 </p>
 
@@ -125,9 +125,9 @@ flowchart LR
 
 ## 🚀 Características
 
-### 🔌 Integración SIAT (vía `go-siat` v2.1.1)
+### 🔌 Integración SIAT (vía `go-siat` v1.0.0)
 
-* ✅ **52 perfiles sectoriales** (51 códigos; el sector 24 expone dos layouts y los códigos 51–55 son experimentales) — 50 con builder y sector 33 vía XML externo (`archivo`/`hash`/`cuf`). Ver `GET /v1/invoices/sectors`
+* ✅ **Nueve documentos MVP**: compra-venta (1), alquiler (2), educación (11), servicios básicos (13), hoteles (16), hospitales/clínicas (17), nota crédito-débito (24, `nota_credito_debito`), exportación de servicios (28) y seguros (34). Los demás perfiles se identifican como experimentales. Ver `GET /v1/invoices/sectors`.
 * ✅ **CUIS/CUFD y catálogos automáticos** — renovación anticipada en segundo plano y recuperación antes de emitir, incluso tras un reinicio. CUIS según su vigencia; CUFD ~4h antes de vencer. [Funcionamiento y pruebas](./backend/docs/automatic-fiscal-renewal.md).
 * ✅ **Firma XAdES-BES** con P12 legacy y moderno (AES-256/PBES2), selección de cert por cadena y normalización DER
 * ✅ **CUF + XML + gzip + Base64 + hash** por `utils.CUF`/`CompressAndHash`
@@ -135,8 +135,10 @@ flowchart LR
 * ✅ **Verificación de NIT**, **anulación/reversión**, **consulta de estado SIAT**
 * ✅ **Rechazos clasificados** — `SIAT_REJECTED` con `details[]` (código y mensaje del SIN) e `invoiceId` cuando ya existe la factura; los códigos se registran sin PII para triage (`siat_rejection_feedback`)
 * ✅ **Auditoría fiscal** — lotes, contingencias y validaciones con códigos SIAT, mensajes, hashes y facturas asociadas; detalle por `batchId`/`eventId`
-* ✅ **Paquetes, masiva, compras y documento de ajuste** + validación y anulación de compras, eventos significativos, contexto de eventos y CAFC para contingencias
+* ✅ **Paquetes, documento de ajuste y contingencia** — se conserva el flujo fiscal existente. Emisión masiva queda fuera del alcance prioritario del MVP; se retiraron las rutas y la pantalla del registro de compras/RCV.
 * ✅ **Contingencia automática** + recuperación al restablecerse la conexión + certificados con alertas a 30/15/7 días y auto-transición a `EXPIRED`
+
+El backend consume `github.com/supay8/go-siat v1.0.0`. Esta actualización sustituye la dependencia e imports y conserva el flujo SIAT V2 existente. La versión del módulo Go es independiente de la versión del protocolo SIAT. Esta etapa no incorpora cambios de esquema ni migraciones SQL.
 
 ### 🔐 Autenticación y multi-tenancy
 
@@ -146,7 +148,7 @@ flowchart LR
 
 ### 🛠️ Backend
 
-* **Go 1.25** + **Chi v5** + **clean architecture** (`domain` → `usecase` → `adapters`/`delivery`)
+* **Go 1.26** + **Chi v5** + **clean architecture** (`domain` → `usecase` → `adapters`/`delivery`)
 * **PostgreSQL 16** + **golang-migrate** + **GORM** + **Pgx v5**
 * **River** (cola sobre PostgreSQL) — dispatcher outbox, workers con backoff, circuit breaker y rate limiting por tenant
 * **Módulos HTTP autónomos** (`internal/delivery/http/modules/*`) bajo contrato `Module` + rutas versionadas `/v1`
@@ -157,7 +159,7 @@ flowchart LR
 
 * **Vite 8 + React 19 + TypeScript 6 + React Router 7 + TanStack Query**
 * **Dashboard** como paquete reutilizable `@supay/dashboard` (`packages/dashboard`) — mismo núcleo para self-hosted y cloud
-* Páginas: dashboard, facturas (listar/emitir/anular con filtros), clientes, productos, empresa/sucursales/PDV/preferencias, sectores, catálogos, certificados, conexión SIAT, contingencia, lotes, compras, monitoreo de API, API keys y cuenta; navegación con búsqueda global
+* Páginas: dashboard, facturas (listar/emitir/anular con filtros), clientes, productos, empresa/sucursales/PDV/preferencias, sectores, catálogos, certificados, conexión SIAT, contingencia, lotes, monitoreo de API, API keys y cuenta; navegación con búsqueda global
 * UI con **shadcn + Tailwind 4 + Base UI**
 
 ### 🧪 Calidad y operación
@@ -206,7 +208,7 @@ supay/
 │   │   └── models/
 │   ├── docs/                        # contrato /v1, arquitectura, monitoreo y homologación
 │   ├── deploy/                      # observability + cloudrun
-│   ├── Dockerfile                   # multi-stage Go 1.25
+│   ├── Dockerfile                   # multi-stage Go 1.26
 │   └── go.mod
 │
 ├── frontend/                        # host Vite self-hosted (consume @supay/dashboard)
@@ -235,7 +237,7 @@ supay/
 
 ### Requisitos
 
-* **Go 1.25+**, **Node 22+** (Vite 8), **pnpm 11.9+**, **PostgreSQL 16** (o Docker), **Docker** opcional
+* **Go 1.26+**, **Node 22+** (Vite 8), **pnpm 11.9+**, **PostgreSQL 16** (o Docker), **Docker** opcional
 
 ### 1️⃣ Clonar
 
@@ -413,7 +415,7 @@ POST /v1/invoices/emit
 * `posId`, el snapshot de `customer` y `items` son obligatorios. Cada ítem incluye `sku`, `description`, `codigoProductoSin`, `unidadMedida`, `quantity` y `price`; `codigoActividad` puede omitirse si la empresa tiene actividad principal configurada.
 * `invoiceType` por defecto `sale`; `sector` por defecto `auto`; `data` y `items[].data` llevan los campos sectoriales validados contra el perfil. Los cuerpos usan `camelCase`.
 * Opciones: `layout` (sector 24), `referenceInvoiceId` (ajustes 24/29/47/48), `payment` y `total` (sector 30).
-* `GET /v1/invoices/sectors` expone los 52 perfiles con `estado` (`soportado`/`experimental`), `emisionIndividual`/`emisionMasiva` y el esquema de `data` (tipo, obligatoriedad, etiqueta). Los códigos 51–55 son experimentales. La marca es cobertura técnica, no homologación.
+* `GET /v1/invoices/sectors` expone los 52 perfiles con `estado` (`soportado`/`experimental`), `emisionIndividual`/`emisionMasiva` y el esquema de `data` (tipo, obligatoriedad, etiqueta). Los perfiles fuera de los nueve documentos MVP son experimentales. La marca es cobertura técnica, no homologación.
 * El sector 30 solo se emite por `POST /v1/siat/bulk/{posId}`.
 
 ### Endpoints principales
@@ -433,8 +435,6 @@ POST /v1/invoices/emit
 | `GET` | `/v1/siat/events/{posId}/context` | Contexto de evento y CUFD para homologación |
 | `POST` | `/v1/siat/sign/{posId}` | Firma de una factura existente |
 | `POST` | `/v1/siat/packages/{posId}` / `/bulk/{posId}` | Paquetes y masiva (con `/validate`) |
-| `POST` | `/v1/siat/purchases/{posId}` / `/adjustments/{posId}` | Compras y documento de ajuste |
-| `POST` | `/v1/siat/purchases/{posId}/validate` / `/annul` | Validación y anulación de compras |
 | `GET` | `/v1/siat/batches` / `/batches/{batchId}` | Auditoría de lotes y detalle |
 | `GET` | `/v1/siat/contingencies` / `/contingencies/{eventId}` | Auditoría de contingencias y detalle |
 | `GET` | `/v1/api/usage` / `/v1/api/requests` | Consumo y solicitudes de las API keys |
@@ -570,7 +570,7 @@ git push origin feature/nueva-funcionalidad
 |---|---|---|---|
 | ![Go](https://skillicons.dev/icons?i=go) ![Chi](https://img.shields.io/badge/Chi-v5-00ADD8) | ![Postgres](https://skillicons.dev/icons?i=postgres) | ![Docker](https://skillicons.dev/icons?i=docker) ![Prometheus](https://skillicons.dev/icons?i=prometheus) ![Grafana](https://skillicons.dev/icons?i=grafana) | ![React](https://skillicons.dev/icons?i=react) ![TypeScript](https://skillicons.dev/icons?i=ts) ![Vite](https://skillicons.dev/icons?i=vite) ![Tailwind](https://skillicons.dev/icons?i=tailwind) |
 
-**Go 1.25 · Chi v5 · go-siat v2 · PostgreSQL 16 · River · GORM/Pgx · Prometheus/Grafana · React 19 · Vite 8 · Tailwind 4**
+**Go 1.26 · Chi v5 · go-siat v1.0.0 · PostgreSQL 16 · River · GORM/Pgx · Prometheus/Grafana · React 19 · Vite 8 · Tailwind 4**
 
 </div>
 

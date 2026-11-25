@@ -7,8 +7,8 @@ import (
 	"log"
 	"time"
 
-	"github.com/ron86i/go-siat/v2"
-	"github.com/ron86i/go-siat/v2/pkg/models"
+	"github.com/supay8/go-siat"
+	"github.com/supay8/go-siat/pkg/models"
 )
 
 func formatUtc(t string) time.Time {

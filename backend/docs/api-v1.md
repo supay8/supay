@@ -257,7 +257,7 @@ resuelve con la credencial; las operaciones SIAT no piden `companyId` en la ruta
 Los nombres sectoriales dentro de `data` e `items[].data` conservan el contrato SIAT.
 
 Las rutas de operaciones SIAT usan `/sync`, `/events`, `/sign`, `/packages`,
-`/bulk`, `/purchases` y `/adjustments`. Se eliminaron los endpoints de borrador,
+`/bulk` y `/adjustments`. El registro de compras/RCV queda fuera del MVP y sus rutas `/purchases` y variantes legadas ya no se exponen. Se eliminaron los endpoints de borrador,
 preview y emisión por ID, junto con `/internal/companies` y `BACKEND_SECRET`.
 En self-hosted, cree una empresa con `POST /v1/auth/companies` usando Bearer y
 después cree su API key en `/v1/companies/{id}/api-keys`.

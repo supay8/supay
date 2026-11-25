@@ -296,7 +296,7 @@ test("company invoice overview delegates filtering and paging to one authenticat
   assert.equal(calls.length, 1)
 })
 
-test("v1 SIAT routes use batch IDs, surface partial failures and submit purchases metadata", async () => {
+test("v1 SIAT routes use batch IDs, surface partial failures and exclude purchases from MVP", async () => {
   const calls = []
   let fail = false
   const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async (url, options) => {
@@ -312,11 +312,9 @@ test("v1 SIAT routes use batch IDs, surface partial failures and submit purchase
   await host.enviarMasiva("p", { invoice_ids: ["i"] })
   await host.validarMasiva("internal-batch")
   const purchase = { descripcion: "Octubre", tipo_compra: 1, archivo: "base64", hash_archivo: "sha256", cantidad_facturas: 1, gestion: 2026, periodo: 10, fecha_envio: "2026-10-10T00:00:00Z" }
-  await host.enviarCompras("p", purchase)
-  assert.deepEqual(calls.map(c => c.path), ["/v1/siat/packages/p", "/v1/siat/packages/internal-batch/validate", "/v1/siat/sync/p", "/v1/siat/events/p", "/v1/siat/bulk/p", "/v1/siat/bulk/internal-batch/validate", "/v1/siat/purchases/p"])
+  await assert.rejects(host.enviarCompras("p", purchase), { code: "OUT_OF_MVP_SCOPE" })
+  assert.deepEqual(calls.map(c => c.path), ["/v1/siat/packages/p", "/v1/siat/packages/internal-batch/validate", "/v1/siat/sync/p", "/v1/siat/events/p", "/v1/siat/bulk/p", "/v1/siat/bulk/internal-batch/validate"])
   assert.deepEqual(JSON.parse(calls[0].options.body), { invoiceIds: ["i"] })
-  assert.equal(JSON.parse(calls[6].options.body).hashArchivo, "sha256")
-  assert.equal(JSON.parse(calls[6].options.body).invoiceIds, undefined)
   fail = true
   await assert.rejects(host.enviarPaquete("p", { invoice_ids: ["i"] }), { code: "SIAT_REJECTED" })
 })

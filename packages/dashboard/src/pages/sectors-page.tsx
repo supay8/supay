@@ -104,7 +104,7 @@ export function SectorsPage() {
       </FormSection>
       <FormSection
         title="Documentos sectoriales"
-        description="La disponibilidad proviene del catálogo sincronizado de la empresa. Experimental no significa homologado."
+        description="La disponibilidad proviene del catálogo sincronizado de la empresa. El MVP prioriza nueve documentos fiscales. Los demás se identifican como experimentales."
       >
         {sectors.isPending && <Skeleton className="h-32" />}
         {sectors.isError && (
@@ -125,7 +125,7 @@ export function SectorsPage() {
                   {s.layout ? ` · ${s.layout}` : ""}
                   <span className="ml-2 text-xs text-muted-foreground">
                     {s.habilitado ? "Habilitado" : "No habilitado"} ·{" "}
-                    {s.estado ?? (s.soportado ? "soportado" : "experimental")}
+                    {s.experimental ? "experimental" : (s.estado ?? (s.soportado ? "soportado" : "experimental"))}
                   </span>
                 </span>
               </AccordionTrigger>

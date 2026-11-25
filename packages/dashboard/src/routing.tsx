@@ -67,9 +67,6 @@ const ContingenciaPage = React.lazy(() =>
 const LotesPage = React.lazy(() =>
   import("./pages/operation-pages").then((m) => ({ default: m.LotesPage }))
 )
-const ComprasPage = React.lazy(() =>
-  import("./pages/operation-pages").then((m) => ({ default: m.ComprasPage }))
-)
 const SignupPage = React.lazy(() =>
   import("./pages/signup-page").then((m) => ({ default: m.SignupPage }))
 )
@@ -269,7 +266,6 @@ export function DashboardRoutes({
             element={<ContingenciaPage />}
           />
           <Route path="/operation/lotes" element={<LotesPage />} />
-          <Route path="/operation/compras" element={<ComprasPage />} />
 
           {/* Extra routes injected by host (Cloud) */}
           {extraRoutes.map((r) => (

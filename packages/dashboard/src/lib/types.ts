@@ -242,6 +242,7 @@ export interface SectorFieldInfo {
 export interface SectorInfo {
   layout?: string
   estado?: string
+  experimental?: boolean
   codigo: number
   label: string
   soportado: boolean

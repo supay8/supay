@@ -524,7 +524,7 @@ function RealSetupPage() {
                       : "hover:bg-muted/50"
                   )}
                 >
-                  <span className="font-medium">{sector.label}</span>
+                  <span className="font-medium">{sector.label}{sector.experimental ? " · Experimental" : ""}</span>
                   {sector.campos && sector.campos.length > 0 && (
                     <span className="mt-1 block text-xs text-muted-foreground">
                       Te pedirá:{" "}

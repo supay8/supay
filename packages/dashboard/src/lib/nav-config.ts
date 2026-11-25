@@ -14,7 +14,6 @@ import {
   Plug,
   Settings,
   ShieldCheck,
-  ShoppingCart,
   Store,
   Users,
 } from "lucide-react"
@@ -49,7 +48,6 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: AlertTriangle,
       },
       { label: "Lotes", to: "/operation/lotes", icon: Boxes },
-      { label: "Compras", to: "/operation/compras", icon: ShoppingCart },
       { label: "Configuración", to: "/company", icon: Settings },
     ],
   },

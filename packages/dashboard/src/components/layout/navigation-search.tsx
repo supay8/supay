@@ -68,7 +68,7 @@ export function NavigationSearch() {
     <>
       <Button
         variant="outline"
-        className="h-8 gap-2 rounded-md border-border/70 bg-background px-2.5 text-muted-foreground shadow-none hover:bg-muted/50 hover:text-foreground xl:w-60 xl:justify-start"
+        className="h-8 gap-2 rounded-full border-border/70 bg-background px-2.5 text-muted-foreground shadow-none hover:bg-muted/50 hover:text-foreground xl:w-60 xl:justify-start"
         aria-label="Buscar secciones y acciones"
         aria-haspopup="dialog"
         aria-expanded={open}

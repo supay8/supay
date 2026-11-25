@@ -22,7 +22,7 @@ export function PageHeader({
           </p>
         )}
       </div>
-      {actions && <div className="page-header-actions">{actions}</div>}
+      {actions && <div className="page-header-actions ">{actions}</div>}
     </div>
   )
 }

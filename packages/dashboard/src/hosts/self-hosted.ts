@@ -539,6 +539,7 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
                 codigo: item.codigo_documento_sector as number,
                 label: item.nombre as string,
                 soportado: item.soportado as boolean,
+                experimental: item.experimental as boolean,
                 campos_datos_sector: ((item.campos_extra ?? []) as Record<string, unknown>[]).map(field => ({
                     clave: field.clave as string, label: field.etiqueta as string,
                     requerido: field.requerido as boolean,
@@ -578,11 +579,9 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
             })),
         validarMasiva: async (batchId) =>
             validationResult(await request<unknown>(`/siat/bulk/${encodeURIComponent(batchId)}/validate`, { method: "POST" })),
-        enviarCompras: async (pointOfSaleId, input) =>
-            siatResult(await request<unknown>(`/siat/purchases/${encodeURIComponent(pointOfSaleId)}`, {
-                method: "POST",
-                body: input,
-            })),
+        enviarCompras: async () => {
+            throw new HostError(410, "OUT_OF_MVP_SCOPE", "El registro de compras no está disponible en el MVP.")
+        },
 
         // Exposure state methods
         setApiKey,

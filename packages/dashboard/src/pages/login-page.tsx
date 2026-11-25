@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth-context";
 import { HostError } from "../host";
-import { Eye, EyeClosed } from "lucide-react";
+import { Eye, EyeClosed, EyeDashed, EyeOff } from "lucide-react";
 import { useTheme } from "../components/theme-provider";
 
 export default function LoginPage() {
@@ -127,7 +127,7 @@ export default function LoginPage() {
                   onClick={() => setShowPassword(!showPassword)}
                 >
                   {showPassword ? (
-                    <EyeClosed className="w-4 h-4 text-muted-foreground" />
+                    <EyeOff className="w-4 h-4 text-muted-foreground" />
                   ) : (
                     <Eye className="w-4 h-4 text-muted-foreground" />
                   )}

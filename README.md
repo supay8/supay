@@ -1,629 +1,370 @@
-# 👹 Supay
+# Supay
 
-<div align="center">
+**Plataforma open source para facturación electrónica en Bolivia.**
 
-### Plataforma Open Source para Facturación Electrónica en Bolivia 🇧🇴
+Supay reúne una API fiscal, un dashboard web y un motor de integración con el SIAT/SIN para aplicaciones de facturación, ERP y POS.
 
-**Multi-tenant · SIAT · SOAP · XML · CUIS · CUFD · Go · React · PostgreSQL · River**
+![Go](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![License](https://img.shields.io/badge/license-SupayAPI%20v1.0-blue)
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go"/>
-  <img src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React"/>
-  <img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL"/>
-  <img src="https://img.shields.io/badge/go--siat-v2.1.1-00ADD8?style=for-the-badge" alt="go-siat"/>
-  <img src="https://img.shields.io/badge/License-SupayAPI%20v1.0-blue?style=for-the-badge" alt="SupayAPI License v1.0"/>
-</p>
+> [!IMPORTANT]
+> Supay es software experimental y todavía no está homologado oficialmente por el SIN. Las pruebas de homologación pueden ejecutarse en ambiente PILOTO, pero el contador oficial del portal del SIN es la fuente de verdad.
 
----
+## Qué incluye
 
-**Supay es una plataforma SaaS multi-tenant y self-hostable que abstrae toda la complejidad del SIAT (SIN) para que integres facturación electrónica moderna sin pelearte con SOAP, XML, firmas XAdES, CUIS/CUFD ni contingencias.**
+- API HTTP versionada bajo `/v1`, con API keys por empresa y JWT para el dashboard.
+- Emisión fiscal individual, anulación, reversión, consulta de estado y descarga de XML/PDF.
+- Adaptador SIAT basado en `go-siat`, con perfiles sectoriales, firmas XAdES, CUIS/CUFD y catálogos sincronizados.
+- CUFD/CUIS y certificados con renovación y alertas programadas.
+- Contingencia offline, recuperación automática y procesamiento de lotes.
+- Compras, documento de ajuste, eventos significativos y auditoría de operaciones fiscales.
+- Dashboard reutilizable en `@supay/dashboard`, disponible para despliegues self-hosted y cloud.
+- PostgreSQL 16, migraciones con `golang-migrate`, cola River y almacenamiento local o Cloudflare R2.
+- Prometheus, Grafana, logs estructurados y observabilidad por request.
 
-</div>
-
----
-
-## ✨ ¿Qué es Supay?
-
-Supay no es solo un SDK. Es **una API + Dashboard + motor fiscal** pensada para que cada empresa (tenant) emita sus propias facturas ante el SIAT con sus propias credenciales, certificados y puntos de venta.
-
-<table>
-<tr>
-<td width="50%">
-
-### 😵 Sin Supay
-
-* XML manual por sector
-* SOAP + WSDLs del SIN
-* Gestión de CUIS/CUFD por POS
-* Firmas XAdES-BES con P12
-* CUF + hash + gzip + Base64
-* Eventos significativos / contingencia
-* 51 códigos sectoriales, cada uno con su XSD
-* Catálogos SIN versionados
-* Errores SIAT crípticos
-
-</td>
-<td width="50%">
-
-### 😎 Con Supay
-
-* `POST /v1/invoices/emit` en una sola operación
-* Validación y errores accionables sin tocar SIAT
-* CUIS/CUFD auto-renovados por POS
-* P12 con cadena completa (AES-256)
-* CUF, firma y compresión automáticos
-* Emisión síncrona + fallback `OFFLINE` + paquetes
-* 52 perfiles sectoriales vía `go-siat` v2
-* Catálogos sincronizados por tenant
-* Errores accionables con `code`/`field`/`acción`
-
-</td>
-</tr>
-</table>
-
-> **Modelo de producto:** un usuario se registra en el dashboard (self-hosted: `POST /v1/auth/signup`; cloud: Better Auth) y crea una empresa (`POST /v1/auth/companies`), desde donde genera su `X-API-Key` (`POST /v1/companies/{id}/api-keys`). Todo se aísla por empresa: sucursales, puntos de venta, certificados, clientes, productos, facturas, CUIS/CUFD, auditoría y consumo de API. Las integraciones usan `X-API-Key`; el dashboard usa `Bearer JWT` + `X-Company-ID`.
-
-El contrato público vigente está en [`backend/docs/api-v1.md`](./backend/docs/api-v1.md) y los runbooks operativos en [`docs/`](./docs/).
-
----
-
-## 🏗️ Arquitectura
+## Arquitectura
 
 ```mermaid
 flowchart LR
-    subgraph Clients
-      POS[Tu POS / ERP]
-      Dash[Dashboard React]
-    end
-    POS -- "X-API-Key" --> API
-    Dash -- "Bearer JWT + X-Company-ID" --> API
+    Client["POS / ERP"] -->|X-API-Key| API
+    Dashboard["Dashboard React"] -->|Bearer JWT + X-Company-ID| API
 
-    subgraph API [Supay API - Go + Chi]
-      Router[Router Chi + Middleware]
-      Auth[Auth<br/>API keys · JWT · Better Auth]
-      UC[Usecases]
-      FiscalPort{{"FiscalService (puerto)"}}
-      Simplifier["InvoiceSimplifier<br/>(valida y normaliza el payload)"]
-      Usage["API usage + auditoría"]
-    end
+    API["Supay API - Go / Chi"] --> Auth["Auth y tenancy"]
+    API --> Domain["Use cases"]
+    Domain --> Fiscal{{"FiscalService"}}
+    Fiscal --> SIAT["Adaptador SIAT"]
+    Fiscal -.-> Sandbox["Sandbox fiscal"]
+    SIAT --> SIN["Servicios SOAP del SIN"]
 
-    subgraph Adapters
-      SIAT["Adapter SIAT<br/>(go-siat v2 + 52 perfiles)"]
-      Sandbox["Sandbox (tests/CI)"]
-      Storage{{"Storage XML/PDF<br/>(local/R2)"}}
-      River["River queue<br/>(PostgreSQL)"]
-      Email["Email<br/>(Cloud Tasks + SMTP)"]
-    end
-
-    Router --> Auth --> UC --> Simplifier --> FiscalPort
-    FiscalPort --> SIAT --> SIN[(SIAT SOAP)]
-    FiscalPort -.-> Sandbox
-    UC --> River --> Worker[Worker]
-    Worker --> SIAT
-    UC --> Storage
-    UC --> Email
-    UC --> Usage
-
-    subgraph DB [PostgreSQL]
-      Tenants[(empresas / sucursales / pos)]
-      Invoices[(invoices / items / events)]
-      Creds[(cuis/cufd history<br/>certificates<br/>catalog_versions)]
-      Ops[(api_requests / auditoría<br/>email_notifications / outbox)]
-    end
-    UC --- DB
-    SIAT --- Creds
+    Domain --> PG["PostgreSQL"]
+    Domain --> River["River queue"]
+    Domain --> Storage["XML/PDF local o R2"]
+    Domain --> Email["Email / Cloud Tasks"]
 ```
 
-**Principios clave (ver [`backend/PLAN.md`](./backend/PLAN.md)):**
+El módulo Go se encuentra en `backend/`; las capas principales siguen el flujo `domain -> usecase -> port -> adapter/delivery`. El frontend empaqueta el paquete compartido `@supay/dashboard`.
 
-* **Multi-tenancy por diseño** — el tenant se resuelve desde la credencial: `X-API-Key` para integraciones o `Bearer JWT` + membresía validada contra `X-Company-ID` para el dashboard. Toda query filtra por empresa; nunca se mezclan datos entre tenants.
-* **SIAT como adaptador externo** — el dominio no importa `go-siat`. El puerto `FiscalService` (`internal/ports/fiscal.go`) es la única frontera; el adaptador (`internal/adapters/siat`) es reemplazable y hay un `sandbox` determinístico para tests/CI.
-* **Emisión síncrona con contingencia oficial** — `POST /v1/invoices/emit` intenta emitir en el mismo request; ante timeout/caída genera `OFFLINE` con `codigoEmision=2`, firma local y `contingency_event_id` para envío posterior por paquete. La recuperación automática reintenta contingencias al volver la conexión.
-* **BD normalizada** — FK explícitas, `CHECK` constraints, `catalog_versions`/`catalog_items` versionados, `cufd_history`/`cuis_history`, `contingency_events`, `api_requests`, auditoría de lotes y `outbox` + River.
+## Requisitos
 
----
+- Docker y Docker Compose, o PostgreSQL 16 local.
+- Go 1.25 o superior para ejecutar el backend sin Docker.
+- Node.js 22 y pnpm 11.9 o superior para frontend y paquete de dashboard.
+- Credenciales y acceso a los servicios SIAT para operaciones fiscales reales.
 
-## 🚀 Características
+## Inicio rápido con Docker
 
-### 🔌 Integración SIAT (vía `go-siat` v2.1.1)
-
-* ✅ **52 perfiles sectoriales** (51 códigos; el sector 24 expone dos layouts y los códigos 51–55 son experimentales) — 50 con builder y sector 33 vía XML externo (`archivo`/`hash`/`cuf`). Ver `GET /v1/invoices/sectors`
-* ✅ **CUIS/CUFD automáticos** — renovación programada (~4h antes del vencimiento CUFD, diaria para CUIS) + validación antes de emitir
-* ✅ **Firma XAdES-BES** con P12 legacy y moderno (AES-256/PBES2), selección de cert por cadena y normalización DER
-* ✅ **CUF + XML + gzip + Base64 + hash** por `utils.CUF`/`CompressAndHash`
-* ✅ **Sincronización de catálogos** versionados por tenant (productos SIN, actividades, leyendas, doc sectores, paramétricas)
-* ✅ **Verificación de NIT**, **anulación/reversión**, **consulta de estado SIAT**
-* ✅ **Rechazos clasificados** — `SIAT_REJECTED` con `details[]` (código y mensaje del SIN) e `invoiceId` cuando ya existe la factura; los códigos se registran sin PII para triage (`siat_rejection_feedback`)
-* ✅ **Auditoría fiscal** — lotes, contingencias y validaciones con códigos SIAT, mensajes, hashes y facturas asociadas; detalle por `batchId`/`eventId`
-* ✅ **Paquetes, masiva, compras y documento de ajuste** + validación y anulación de compras, eventos significativos, contexto de eventos y CAFC para contingencias
-* ✅ **Contingencia automática** + recuperación al restablecerse la conexión + certificados con alertas a 30/15/7 días y auto-transición a `EXPIRED`
-
-### 🔐 Autenticación y multi-tenancy
-
-* **API keys por empresa** — hash en reposo, scopes, listado y revocación (`/v1/companies/{id}/api-keys`)
-* **Usuarios del dashboard** — JWT propio en self-hosted; Better Auth vía JWKS en cloud; una cuenta puede administrar varias empresas
-* **Membresías por empresa** — el rol se valida en cada request; nunca se confía en un `company_id` del cliente
-
-### 🛠️ Backend
-
-* **Go 1.25** + **Chi v5** + **clean architecture** (`domain` → `usecase` → `adapters`/`delivery`)
-* **PostgreSQL 16** + **golang-migrate** + **GORM** + **Pgx v5**
-* **River** (cola sobre PostgreSQL) — dispatcher outbox, workers con backoff, circuit breaker y rate limiting por tenant
-* **Módulos HTTP autónomos** (`internal/delivery/http/modules/*`) bajo contrato `Module` + rutas versionadas `/v1`
-* **Middlewares:** `TenantAccessMiddleware` (API key o JWT + membresía), `LimitBody` (10MB), CORS, RequestID, Prometheus, `RateLimitIP`
-* **Comandos operativos:** `cmd/server`, `cmd/migrate`, `cmd/seed`, `cmd/email-dispatcher`, `cmd/backfill-invoice-xml`, `cmd/homologation-vi-fixtures`, `cmd/test`
-
-### 🖥️ Frontend & Dashboard
-
-* **Vite 8 + React 19 + TypeScript 6 + React Router 7 + TanStack Query**
-* **Dashboard** como paquete reutilizable `@supay/dashboard` (`packages/dashboard`) — mismo núcleo para self-hosted y cloud
-* Páginas: dashboard, facturas (listar/emitir/anular con filtros), clientes, productos, empresa/sucursales/PDV/preferencias, sectores, catálogos, certificados, conexión SIAT, contingencia, lotes, compras, monitoreo de API, API keys y cuenta; navegación con búsqueda global
-* UI con **shadcn + Tailwind 4 + Base UI**
-
-### 🧪 Calidad y operación
-
-* **Contrato de emisión** — `POST /v1/invoices/emit` valida el snapshot completo (receptor e ítems), resuelve la empresa y persiste antes de tocar el SIAT
-* **Errores que enseñan** — `code` + `field` + `sugerencias` + `acción` + `details[]` con las observaciones del SIAT (`internal/delivery/http/errors.go`)
-* **Observabilidad** — métricas Prometheus (`/metrics`), logs JSON con request ID y redacción de PII, dashboards Grafana provisionados (`backend/deploy/observability`)
-* **Trazabilidad HTTP** — `X-Request-ID` se devuelve y expone por CORS; `api_requests` lo conserva junto al recurso y la latencia
-* **Consumo por tenant** — `api_requests` registra endpoint, estado, latencia y recurso sin cuerpos ni PII; el dashboard ofrece resumen, solicitudes y export CSV (`GET /v1/api/usage`, `/v1/api/requests`)
-* **Feedback fiscal** — rechazos SIAT con códigos y mensajes accionables; log sanitizado `siat_rejection_feedback` y plantilla de issue para convertirlos en fixtures de regresión
-* **Archivos fiscales** — XML y PDF en volumen local o bucket R2 privado, elegidos con `STORAGE_DRIVER`; descargas autenticadas hacen streaming y comprueban la empresa
-* **Email de factura (cloud)** — Cloud Tasks publica al pasar a `ACCEPTED`/`OBSERVED`; worker SMTP independiente (`RUN_MODE=email-worker`)
-* **Tests** — unitarios + integración (PostgreSQL vía `TEST_DATABASE_URL`) + contrato sandbox SIAT + concurrencia/cola/rate limiting + suites de homologación etapa VI (ver más abajo)
-
----
-
-## 📁 Estructura del proyecto
-
-```text
-supay/
-├── backend/                         # API Go (módulo github.com/brandsrx/supay)
-│   ├── cmd/
-│   │   ├── server/                  # bootstrap: config, DB, container, scheduler
-│   │   ├── migrate/                 # migraciones explícitas (Cloud Run Job)
-│   │   ├── seed/                    # datos de prueba SIAT
-│   │   ├── email-dispatcher/        # recupera notificaciones pendientes (cloud)
-│   │   ├── backfill-invoice-xml/    # migra XML legacy a storage externo
-│   │   ├── homologation-vi-fixtures/ # prepara fixtures firmados para etapa VI
-│   │   └── test/                    # utilidades de prueba
-│   ├── internal/
-│   │   ├── app/                     # composición, server, workers, storage, email
-│   │   ├── architecture/            # reglas de dependencia entre capas
-│   │   ├── auth/                    # JWT propio + validación Better Auth/JWKS
-│   │   ├── config/                  # env → Config (SiatInfra, Storage, Queue, Email)
-│   │   ├── domain/ + domain/fiscal/ # entidades y perfiles sectoriales puros
-│   │   ├── ports/                   # FiscalService y puertos del dominio
-│   │   ├── adapters/siat/           # go-siat v2 (sectores, CUIS/CUFD, firma, paquetes)
-│   │   ├── adapters/notification/   # webhooks de certificados
-│   │   ├── usecase/                 # lógica de aplicación (emisión, auth, usage, auditoría)
-│   │   ├── delivery/http/           # router Chi + modules (auth/apikey/apiusage/invoice/...)
-│   │   ├── repository/              # postgres (GORM), database/migrations, siat
-│   │   ├── storage/                 # XML/PDF local o R2
-│   │   ├── invoiceemail/            # Cloud Tasks + SMTP
-│   │   ├── crypto/ / pdf/ / emissionqueue/ / observability/
-│   │   ├── testutil/                # helpers de tests de integración
-│   │   └── models/
-│   ├── docs/                        # contrato /v1, arquitectura, monitoreo y homologación
-│   ├── deploy/                      # observability + cloudrun
-│   ├── Dockerfile                   # multi-stage Go 1.25
-│   └── go.mod
-│
-├── frontend/                        # host Vite self-hosted (consume @supay/dashboard)
-│   └── src/main.tsx + self-hosted-host.ts
-│
-├── packages/
-│   └── dashboard/                   # núcleo del dashboard (open source reutilizable)
-│
-├── tests/                           # suites de homologación SIAT (VI) y stress
-│   ├── stress_test_vi.mjs           # 12 escenarios × 10 repeticiones (live)
-│   ├── paquetes_vi.test.mjs         # verificación local de fixtures
-│   ├── stress_test_vi_validacion.mjs # 80 validaciones adicionales (live)
-│   └── lib/                         # helpers compartidos
-│
-├── scripts/                         # run, smoke y backup self-hosted
-├── docs/                            # runbooks de beta, self-hosted y cloud
-├── storage/                         # PDFs legacy (volumen local)
-├── docker-compose.yml               # profiles [selfhosted, cloud, storage-test]
-├── turbo.json + pnpm-workspace.yaml # orquestación frontend/packages
-└── README.md
-```
-
----
-
-## ⚡ Inicio rápido
-
-### Requisitos
-
-* **Go 1.25+**, **Node 22+** (Vite 8), **pnpm 11.9+**, **PostgreSQL 16** (o Docker), **Docker** opcional
-
-### 1️⃣ Clonar
+Desde la raíz del repositorio:
 
 ```bash
-git clone https://github.com/tu-org/supay.git
+git clone https://github.com/supay8/supay.git
 cd supay
+
+cp backend/.env.example backend/.env
+cp .env.example .env
 ```
 
-### 2️⃣ Levantar el stack
-
-Para levantar backend, frontend compilado y PostgreSQL con límites de CPU/memoria por servicio, sigue la [guía self-hosted](./docs/SELF_HOSTED.md). El despliegue cloud (Cloud Run + R2) está en [`backend/deploy/cloudrun/README.md`](./backend/deploy/cloudrun/README.md).
-
-El compose es **único** con dos perfiles principales (`storage-test` se usa solo para probar S3 local). Para desarrollo local usa `selfhosted` (archivos en disco):
-
-```bash
-docker compose --profile selfhosted up -d --build
-# cloud (R2 + DB gestionada):
-# DEPLOYMENT_MODE=cloud docker compose --profile cloud up -d --build
-```
-
-### 3️⃣ Configurar entorno
-
-```bash
-cp backend/.env.example backend/.env   # si existe, o crea backend/.env
-```
-
-Variables mínimas (`backend/.env.example` tiene el listado completo):
+Edita `backend/.env` y configura al menos:
 
 ```env
-PORT=8081
-RUN_MODE=both                 # web | worker | both | email-worker
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/supay?sslmode=disable
-# DB_MAX_OPEN=10              # cloud limita a 15; self-hosted usa 60 por defecto
-# DB_MAX_IDLE=5
-JWT_SECRET=un-secreto-aleatorio-de-al-menos-32-caracteres
+DATABASE_URL=postgresql://postgres:password@localhost:5432/supay?sslmode=disable
+JWT_SECRET=<secreto-aleatorio-de-al-menos-32-caracteres>
 JWT_ISSUER=supay-selfhosted
-JWT_ACCESS_TTL=24h
 CORS_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
-ENCRYPTION_KEY=clave-32-bytes-base64-o-hex-para-AES-GCM
-# SIAT infra (piloto por defecto)
+ENCRYPTION_KEY=<clave-AES-GCM-base64>
+DEPLOYMENT_MODE=selfhosted
+STORAGE_DRIVER=local
+STORAGE_SIGNING_SECRET=<secreto-aleatorio-de-al-menos-32-caracteres>
 SIAT_AMBIENTE=2
-SIAT_MODALIDAD=1             # 1 = electrónica en línea | 2 = computarizada
-SIAT_CODIGO_SISTEMA=tu-codigo-sistema
-SIAT_BASE_URL=https://pilotosiatservicios.impuestos.gob.bo/v2
-# Storage / deploy
-DEPLOYMENT_MODE=selfhosted   # selfhosted | cloud
-STORAGE_DRIVER=local         # local | r2
-STORAGE_LOCAL_PATH=./data/files
-STORAGE_SIGNING_SECRET=un-secreto-aleatorio-de-al-menos-32-caracteres
-STORAGE_PRESIGN_TTL=5m
-# STORAGE_PUBLIC_URL=https://api.example.com (para enlaces locales absolutos)
-# Si STORAGE_DRIVER=r2: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID,
-# R2_SECRET_ACCESS_KEY, R2_BUCKET; R2_ENDPOINT es opcional.
-# Cloud: BETTER_AUTH_URL / BETTER_AUTH_JWKS_URL / BETTER_AUTH_ISSUER /
-# BETTER_AUTH_AUDIENCE y, para email, INVOICE_EMAIL_ENABLED + SMTP_*.
+SIAT_MODALIDAD=1
+SIAT_CODIGO_SISTEMA=<codigo-asignado>
 AUTO_MIGRATE=true
 ```
 
-`GET /v1/invoices/{id}/xml` y `/pdf` requieren pertenecer a la empresa de la factura; una factura ajena devuelve 404. Los enlaces temporales locales apuntan a `/storage/download` y expiran por defecto en cinco minutos. R2 usa URLs prefirmadas de S3. No registre estas URLs en logs. El bucket R2 debe ser privado.
-
-En Self-Hosted, `docker-compose.yml` monta el volumen `filedata` en `/app/data/files`. Respalde el volumen junto con PostgreSQL; por ejemplo, detenga la API y copie el contenido de `filedata` a su sistema de backups antes de reanudarla. Restaurar solo la base de datos deja metadatos sin archivos. Para probar el contrato S3 localmente: `docker compose --profile storage-test up -d minio minio-init` y después `MINIO_ENDPOINT=http://localhost:9000 MINIO_ACCESS_KEY=minioadmin MINIO_SECRET_KEY=minioadmin MINIO_BUCKET=supay-test go test ./internal/storage -run TestMinIO`. MinIO no reproduce todas las particularidades de R2. La prueba real solo se activa con `R2_INTEGRATION_TEST=1` y las variables `R2_*`.
-
-Con Compose, edite `backend/.env` (que define `STORAGE_LOCAL_PATH=/app/data/files`); para R2 cambie allí `STORAGE_DRIVER=r2` y complete las credenciales. El servicio `api` no reemplaza esas variables.
-
-> `ENCRYPTION_KEY` cifra tokens y P12 en reposo (AES-GCM). Sin ella la API arranca pero advierte y el multi-tenant seguro queda deshabilitado.
-
-### 4️⃣ Migraciones
-
-Con `AUTO_MIGRATE=true` se ejecutan al arrancar el server. Para ejecutarlas explícitamente (recomendado en cloud o antes de un despliegue):
+Levanta el stack self-hosted:
 
 ```bash
-cd backend
-go run ./cmd/migrate
+docker compose --profile selfhosted up -d --build
 ```
 
-### 5️⃣ Backend
+Servicios disponibles por defecto:
+
+| Servicio | URL |
+|---|---|
+| Dashboard | <http://localhost:3000> |
+| API | <http://127.0.0.1:8081> |
+| Health | <http://127.0.0.1:8081/health> |
+| Métricas | <http://127.0.0.1:8081/metrics> |
+| PostgreSQL | `127.0.0.1:5432` |
+
+Compose publica PostgreSQL y la API solo en loopback. Las variables de publicación se pueden ajustar en `.env`.
+
+Para despliegue cloud con Cloudflare R2 y migraciones gestionadas, consulta [Cloud Run](./backend/deploy/cloudrun/README.md).
+
+## Desarrollo local
+
+Backend:
 
 ```bash
 cd backend
 go mod download
 go run ./cmd/server
-# → Servidor en http://localhost:8081  (health: /health , /v1/health, /metrics)
 ```
 
-### 6️⃣ Frontend
+Frontend y dashboard:
 
 ```bash
 pnpm install
-pnpm dev              # turbo → frontend en http://localhost:3000
-# o solo el host:
+pnpm dev
+```
+
+El comando `pnpm dev` usa Turborepo; para ejecutar solo el host puedes usar:
+
+```bash
 pnpm --filter frontend dev
 ```
 
-### 7️⃣ Crear usuario, empresa y API key
+## Configuración inicial
+
+En self-hosted puedes registrar el usuario y crear una empresa desde la API:
 
 ```bash
-BASE=http://localhost:8081
+BASE=http://127.0.0.1:8081
 
-# 1. Registro del usuario del dashboard
-TOKEN=$(curl -s -X POST "$BASE/v1/auth/signup" \
+TOKEN=$(curl -sS -X POST "$BASE/v1/auth/signup" \
   -H "Content-Type: application/json" \
-  -d '{"name":"Ada Lovelace","email":"ada@example.com","password":"una-clave-segura"}' | jq -r .accessToken)
+  -d '{"name":"Ada Lovelace","email":"ada@example.com","password":"una-clave-segura"}' \
+  | jq -r '.accessToken')
 
-# 2. Crear empresa (el usuario queda como owner)
-CID=$(curl -s -X POST "$BASE/v1/auth/companies" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"nit":"123456789","businessName":"Mi Empresa","ambiente":"PILOTO","modalidad":1,"municipio":"La Paz"}' | jq -r .id)
+COMPANY_ID=$(curl -sS -X POST "$BASE/v1/auth/companies" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"nit":"123456789","businessName":"Mi Empresa","ambiente":"PILOTO","modalidad":1,"municipio":"La Paz"}' \
+  | jq -r '.id')
 
-# 3. Crear API key de integración — se muestra una sola vez
-API_KEY=$(curl -s -X POST "$BASE/v1/companies/$CID/api-keys" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"name":"integracion-principal"}' | jq -r .apiKey)
+API_KEY=$(curl -sS -X POST "$BASE/v1/companies/$COMPANY_ID/api-keys" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"integracion-principal"}' \
+  | jq -r '.apiKey')
 
-# 4. Usar la key en las rutas de negocio
 curl -H "X-API-Key: $API_KEY" "$BASE/v1/invoices/sectors"
 ```
 
-Flujo mínimo después del bootstrap: **crear sucursal (`/v1/branches`) → crear punto de venta (`/v1/pos`) → subir certificado P12 (`/v1/companies/{id}/certificates`) → setup SIAT (`/v1/siat/setup/{posId}`) → sincronizar catálogos (`/v1/siat/sync/{posId}`) → emitir (`/v1/invoices/emit`)**.
+La API key se muestra una sola vez y queda asociada a una empresa. Después del bootstrap, el flujo operativo habitual es:
 
-### 8️⃣ Verificación y respaldo
+1. Crear sucursal.
+2. Crear punto de venta.
+3. Cargar el certificado P12.
+4. Ejecutar el setup SIAT del POS.
+5. Sincronizar catálogos.
+6. Emitir una factura.
+
+## Uso de la API
+
+Las integraciones utilizan `X-API-Key`. El dashboard utiliza `Authorization: Bearer <JWT>` y `X-Company-ID`.
+
+Ejemplo mínimo de emisión:
 
 ```bash
-# Smoke self-hosted: health, emisión, descarga XML/PDF y anulación
-API_URL=http://localhost:8081 \
-SMOKE_API_KEY=... \
-SMOKE_INVOICE_JSON='...' \
-./scripts/self-hosted-smoke.sh
-
-# Respaldo de PostgreSQL (defina BACKUP_DIR y POSTGRES_PASSWORD)
-POSTGRES_PASSWORD=... BACKUP_DIR=./backups/postgres ./scripts/self-hosted-backup.sh
+curl -X POST "$BASE/v1/invoices/emit" \
+  -H "X-API-Key: $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "posId": "<pos-id>",
+    "customer": {
+      "documentType": "ci",
+      "documentNumber": "1234567",
+      "name": "Ada Lovelace"
+    },
+    "items": [{
+      "sku": "PLAN-PRO",
+      "description": "Plan profesional",
+      "codigoProductoSin": 5113100,
+      "unidadMedida": 58,
+      "quantity": 1,
+      "price": 150
+    }],
+    "invoiceType": "sale",
+    "sector": "auto",
+    "data": {}
+  }'
 ```
-
-Respaldar solo la base deja metadatos sin archivos: copiar también el volumen `filedata` (o el bucket R2). Ver [`docs/SELF_HOSTED.md`](./docs/SELF_HOSTED.md).
-
----
-
-## 📖 API v1 — contrato estable
-
-Todas las rutas de negocio viven bajo `/v1` y aceptan `X-API-Key` (integraciones) o `Authorization: Bearer <jwt>` + `X-Company-ID` (dashboard). La identidad fiscal es el CUF; cada creación genera una factura nueva y los reintentos operativos usan el ID existente. Las rutas sin versión se mantienen temporalmente por compatibilidad.
-
-Los errores usan un envelope estable: `{ "error": { "code", "message", "field", "sugerencias", "accion", "invoiceId", "details" } }`. `SIAT_REJECTED` incluye `details[]` con los códigos y mensajes del SIN; `SIAT_UNAVAILABLE` indica timeout o caída. `X-Request-ID` se devuelve y se expone por CORS.
-
-Contrato completo en [`backend/docs/api-v1.md`](./backend/docs/api-v1.md), detalle multisector en [`backend/docs/invoicing-sectors.md`](./backend/docs/invoicing-sectors.md) y monitoreo en [`backend/docs/api-monitoring.md`](./backend/docs/api-monitoring.md).
-
-### Payload de emisión
-
-```json
-POST /v1/invoices/emit
-{
-  "posId": "5226da47-74da-4b27-a26d-892c62fa6d26",
-  "customer": {
-    "documentType": "ci",
-    "documentNumber": "1234567",
-    "name": "Ada Lovelace",
-    "email": "ada@example.com"
-  },
-  "items": [{
-    "sku": "PLAN-PRO",
-    "description": "Plan profesional",
-    "codigoActividad": "101010",
-    "codigoProductoSin": 5113100,
-    "unidadMedida": 58,
-    "quantity": 1,
-    "price": 150,
-    "discount": 0
-  }],
-  "invoiceType": "sale",
-  "sector": "auto",
-  "data": {}
-}
-```
-
-* `posId`, el snapshot de `customer` y `items` son obligatorios. Cada ítem incluye `sku`, `description`, `codigoProductoSin`, `unidadMedida`, `quantity` y `price`; `codigoActividad` puede omitirse si la empresa tiene actividad principal configurada.
-* `invoiceType` por defecto `sale`; `sector` por defecto `auto`; `data` y `items[].data` llevan los campos sectoriales validados contra el perfil. Los cuerpos usan `camelCase`.
-* Opciones: `layout` (sector 24), `referenceInvoiceId` (ajustes 24/29/47/48), `payment` y `total` (sector 30).
-* `GET /v1/invoices/sectors` expone los 52 perfiles con `estado` (`soportado`/`experimental`), `emisionIndividual`/`emisionMasiva` y el esquema de `data` (tipo, obligatoriedad, etiqueta). Los códigos 51–55 son experimentales. La marca es cobertura técnica, no homologación.
-* El sector 30 solo se emite por `POST /v1/siat/bulk/{posId}`.
 
 ### Endpoints principales
 
-| Método | Ruta | Descripción |
-|---|---|---|
-| `POST` | `/v1/auth/signup` / `/login` | Registro e inicio de sesión del dashboard (solo self-hosted; cloud usa Better Auth) |
-| `GET/POST` | `/v1/auth/me`, `/v1/auth/companies` | Usuario y empresas a las que pertenece |
-| `POST` | `/v1/invoices/emit` | Valida, crea y emite (`ACCEPTED`/`OBSERVED` o `OFFLINE` con `contingencyEventId`) |
-| `GET` | `/v1/invoices?posId=...` | Lista facturas por punto de venta |
-| `GET` | `/v1/invoices/{id}` / `/xml` / `/pdf` / `/siat-status` | Consulta, XML firmado, PDF y estado SIAT |
-| `POST` | `/v1/invoices/{id}/annul` / `/annul/revert` | Anulación y reversión |
-| `GET` | `/v1/invoices/sectors` | Catálogo de sectores y campos |
-| `POST` | `/v1/siat/setup/{posId}` | CUIS + CUFD idempotente |
-| `POST` | `/v1/siat/sync/{posId}` | Sincronización de catálogos |
-| `POST` | `/v1/siat/events/{posId}` | Registro de evento significativo (contingencia) |
-| `GET` | `/v1/siat/events/{posId}/context` | Contexto de evento y CUFD para homologación |
-| `POST` | `/v1/siat/sign/{posId}` | Firma de una factura existente |
-| `POST` | `/v1/siat/packages/{posId}` / `/bulk/{posId}` | Paquetes y masiva (con `/validate`) |
-| `POST` | `/v1/siat/purchases/{posId}` / `/adjustments/{posId}` | Compras y documento de ajuste |
-| `POST` | `/v1/siat/purchases/{posId}/validate` / `/annul` | Validación y anulación de compras |
-| `GET` | `/v1/siat/batches` / `/batches/{batchId}` | Auditoría de lotes y detalle |
-| `GET` | `/v1/siat/contingencies` / `/contingencies/{eventId}` | Auditoría de contingencias y detalle |
-| `GET` | `/v1/api/usage` / `/v1/api/requests` | Consumo y solicitudes de las API keys |
-| `POST` | `/v1/companies/{id}/api-keys` | Crear API key (JWT) |
+| Área | Ruta |
+|---|---|
+| Auth | `POST /v1/auth/signup`, `POST /v1/auth/login`, `GET /v1/auth/me` |
+| Empresas | `POST/GET /v1/auth/companies`, `GET/PATCH /v1/companies/{id}` |
+| API keys | `POST/GET/DELETE /v1/companies/{id}/api-keys` |
+| Facturas | `POST /v1/invoices/emit`, `GET /v1/invoices`, `GET /v1/invoices/{id}` |
+| Documentos | `GET /v1/invoices/{id}/xml`, `GET /v1/invoices/{id}/pdf` |
+| SIAT | `POST /v1/siat/setup/{posId}`, `POST /v1/siat/sync/{posId}` |
+| Sectores | `GET /v1/invoices/sectors` |
+| Lotes y contingencias | `GET /v1/siat/batches`, `GET /v1/siat/contingencies` |
+| Uso de API | `GET /v1/api/usage`, `GET /v1/api/requests` |
 
-Los módulos CRUD (`/v1/companies`, `/v1/branches`, `/v1/pos`, `/v1/customers`, `/v1/companies/{id}/certificates`, catálogos) siguen el mismo contrato.
+Las rutas sin prefijo `/v1` pueden existir temporalmente por compatibilidad, pero no forman parte del contrato público estable.
 
----
+Consulta el [contrato completo de la API](./backend/docs/api-v1.md) y el [detalle de sectores](./backend/docs/invoicing-sectors.md).
 
-## 🔄 Flujo de emisión
+## Flujo de emisión
 
 ```text
-POST /v1/invoices/emit (snapshot del comprobante)
-        │
-        ▼
-InvoiceSimplifier → reutiliza customer por identidad fiscal, valida sector/data y calcula totales
-        │
-        ▼
-Valida CUFD vigente → si falta, renueva antes de emitir
-        │
-        ▼
-buildFacturaSDK → adapter sectorial → builder go-siat → SignXML (XAdES) → CUF
-        │
-        ├─► SIAT OK  →  ACCEPTED / OBSERVED (200 OK)
-        │
-        ├─► SIAT rechaza → SIAT_REJECTED (422) + details[]; la factura queda REJECTED para auditoría
-        │
-        └─► timeout/caída → firma local codigoEmision=2 → OFFLINE + evento significativo
-                            (reenvío por paquete y recuperación automática al volver la red)
+POST /v1/invoices/emit
+  -> valida tenant, snapshot y datos sectoriales
+  -> reutiliza CUFD vigente o lo renueva
+  -> genera CUF, XML y firma XAdES
+  -> intenta emitir contra el SIAT
+      -> ACCEPTED / OBSERVED
+      -> SIAT_REJECTED con details[]
+      -> OFFLINE ante caída/timeout, con contingencia para reenvío
 ```
 
----
+Los documentos XML/PDF se guardan en disco o R2 según `STORAGE_DRIVER`. Las descargas requieren pertenecer a la empresa dueña de la factura.
 
-## 🧪 Tests y validación
+## Almacenamiento y respaldos
+
+El modo self-hosted usa `STORAGE_DRIVER=local` por defecto. Los XML/PDF quedan en el volumen Docker `filedata`; los PDF legacy también pueden existir bajo `storage/`.
+
+Un respaldo completo debe incluir:
+
+1. El dump de PostgreSQL.
+2. El volumen `filedata`.
+3. Las variables secretas necesarias para restaurar cifrado y autenticación.
+
+Ejemplo de respaldo PostgreSQL:
+
+```bash
+POSTGRES_PASSWORD=postgres \
+BACKUP_DIR=./backups/postgres \
+./scripts/self-hosted-backup.sh
+```
+
+Después de desplegar puedes ejecutar el smoke test:
+
+```bash
+API_URL=http://127.0.0.1:8081 \
+SMOKE_API_KEY=<api-key> \
+SMOKE_INVOICE_JSON='<payload-json>' \
+./scripts/self-hosted-smoke.sh
+```
+
+R2 se habilita con `STORAGE_DRIVER=r2` y las variables `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` y, opcionalmente, `R2_ENDPOINT`.
+
+## Tests
+
+Backend:
 
 ```bash
 cd backend
-go test ./... -coverprofile=/tmp/supay-cover.out && go tool cover -func=/tmp/supay-cover.out
+go test -race ./...
+go vet ./...
+```
 
-# Integración con PostgreSQL (omitidos si no hay TEST_DATABASE_URL)
-TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/supay_test?sslmode=disable go test ./...
+Las pruebas de integración de PostgreSQL usan `TEST_DATABASE_URL`:
 
-# Frontend / dashboard
-pnpm typecheck && pnpm lint && pnpm test && pnpm build
+```bash
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/supay_test?sslmode=disable \
+go test ./...
+```
 
-# Homologación etapa VI (local, sin credenciales reales)
+Frontend y dashboard:
+
+```bash
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm build
+```
+
+Homologación local de paquetes:
+
+```bash
 node --test tests/paquetes_vi.test.mjs tests/paquetes_vi_validacion.test.mjs
 ```
 
-* La cobertura se reporta en CI (`.github/workflows/backend-ci.yml` ejecuta `go test -race`, `go vet`, verificación de SDK generado y `golangci-lint`); el objetivo sigue en `PLAN.md` (Fase 12).
-* El adaptador SIAT tiene **sandbox** determinístico (`internal/adapters/siat/sandbox`) para CI sin credenciales reales.
-* Las suites live crean facturas reales en PILOTO y guardan `tests/artifacts/`; ese directorio está en `.gitignore` porque contiene identificadores fiscales.
+CI del backend ejecuta tests con race detector, vet, verificación de SDK generado y linter de arquitectura en `.github/workflows/backend-ci.yml`.
 
----
+## Estado del proyecto
 
-## 🧾 Homologación y feedback SIAT
+| Área | Estado |
+|---|---|
+| Multi-tenancy y API keys | Implementado |
+| JWT self-hosted y Better Auth cloud | Implementado |
+| Emisión, anulación y reversión | Implementado |
+| CUIS, CUFD y certificados | Implementado |
+| Contingencia y recuperación | Implementado |
+| Paquetes, compras y ajustes | Implementado |
+| Observabilidad y auditoría | Implementado |
+| Storage local y R2 | Implementado |
+| Dashboard React | Implementado |
+| SDK TypeScript | Pendiente |
+| Homologación oficial del SIN | Pendiente |
 
-La etapa VI se ejecuta con `tests/stress_test_vi.mjs` (12 escenarios × 10 repeticiones, 35.500 facturas PILOTO) y `tests/stress_test_vi_validacion.mjs` (80 validaciones adicionales). Requiere backend local, PostgreSQL, empresa PILOTO con firma y credenciales SIAT reales, POS 0/1 en sucursal 0 y catálogos sincronizados. El helper `backend/cmd/homologation-vi-fixtures` prepara fixtures firmados sin enviar documentos fiscales.
+## Estructura
 
-```bash
-# desde la raíz del proyecto
-cd backend && go build -o /tmp/supay-homologation-vi-fixtures ./cmd/homologation-vi-fixtures
-cd ..
-SIAT_HOMOLOGATION_LIVE=1 node tests/stress_test_vi.mjs
+```text
+.
+├── backend/
+│   ├── cmd/                  # server, migrate, seed y trabajos operativos
+│   ├── internal/
+│   │   ├── domain/           # entidades y reglas fiscales
+│   │   ├── usecase/          # casos de uso
+│   │   ├── ports/            # puertos del dominio
+│   │   ├── adapters/siat/    # integración con el SIAT
+│   │   ├── delivery/http/    # router, middleware y módulos HTTP
+│   │   ├── repository/       # PostgreSQL y migraciones
+│   │   └── storage/          # almacenamiento local y R2
+│   ├── deploy/               # Cloud Run y observabilidad
+│   └── docs/                 # API, arquitectura y operación
+├── frontend/                 # host Vite
+├── packages/dashboard/       # paquete compartido @supay/dashboard
+├── docs/                     # runbooks de self-hosted, cloud y piloto
+├── scripts/                  # ejecución, smoke tests y backups
+└── docker-compose.yml        # perfiles selfhosted, cloud y storage-test
 ```
 
-La aceptación de la API/SIAT no equivale a la homologación oficial: el contador del portal del SIN es la fuente de verdad. Los rechazos se registran como `event=siat_rejection_feedback` con códigos (sin descripciones ni PII) y pueden reportarse con la [plantilla de rechazo SIAT](./.github/ISSUE_TEMPLATE/siat-rejection.yml) para convertirlos en fixtures de regresión. Ver [`backend/docs/homologacion-etapa-vi.md`](./backend/docs/homologacion-etapa-vi.md).
+## Documentación
 
----
+- [API v1](./backend/docs/api-v1.md)
+- [Sectores e invoicing](./backend/docs/invoicing-sectors.md)
+- [Arquitectura](./backend/docs/architecture.md)
+- [Diseño de base de datos](./backend/docs/database-design.md)
+- [Contingencia automática](./backend/docs/contingencia-automatica.md)
+- [Monitoreo y API usage](./backend/docs/api-monitoring.md)
+- [Despliegue self-hosted](./docs/SELF_HOSTED.md)
+- [Despliegue cloud](./backend/deploy/cloudrun/README.md)
+- [Observabilidad](./backend/docs/observability.md)
+- [Plan y roadmap](./backend/PLAN.md)
 
-## 📊 Estado del proyecto
-
-Basado en [`backend/PLAN.md`](./backend/PLAN.md) (14 fases). Resumen honesto:
-
-| Área | Estado | Notas |
-|---|---|---|
-| Multi-tenancy + API keys | 🟢 | `X-API-Key` por empresa, hash, scopes, revocación |
-| Auth de usuarios + membresías | 🟢 | JWT self-hosted, Better Auth/JWKS en cloud, roles por empresa |
-| Dominio desacoplado de SIAT | 🟢 | `FiscalService` + `adapters/siat` + sandbox |
-| BD normalizada + migraciones | 🟢 | FK/CHECK, `catalog_versions`, `cufd/cuis_history`, `api_requests` |
-| Emisión síncrona + contingencia | 🟢 | `POST /v1/invoices/emit` + fallback `OFFLINE` + recuperación |
-| Contrato `/v1` estable | 🟢 | `camelCase`, `posId`, emisión única, aliases |
-| Sectores vía `go-siat` | 🟢 | `GET /v1/invoices/sectors`, `data`/`items[].data`, sector 33 externo |
-| Renovación CUIS/CUFD + alertas cert | 🟢 | Scheduler liviano + webhook `CERTIFICATE_ALERT_WEBHOOK_URL` |
-| River queue + rate limit + breaker | 🟢 | Outbox, workers, token bucket por tenant, métricas |
-| Consumo + auditoría operativa | 🟢 | `/v1/api/usage`, `/v1/api/requests`, lotes y contingencias |
-| Rechazos SIAT clasificados | 🟢 | `SIAT_REJECTED` + `details[]`; feedback sanitizado sin PII |
-| Auditoría de lotes/contingencias | 🟢 | Detalle por `batchId`/`eventId`, códigos y mensajes |
-| Email de factura | 🟢 | Cloud Tasks + worker SMTP (`RUN_MODE=email-worker`) |
-| Observabilidad | 🟢 | Prometheus `/metrics` + Grafana + logs JSON sin PII |
-| Storage `local`/`r2` | 🟢 | `DEPLOYMENT_MODE` + `docker-compose` profiles |
-| Dashboard React | 🟢 | `@supay/dashboard` + host `frontend` |
-| Cobertura >70% | 🟡 | Reportada en CI; objetivo en `PLAN.md` Fase 12 |
-| SDK TypeScript | 🔴 | Pendiente (Fase 13) |
-| Homologación SIN | 🔴 | Etapa VI ejecutada en PILOTO; no homologado — pendiente contador oficial |
-
-> ⚠️ **Importante:** Supay aún **no está homologado por el SIN**. Es software experimental en desarrollo activo.
-
----
-
-## 🌱 Código abierto, con límites claros
-
-El código es público y cualquier desarrollador boliviano puede:
-
-* 📚 Aprender cómo funciona la integración con el SIAT
-* 🏢 Integrar Supay dentro de su ERP, POS o inventario
-* 🖥️ Desplegar su propia instancia **self-hosted**
-* 🔌 Construir módulos y adaptadores
-* 🤝 Contribuir al ecosistema boliviano
-
-Lo único que la licencia **no permite** es tomar Supay (o un derivado) y ofrecerlo como **servicio/API de facturación que compita directamente con Supay**, sea hospedado por terceros o self-hosted por el cliente. Ver [📜 Licencia](#-licencia).
-
----
-
-## 🤝 Contribuir
+## Contribuir
 
 ```bash
 git checkout -b feature/nueva-funcionalidad
-git commit -m "feat: agregar soporte CUFD"
+# realiza y verifica los cambios
+git commit -m "feat: describe el cambio"
 git push origin feature/nueva-funcionalidad
-# luego abre un Pull Request
 ```
 
-> Al contribuir aceptas que tu aporte se distribuye bajo la [SupayAPI License v1.0](./LICENSE.md).
+Antes de enviar una integración o cambio fiscal, ejecuta las pruebas relevantes y evita incluir datos reales de certificados, NITs, firmas o respuestas fiscales en fixtures o logs.
 
----
+Los aportes se distribuyen bajo [SupayAPI License v1.0](./LICENSE.md).
 
-## 📚 Stack visual
+## Licencia
 
-<div align="center">
+Supay se distribuye bajo **SupayAPI License v1.0**.
 
-| Backend | Base de datos | Infra & Observabilidad | Frontend |
-|---|---|---|---|
-| ![Go](https://skillicons.dev/icons?i=go) ![Chi](https://img.shields.io/badge/Chi-v5-00ADD8) | ![Postgres](https://skillicons.dev/icons?i=postgres) | ![Docker](https://skillicons.dev/icons?i=docker) ![Prometheus](https://skillicons.dev/icons?i=prometheus) ![Grafana](https://skillicons.dev/icons?i=grafana) | ![React](https://skillicons.dev/icons?i=react) ![TypeScript](https://skillicons.dev/icons?i=ts) ![Vite](https://skillicons.dev/icons?i=vite) ![Tailwind](https://skillicons.dev/icons?i=tailwind) |
+Se permite usar, copiar, modificar y distribuir el software, incluso dentro de productos comerciales. No se permite ofrecer Supay o derivados como un servicio/API de facturación competidor para terceros, ni remover avisos de copyright o licencia.
 
-**Go 1.25 · Chi v5 · go-siat v2 · PostgreSQL 16 · River · GORM/Pgx · Prometheus/Grafana · React 19 · Vite 8 · Tailwind 4**
-
-</div>
-
----
-
-## 📖 Documentación
-
-* [`backend/docs/api-v1.md`](./backend/docs/api-v1.md) — contrato público `/v1`, auth y emisión
-* [`backend/docs/invoicing-sectors.md`](./backend/docs/invoicing-sectors.md) — sectores y ejemplos
-* [`backend/docs/api-monitoring.md`](./backend/docs/api-monitoring.md) — consumo por API key y auditoría
-* [`backend/docs/architecture.md`](./backend/docs/architecture.md) — arquitectura del backend
-* [`backend/docs/database-design.md`](./backend/docs/database-design.md) — modelo de datos
-* [`backend/docs/contingencia-automatica.md`](./backend/docs/contingencia-automatica.md) — fallback y recuperación
-* [`backend/docs/invoice-email-cloud.md`](./backend/docs/invoice-email-cloud.md) — email con Cloud Tasks
-* [`backend/docs/better-auth-cloud.md`](./backend/docs/better-auth-cloud.md) — contrato Better Auth en cloud
-* [`backend/docs/observability.md`](./backend/docs/observability.md) — métricas, logs y dashboards
-* [`backend/docs/sdk-facturacion-una-factura.md`](./backend/docs/sdk-facturacion-una-factura.md) — emisión en una sola operación
-* [`backend/docs/beta-scope.md`](./backend/docs/beta-scope.md) — alcance congelado de la beta
-* [`backend/docs/homologacion-etapa-vi.md`](./backend/docs/homologacion-etapa-vi.md) — suite y evidencia de homologación
-* [`docs/SELF_HOSTED.md`](./docs/SELF_HOSTED.md) y [`docs/beta-selfhosted.md`](./docs/beta-selfhosted.md) — despliegue self-hosted
-* [`docs/beta-cloud.md`](./docs/beta-cloud.md) y [`docs/beta-launch-checklist.md`](./docs/beta-launch-checklist.md) — beta cloud y checklist de lanzamiento
-* [`docs/pilot-beta-runbook.md`](./docs/pilot-beta-runbook.md) — operación del piloto
-* [`backend/PLAN.md`](./backend/PLAN.md) — plan maestro multi-tenant y roadmap por fases
-* [`backend/ARCHITECURE.md`](./backend/ARCHITECURE.md) — análisis sectorial verificable (Supay V2)
-
----
-
-## 📜 Licencia
-
-Supay se distribuye bajo la **SupayAPI License v1.0**, inspirada en la Elastic License 2.0.
-
-**Puedes:** usar, copiar, modificar, distribuir y usar comercialmente, incluso integrarlo en tu ERP/POS y vender ese producto (self-host incluido) y auto-alojarlo.
-
-**No puedes:** ofrecer Supay como SaaS gestionado a terceros; distribuir Supay (o derivado) como tu propio producto/API de facturación competidor (hospedado o self-hosted por el cliente); ni remover avisos de copyright/licencia.
-
-Texto completo en [`LICENSE.md`](./LICENSE.md).
-
-```text
-SupayAPI License v1.0 © 2026 Ramiro Brandon Mamani Quisbert
-```
-
----
-
-## 👹 ¿Por qué “Supay”?
-
-En la cosmovisión andina, **Supay** es la fuerza del mundo subterráneo asociada a la transformación y el poder. El proyecto toma ese nombre porque busca **transformar una integración fiscal oscura y compleja en una experiencia de desarrollo moderna, clara y poderosa**.
+Texto completo: [LICENSE.md](./LICENSE.md).
 
 ---
 
 <div align="center">
 
-### 🇧🇴 Hecho en Bolivia para desarrolladores bolivianos
-
-**Go · React · SIAT · Open Source**
-
-⭐ **Si el proyecto te parece útil, dale una estrella.**
+Hecho en Bolivia para desarrolladores bolivianos.
 
 </div>

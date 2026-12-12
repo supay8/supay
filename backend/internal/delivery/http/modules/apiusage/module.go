@@ -22,6 +22,22 @@ func filter(r *http.Request) (domain.APIUsageFilter, error) {
 	q := r.URL.Query()
 	f := domain.APIUsageFilter{Range: q.Get("range"), APIKeyID: q.Get("keyId"), Status: q.Get("status"), Method: q.Get("method"), Query: q.Get("q"), Limit: 25}
 	var err error
+	if q.Has("from") || q.Has("to") {
+		if !q.Has("from") || !q.Has("to") {
+			return f, domain.NewBadRequestError("from y to son obligatorios para un rango personalizado")
+		}
+		location := time.FixedZone("America/La_Paz", -4*60*60)
+		f.From, err = time.ParseInLocation("2006-01-02", q.Get("from"), location)
+		if err != nil {
+			return f, domain.NewBadRequestError("from debe usar el formato YYYY-MM-DD")
+		}
+		end, parseErr := time.ParseInLocation("2006-01-02", q.Get("to"), location)
+		if parseErr != nil {
+			return f, domain.NewBadRequestError("to debe usar el formato YYYY-MM-DD")
+		}
+		f.To = end.AddDate(0, 0, 1)
+		f.CustomRange = true
+	}
 	if q.Has("limit") {
 		f.Limit, err = strconv.Atoi(q.Get("limit"))
 		if err != nil {

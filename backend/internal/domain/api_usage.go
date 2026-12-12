@@ -25,6 +25,7 @@ func (APIRequest) TableName() string { return "api_requests" }
 
 type APIUsageFilter struct {
 	From, To                               time.Time
+	CustomRange                            bool
 	Range, APIKeyID, Status, Method, Query string
 	Limit, Offset                          int
 }

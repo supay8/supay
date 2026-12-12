@@ -456,8 +456,8 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
         createProduct: () => { throw notSupported("POST /products") },
         addProductMapping: () => { throw notSupported("POST /products/{id}/mappings") },
 
-        getAPIUsage: (params) => request<APIUsageOverview>("/api/usage", { query: { range: params.range, keyId: params.key_id } }),
-        listAPIRequests: (params) => request<Paginated<APIRequest>>("/api/requests", { query: { range: params.range, keyId: params.key_id, status: params.status, method: params.method, q: params.q, limit: params.limit, offset: params.offset } }),
+        getAPIUsage: (params) => request<APIUsageOverview>("/api/usage", { query: { range: params.range, from: params.from, to: params.to, keyId: params.key_id } }),
+        listAPIRequests: (params) => request<Paginated<APIRequest>>("/api/requests", { query: { range: params.range, from: params.from, to: params.to, keyId: params.key_id, status: params.status, method: params.method, q: params.q, limit: params.limit, offset: params.offset } }),
         getAPIBaseUrl: () => buildUrl(baseUrl, API_V1),
 
         // Invoices (contrato estable /v1)

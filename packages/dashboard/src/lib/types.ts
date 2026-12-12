@@ -166,6 +166,8 @@ export interface EventContext {
 
 export interface APIUsageParams {
   range?: "24h" | "7d" | "30d"
+  from?: string
+  to?: string
   key_id?: string
   status?: string
   method?: string

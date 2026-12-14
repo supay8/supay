@@ -33,6 +33,7 @@ type AuthOptions struct {
 	Routes            AuthRoutes
 	Tokens            AccessTokenVerifier
 	Memberships       CompanyMembershipLookup
+	PersonalSandbox   http.HandlerFunc
 	SignedDownload    http.HandlerFunc
 	APIUsage          ports.APIUsageRecorder
 	CloudProvisioning http.HandlerFunc
@@ -87,18 +88,25 @@ func registerTenantRoutes(r chi.Router, registered []modules.Module, lookup ApiK
 }
 
 func registerAuthRoutes(r chi.Router, auth AuthOptions) {
-	if auth.Routes == nil {
+	if auth.Routes == nil && auth.PersonalSandbox == nil {
 		return
 	}
 	r.Route("/auth", func(routes chi.Router) {
-		routes.Group(func(public chi.Router) {
-			public.Use(RateLimitIP(1, 10, 5*time.Minute))
-			auth.Routes.RegisterPublicRoutes(public)
-		})
+		if auth.Routes != nil {
+			routes.Group(func(public chi.Router) {
+				public.Use(RateLimitIP(1, 10, 5*time.Minute))
+				auth.Routes.RegisterPublicRoutes(public)
+			})
+		}
 		if auth.Tokens != nil {
 			routes.Group(func(protected chi.Router) {
 				protected.Use(UserMiddleware(auth.Tokens))
-				auth.Routes.RegisterProtectedRoutes(protected)
+				if auth.Routes != nil {
+					auth.Routes.RegisterProtectedRoutes(protected)
+				}
+				if auth.PersonalSandbox != nil {
+					protected.Post("/sandbox", auth.PersonalSandbox)
+				}
 			})
 		}
 	})

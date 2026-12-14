@@ -4,71 +4,58 @@ Supay es un servicio cloud de autoservicio. Las decisiones de un cliente se
 configuran en el panel/API y se persisten por espacio. Las variables de entorno
 se reservan para infraestructura y secretos del despliegue.
 
-## Cuenta, espacios y claves
+## Sandbox personal, empresas y claves
 
-Una cuenta puede tener un sandbox y un espacio conectado con SIAT simultáneamente.
-Cada espacio tiene un `tenant_id` propio y un modo inmutable (`tenants.sandbox`).
-`workspaceAccountId` agrupa ambos; no concede acceso por sí mismo. La membresía
-vigente de la cuenta autoriza al usuario, tanto con JWT local como con Better Auth.
+Cada identidad autenticada tiene un único sandbox personal, independiente de sus
+empresas. La identidad incluye el proveedor (`jwt` o `better_auth`) y el ID del
+usuario; dos personas de una organización no comparten sandbox. Cada sandbox y
+cada empresa conservan su propio `tenant_id` y el modo inmutable
+(`tenants.sandbox`). La relación `personal_sandboxes` autoriza al dueño sin
+conceder acceso a sus empresas ni a las de otros miembros.
 
 Los datos quedan separados mediante el límite de tenant existente: facturas,
 clientes, numeración, CUIS/CUFD, catálogos, certificados, eventos, lotes, archivos,
-preferencias, consumo y claves. No se copian datos fiscales al abrir otro espacio.
+preferencias, consumo y claves. No se copian datos fiscales al abrir el sandbox.
 
 - Las claves `sup_test_…` operan exclusivamente en su sandbox.
-- Las claves `sup_live_…` operan exclusivamente en su espacio SIAT.
+- Las claves `sup_live_…` operan exclusivamente en la empresa seleccionada.
 - El prefijo se genera desde el modo persistido; nunca desde el nombre del tenant.
-- El selector del panel cambia el espacio consultado, limpia cachés y reinicia los
-  formularios. No modifica las claves ni las integraciones que ya están operando.
+- El panel ofrece el sandbox personal como destino independiente de la lista de
+  empresas. Las empresas ya no tienen un selector Sandbox/Real.
 - `PILOTO` y `PRODUCCION` son ambientes del SIAT, independientes del simulador.
 - Las claves de integración no pueden crear ni enumerar otros espacios. Esa
   gestión requiere una sesión humana autorizada.
 
-## Empezar sin NIT
+## Abrir el sandbox personal
 
-En el panel, «Empezar en sandbox» está seleccionado al crear una empresa. Basta
-el nombre. La API equivalente, con la sesión del usuario, es:
-
-```http
-POST /v1/auth/companies
-Authorization: Bearer <sesión>
-Content-Type: application/json
-
-{"businessName":"Mi integración","sandbox":true}
-```
-
-Se asignan identidad numérica, municipio, dirección y actividad de prueba.
-No se requiere NIT real, token delegado ni certificado digital. El panel Sandbox
-prepara una sucursal/POS, sincroniza catálogos y obtiene CUIS/CUFD simulados usando
-las mismas rutas de preparación del servicio real. Después permite crear una
-clave de prueba y copiar un ejemplo de emisión con el POS correspondiente.
-
-El registro `/auth/companies` corresponde al proveedor de identidad local.
-Cloud utiliza el aprovisionamiento autenticado existente
-`POST /v1/internal/companies` con `authOrganizationId` y `sandbox: true`.
-Los reintentos de aprovisionamiento sandbox reutilizan el espacio y nunca
-vuelven a revelar una clave secreta.
-
-## Entrar y salir desde el panel
-
-El selector Sandbox/Real abre el espacio correspondiente. Para crear el espacio
-SIAT desde una sesión del panel:
+En el panel, «Abrir Sandbox» crea o recupera el sandbox personal autenticado. La
+operación es idempotente y no requiere NIT, nombre de empresa ni certificado:
 
 ```http
-POST /v1/companies/{espacioActual}/workspaces
+POST /v1/auth/sandbox
 Authorization: Bearer <sesión>
-X-Company-ID: <espacioActual>
-Content-Type: application/json
-
-{"sandbox":false,"nit":"<NIT real>"}
 ```
 
-Para abrir/crear el sandbox desde un espacio SIAT, enviar `{"sandbox":true}`.
-`GET /v1/companies/{espacioActual}/workspaces` lista los espacios autorizados de
-esa cuenta. Crear el mismo modo es idempotente incluso entre réplicas.
-Cambiar `sandbox` mediante PATCH devuelve conflicto: el historial conserva su
-modo. Los datos fiscales y credenciales del nuevo espacio SIAT se completan por
-separado en la configuración existente antes de emitir contra SIAT.
+Se asigna una identidad numérica de prueba. El panel Sandbox prepara una
+sucursal/POS, sincroniza catálogos y obtiene CUIS/CUFD simulados usando las
+mismas rutas de preparación del servicio real. Después permite crear una clave
+de prueba y copiar un ejemplo de emisión con el POS correspondiente.
+
+La cinta «Sandbox personal» se muestra sobre el encabezado mientras ese tenant
+está seleccionado. Cambiar a una empresa desde el selector del encabezado oculta
+la cinta y mantiene separados ambos historiales.
+
+## Empresas
+
+Las empresas se crean para operar con SIAT y requieren NIT. La API de creación
+de empresas autenticada no acepta `sandbox: true`; los sandboxes personales se
+abren mediante `POST /auth/sandbox`. La API histórica de workspaces tampoco
+permite crear un sandbox asociado a una empresa.
+
+Los sandboxes creados anteriormente por empresa se conservan sin cambios en la
+base de datos, pero dejan de estar autorizados como espacios heredados y no se
+muestran en el panel. El sandbox personal nuevo no importa ni fusiona esos
+historiales.
 
 ## Simulación
 
@@ -95,16 +82,20 @@ requieren pruebas contra el SIAT con las credenciales correspondientes.
 
 ## Despliegue y verificación
 
-Aplicar migraciones `000026_workspaces` y `000027_sandbox_state` antes de desplegar
-el backend. Los tenants existentes conservan sus datos y su conexión SIAT.
-No existe una bandera global `SIAT_SANDBOX`.
+Aplicar migraciones `000026_workspaces`, `000027_sandbox_state` y
+`000028_personal_sandboxes` antes de desplegar el backend. Los tenants existentes
+conservan sus datos y conexión SIAT. Los sandboxes previos por empresa se
+conservan, pero solo el sandbox personal queda autorizado como sandbox en el
+panel. No existe una bandera global `SIAT_SANDBOX`.
 
 Pruebas relevantes:
 
-- `TestSandboxWorkspaceEndToEnd`: registro sin NIT, espacios, claves, emisión,
+- `TestSandboxWorkspaceEndToEnd`: sandbox personal sin NIT, empresa real, claves, emisión,
   XML/PDF, rechazo, anulación/reversión y accesos cruzados mediante el router real.
-- `TestWorkspacesAreImmutableAndConcurrentCreationIsIdempotent`: concurrencia,
-  membresías y protección de modo en PostgreSQL.
+- `TestLegacySandboxWorkspaceIsHiddenAndCannotCreatePerCompanySandbox` y
+  `TestPersonalSandboxIsUniquePerUserAndIsolated` y
+  `TestCloudMembershipIncludesPersonalSandboxWithoutGrantingLocalIdentity`:
+  aislamiento, idempotencia, membresías y protección de modo en PostgreSQL.
 - `TestCloudMembershipIncludesWorkspacesWithoutGrantingLocalIdentity`:
   autorización Better Auth, revocación y separación de proveedores de identidad.
 - `TestSandboxLifecycleAndScenarios`: estado entre réplicas y escenarios.

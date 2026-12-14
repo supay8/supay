@@ -84,14 +84,21 @@ func TestSandboxWorkspaceEndToEnd(t *testing.T) {
 	decode(call("POST", "/auth/signup", map[string]string{"name": "Sandbox E2E", "email": fmt.Sprintf("sandbox-%d@example.test", time.Now().UnixNano()), "password": "fixture-password"}, "", 201), &auth)
 	token = auth.AccessToken
 	var sandbox domain.Company
-	decode(call("POST", "/auth/companies", map[string]any{"businessName": "Integración sin NIT", "sandbox": true, "invoiceEmailEnabled": true}, "", 201), &sandbox)
+	decode(call("POST", "/auth/sandbox", map[string]any{}, "", 200), &sandbox)
 	companyID = sandbox.ID
 	if !sandbox.Sandbox || sandbox.Nit == "" || sandbox.WorkspaceAccountID != sandbox.ID {
 		t.Fatalf("sandbox identity: %+v", sandbox)
 	}
+	var sameSandbox domain.Company
+	decode(call("POST", "/auth/sandbox", map[string]any{}, "", 200), &sameSandbox)
+	if sameSandbox.ID != sandbox.ID {
+		t.Fatalf("personal sandbox changed between requests: %s != %s", sameSandbox.ID, sandbox.ID)
+	}
+	call("POST", "/auth/companies", map[string]any{"businessName": "Empresa", "sandbox": true}, "", 400)
+	call("POST", "/companies/"+sandbox.ID+"/workspaces", map[string]any{"sandbox": true}, "", 400)
 	var live domain.Company
-	decode(call("POST", "/companies/"+sandbox.ID+"/workspaces", map[string]any{"sandbox": false, "nit": fmt.Sprintf("88%d", os.Getpid())}, "", 200), &live)
-	if live.Sandbox || live.ID == sandbox.ID || live.WorkspaceAccountID != sandbox.ID {
+	decode(call("POST", "/auth/companies", map[string]any{"businessName": "Empresa fiscal", "sandbox": false, "nit": fmt.Sprintf("88%d", os.Getpid())}, "", 201), &live)
+	if live.Sandbox || live.ID == sandbox.ID || live.WorkspaceAccountID != live.ID {
 		t.Fatalf("live identity: %+v", live)
 	}
 	call("PATCH", "/companies/"+sandbox.ID, map[string]any{"sandbox": false}, "", 409)

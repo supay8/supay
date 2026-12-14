@@ -11,10 +11,11 @@ import (
 type BranchUsecase struct {
 	repo        ports.BranchRepository
 	companyRepo ports.CompanyRepository
+	posRepo     ports.PointOfSaleRepository
 }
 
-func NewBranchUsecase(repo ports.BranchRepository, companyRepo ports.CompanyRepository) *BranchUsecase {
-	return &BranchUsecase{repo: repo, companyRepo: companyRepo}
+func NewBranchUsecase(repo ports.BranchRepository, companyRepo ports.CompanyRepository, posRepo ports.PointOfSaleRepository) *BranchUsecase {
+	return &BranchUsecase{repo: repo, companyRepo: companyRepo, posRepo: posRepo}
 }
 
 type CreateBranchRequest struct {
@@ -106,6 +107,15 @@ func (uc *BranchUsecase) Update(req UpdateBranchRequest, id string) (*domain.Bra
 func (uc *BranchUsecase) Delete(id string) error {
 	if _, err := uc.GetByID(id); err != nil {
 		return err
+	}
+	if uc.posRepo != nil {
+		pointsOfSale, err := uc.posRepo.ListByBranch(id)
+		if err != nil {
+			return err
+		}
+		if len(pointsOfSale) > 0 {
+			return domain.NewConflictError("la sucursal tiene puntos de venta activos; elimínelos primero")
+		}
 	}
 	return uc.repo.Delete(id)
 }

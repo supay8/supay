@@ -6,6 +6,7 @@ import (
 
 	"github.com/brandsrx/supay/internal/domain"
 	"github.com/brandsrx/supay/internal/models"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -66,6 +67,66 @@ func (r *PostgresCompanyRepository) EnsureWorkspace(ctx context.Context, id stri
 		if isUniqueViolation(err) {
 			return nil, domain.ErrCompanyNitConflict
 		}
+		return nil, repositoryError(err)
+	}
+	return result, nil
+}
+
+func (r *PostgresCompanyRepository) EnsurePersonalSandbox(ctx context.Context, provider, userID string, candidate *domain.Company) (*domain.Company, error) {
+	if (provider != "jwt" && provider != "better_auth") || uuid.Validate(userID) != nil || candidate == nil || !candidate.Sandbox {
+		return nil, domain.NewBadRequestError("identidad o sandbox personal inválido")
+	}
+
+	var result *domain.Company
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", provider+":"+userID).Error; err != nil {
+			return err
+		}
+
+		var active bool
+		userTable := "public.users"
+		if provider == "better_auth" {
+			userTable = "auth.users"
+		}
+		if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM "+userTable+" WHERE id = ?)", userID).Scan(&active).Error; err != nil {
+			return err
+		}
+		if !active {
+			return domain.NewUnauthorizedError("la sesión ya no es válida")
+		}
+
+		var owner models.PersonalSandbox
+		err := tx.Where("provider = ? AND user_id = ?", provider, userID).First(&owner).Error
+		if err == nil {
+			var tenant models.Company
+			if err := tx.Where("id = ? AND sandbox = true AND is_active = true", owner.TenantID).First(&tenant).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return domain.NewConflictError("el sandbox personal está desactivado")
+				}
+				return err
+			}
+			result, err = (&PostgresCompanyRepository{db: tx}).withTenantConfig(&tenant)
+			return err
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+
+		if err := createCompany(tx, candidate); err != nil {
+			return err
+		}
+		owner = models.PersonalSandbox{
+			Provider: provider,
+			UserID:   userID,
+			TenantID: candidate.ID,
+		}
+		if err := tx.Create(&owner).Error; err != nil {
+			return err
+		}
+		result = candidate
+		return nil
+	})
+	if err != nil {
 		return nil, repositoryError(err)
 	}
 	return result, nil

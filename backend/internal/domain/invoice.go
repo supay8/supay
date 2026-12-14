@@ -40,7 +40,7 @@ type InvoiceItem struct {
 	Description       string  `json:"description"`
 	CodigoActividad   *string `json:"codigoActividad,omitempty"`
 	CodigoProductoSin *string `json:"codigoProductoSin,omitempty"`
-	UnitCode          *int    `json:"unitCode,omitempty"`
+	UnitCode          *int    `json:"unidadMedida,omitempty"`
 	Quantity          float64 `json:"quantity"`
 	UnitPrice         float64 `json:"unitPrice"`
 	Discount          float64 `json:"discount"`

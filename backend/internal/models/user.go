@@ -22,3 +22,12 @@ type UserTenant struct {
 }
 
 func (UserTenant) TableName() string { return "user_tenants" }
+
+type PersonalSandbox struct {
+	Provider  string    `gorm:"type:varchar(20);primaryKey"`
+	UserID    string    `gorm:"column:user_id;type:uuid;primaryKey"`
+	TenantID  string    `gorm:"column:tenant_id;type:uuid;uniqueIndex;not null"`
+	CreatedAt time.Time `gorm:"not null"`
+}
+
+func (PersonalSandbox) TableName() string { return "personal_sandboxes" }

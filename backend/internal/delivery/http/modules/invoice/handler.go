@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"mime"
 	"net/http"
 	"strconv"
@@ -90,8 +89,6 @@ func (h *handler) emitV1(w http.ResponseWriter, r *http.Request) {
 	}
 	inv, err := h.uc.EmitSimplified(r.Context(), req)
 	if err != nil {
-		log.Println("---------")
-		log.Println(err)
 		if inv != nil && inv.ID != "" {
 			w.Header().Set("Location", "/v1/invoices/"+inv.ID)
 			deliveryHttp.RespondErrorWithInvoiceID(w, err, inv.ID)

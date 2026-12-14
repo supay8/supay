@@ -159,10 +159,7 @@ func classifyError(err error) (int, errorBody) {
 				Message: "el servicio SIAT no está disponible",
 			}
 		}
-		return http.StatusBadGateway, errorBody{
-			Code:    CodeSiatUnavailable,
-			Message: "el servicio SIAT no respondió correctamente",
-		}
+		return http.StatusBadGateway, siatUpstreamBody(siatErr)
 	}
 
 	var badRequest *domain.BadRequestError
@@ -424,4 +421,35 @@ func logError(w http.ResponseWriter, status int, body errorBody, err error) {
 	} else {
 		slog.Warn("request rechazado", attrs...)
 	}
+}
+
+// siatUpstreamBody describe un rechazo del SIAT con el motivo que el propio
+// SIAT devolvió (mensajes con código o faultstring), en lugar de un genérico:
+// sin él no se distingue un token inválido de un CUIS rechazado.
+func siatUpstreamBody(siatErr *goSiat.SiatError) errorBody {
+	body := errorBody{Code: CodeSiatUnavailable, Message: "el servicio SIAT no respondió correctamente"}
+	for _, m := range siatErr.Mensajes {
+		body.Details = append(body.Details, errorDetail{Code: m.Codigo, Message: m.Descripcion})
+	}
+	fault, _ := siatErr.Details["faultstring"].(string)
+	fault = strings.TrimSpace(fault)
+	switch {
+	case siatErr.Code == "AUTH_FAILED":
+		body.Reason = "SIAT_AUTH_REJECTED"
+		body.Field = "tokenDelegado"
+		body.Message = "El SIAT rechazó el token delegado de la empresa"
+		if fault != "" {
+			body.Message += ": " + fault
+		}
+		body.Action = "Verifique que el token delegado, el código de sistema, el NIT y el ambiente correspondan al mismo sistema registrado en el SIN."
+	case len(body.Details) > 0:
+		body.Code = CodeSiatRejected
+		body.Message = "El SIAT rechazó la operación"
+		if siatErr.SiatCode != 0 {
+			body.Message = fmt.Sprintf("El SIAT rechazó la operación (código %d)", siatErr.SiatCode)
+		}
+	case fault != "":
+		body.Message = "El SIAT devolvió un error: " + fault
+	}
+	return body
 }

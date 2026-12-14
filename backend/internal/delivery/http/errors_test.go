@@ -272,3 +272,23 @@ func TestSINTokenFaultHasTargetedNonRetryableDiagnostic(t *testing.T) {
 		t.Fatalf("SIN authentication was confused with contingency or application authentication: %s", encoded)
 	}
 }
+
+func TestSiatRejectionExposesSIATReason(t *testing.T) {
+	t.Run("token rechazado en CUIS", func(t *testing.T) {
+		siatErr := goSiat.NewAuthError("el SIAT rechazó las credenciales: API KEY NO VALIDO")
+		siatErr.Details = map[string]any{"faultstring": "API KEY NO VALIDO"}
+		status, body := classifyError(fmt.Errorf("siat cuis: %w", siatErr))
+		body = enrichError(status, body)
+		if status != http.StatusBadGateway || body.Reason != "SIAT_AUTH_REJECTED" || body.Field != "tokenDelegado" || body.Retryable || !strings.Contains(body.Message, "API KEY NO VALIDO") {
+			t.Fatalf("status=%d body=%+v", status, body)
+		}
+	})
+	t.Run("mensajes del SIAT llegan como detalles", func(t *testing.T) {
+		siatErr := goSiat.NewSiatError(904, "[904] CUIS INVALIDO")
+		siatErr.Mensajes = []goSiat.MensajeServicio{{Codigo: 904, Descripcion: "CUIS INVALIDO"}}
+		status, body := classifyError(fmt.Errorf("siat cufd: %w", siatErr))
+		if status != http.StatusBadGateway || body.Code != CodeSiatRejected || len(body.Details) != 1 || body.Details[0].Code != 904 || !strings.Contains(body.Message, "904") {
+			t.Fatalf("status=%d body=%+v", status, body)
+		}
+	})
+}

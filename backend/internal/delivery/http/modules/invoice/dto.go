@@ -2,6 +2,7 @@ package invoice
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,8 +26,8 @@ type invoiceItemDTO struct {
 	Code              string          `json:"code"`
 	Description       string          `json:"description"`
 	CodigoActividad   *string         `json:"codigoActividad,omitempty"`
-	CodigoProductoSin *string         `json:"codigoProductoSin,omitempty"`
-	UnitCode          *int            `json:"unitCode,omitempty"`
+	CodigoProductoSin *int64          `json:"codigoProductoSin,omitempty"`
+	UnitCode          *int            `json:"unidadMedida,omitempty"`
 	Quantity          float64         `json:"quantity"`
 	UnitPrice         float64         `json:"unitPrice"`
 	Discount          float64         `json:"discount"`
@@ -107,7 +108,7 @@ func toInvoiceItemDTO(it domain.InvoiceItem) invoiceItemDTO {
 		Code:              it.Code,
 		Description:       it.Description,
 		CodigoActividad:   it.CodigoActividad,
-		CodigoProductoSin: it.CodigoProductoSin,
+		CodigoProductoSin: optionalInt64(it.CodigoProductoSin),
 		UnitCode:          it.UnitCode,
 		Quantity:          it.Quantity,
 		UnitPrice:         it.UnitPrice,
@@ -115,6 +116,21 @@ func toInvoiceItemDTO(it domain.InvoiceItem) invoiceItemDTO {
 		Subtotal:          it.Subtotal,
 		SectorData:        it.SectorData,
 	}
+}
+
+func optionalInt64(value *string) *int64 {
+	if value == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*value)
+	if trimmed == "" {
+		return nil
+	}
+	parsed, err := strconv.ParseInt(trimmed, 10, 64)
+	if err != nil {
+		return nil
+	}
+	return &parsed
 }
 
 func toInvoiceDTO(inv *domain.Invoice, includes map[string]bool) invoiceDTO {

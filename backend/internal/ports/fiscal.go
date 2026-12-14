@@ -131,7 +131,7 @@ type CredentialRequest struct {
 // CuisResult es la respuesta de una solicitud de CUIS.
 type CuisResult struct {
 	Codigo        string          `json:"codigo"`
-	FechaVigencia time.Time       `json:"fecha_vigencia"`
+	FechaVigencia time.Time       `json:"fechaVigencia"`
 	Transaccion   bool            `json:"transaccion"`
 	Mensajes      []FiscalMessage `json:"mensajes,omitempty"`
 }
@@ -139,10 +139,10 @@ type CuisResult struct {
 // CufdResult es la respuesta de una solicitud de CUFD.
 type CufdResult struct {
 	Codigo        string          `json:"codigo"`
-	CodigoControl string          `json:"codigo_control"`
-	CodigoQR      *string         `json:"codigo_qr,omitempty"`
+	CodigoControl string          `json:"codigoControl"`
+	CodigoQR      *string         `json:"codigoQr,omitempty"`
 	Direccion     string          `json:"direccion"`
-	FechaVigencia time.Time       `json:"fecha_vigencia"`
+	FechaVigencia time.Time       `json:"fechaVigencia"`
 	Transaccion   bool            `json:"transaccion"`
 	Mensajes      []FiscalMessage `json:"mensajes,omitempty"`
 }
@@ -166,7 +166,7 @@ type FiscalEvent struct {
 // FiscalEventResult es la respuesta de registro de un evento significativo.
 type FiscalEventResult struct {
 	Transaccion     bool            `json:"transaccion"`
-	CodigoRecepcion string          `json:"codigo_recepcion,omitempty"`
+	CodigoRecepcion string          `json:"codigoRecepcion,omitempty"`
 	Mensajes        []FiscalMessage `json:"mensajes,omitempty"`
 }
 
@@ -199,12 +199,12 @@ type FiscalPackage struct {
 // FiscalPackageResult es la respuesta de envío o validación de paquete/masiva.
 type FiscalPackageResult struct {
 	Transaccion      bool            `json:"transaccion"`
-	CodigoEstado     int             `json:"codigo_estado"`
-	CodigoRecepcion  string          `json:"codigo_recepcion,omitempty"`
+	CodigoEstado     int             `json:"codigoEstado"`
+	CodigoRecepcion  string          `json:"codigoRecepcion,omitempty"`
 	Mensajes         []FiscalMessage `json:"mensajes,omitempty"`
 	Archivo          string          `json:"archivo,omitempty"`
-	HashArchivo      string          `json:"hash_archivo,omitempty"`
-	CantidadFacturas int             `json:"cantidad_facturas"`
+	HashArchivo      string          `json:"hashArchivo,omitempty"`
+	CantidadFacturas int             `json:"cantidadFacturas"`
 	Cufs             []string        `json:"cufs,omitempty"`
 }
 

@@ -461,7 +461,7 @@ func (uc *InvoiceUsecase) Create(ctx context.Context, req CreateInvoiceRequest) 
 	// enseñanza (p.ej. 8549100) requieren el sector 11 FSEDU.
 	sector := req.CodigoDocumentoSector
 	if sector <= 0 {
-		sector, err = uc.resolveInvoiceSector(req.InvoiceType, company)
+		sector, err = uc.resolveInvoiceSector(req.InvoiceType, company, req.Items)
 		if err != nil {
 			return nil, err
 		}
@@ -728,7 +728,7 @@ func (uc *InvoiceUsecase) GetByID(ctx context.Context, id string) (*domain.Invoi
 	return inv, nil
 }
 
-func (uc *InvoiceUsecase) resolveInvoiceSector(invoiceType string, company *domain.Company) (int, error) {
+func (uc *InvoiceUsecase) resolveInvoiceSector(invoiceType string, company *domain.Company, items []CreateInvoiceItemRequest) (int, error) {
 	typeName := strings.ToLower(strings.TrimSpace(invoiceType))
 	switch typeName {
 	case "credit_note", "debit_note":
@@ -739,6 +739,16 @@ func (uc *InvoiceUsecase) resolveInvoiceSector(invoiceType string, company *doma
 		actividad := ""
 		if company != nil && company.CodigoActividad != nil {
 			actividad = strings.TrimSpace(*company.CodigoActividad)
+		}
+		// Sin actividad principal configurada, el sector sale de la actividad
+		// del primer ítem (obligatoria y validada contra el padrón).
+		if actividad == "" {
+			for _, it := range items {
+				if it.CodigoActividad != nil && strings.TrimSpace(*it.CodigoActividad) != "" {
+					actividad = strings.TrimSpace(*it.CodigoActividad)
+					break
+				}
+			}
 		}
 		return uc.resolveDocumentoSector(company.ID, actividad)
 	default:
@@ -880,7 +890,7 @@ func (uc *InvoiceUsecase) validarActividadItem(company *domain.Company, itemActi
 func (uc *InvoiceUsecase) resolveDocumentoSector(companyID, actividad string) (int, error) {
 	actividad = strings.TrimSpace(actividad)
 	if actividad == "" {
-		return 0, domain.NewConflictError("no se puede resolver documento-sector: falta el codigo de actividad económica de la empresa")
+		return 0, domain.NewConflictError("no se puede resolver documento-sector: falta el código de actividad económica (configure la actividad principal de la empresa o envíe codigoActividad en los ítems)")
 	}
 	if uc.docSectorRepo == nil {
 		return 0, domain.NewConflictError("no se puede resolver documento-sector: sincronice actividadesDocumentoSector")

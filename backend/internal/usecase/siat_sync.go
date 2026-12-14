@@ -282,7 +282,37 @@ func (uc *SiatUsecase) CatalogReadiness(companyID, pointOfSaleID string) (*domai
 			missing = append(missing, string(operation))
 		}
 	}
+	if uc.certificateRepo != nil && uc.requiresSigningCertificate(companyID) {
+		cert, certErr := uc.certificateRepo.GetActiveByCompany(companyID)
+		switch {
+		case certErr != nil && errors.Is(certErr, domain.ErrNotFound):
+			missing = append(missing, "certificate")
+		case certErr != nil:
+			return nil, certErr
+		case cert == nil || cert.Status != domain.CertificateActive:
+			missing = append(missing, "certificate")
+		case !cert.NotAfter.IsZero() && time.Now().After(cert.NotAfter):
+			missing = append(missing, "certificate_expired")
+		}
+	}
 	return &domain.CatalogReadiness{Ready: len(missing) == 0, Missing: missing, States: outStates}, nil
+}
+
+// requiresSigningCertificate indica si la empresa firma sus documentos. El
+// sandbox simula el SIAT y nunca firma; la modalidad computarizada (2) tampoco
+// usa firma digital. Solo la electrónica en línea de una empresa real la exige.
+func (uc *SiatUsecase) requiresSigningCertificate(companyID string) bool {
+	if uc.companyRepo == nil {
+		return true
+	}
+	company, err := uc.companyRepo.GetByID(companyID)
+	if err != nil || company == nil {
+		return true
+	}
+	if company.Sandbox {
+		return false
+	}
+	return company.Modalidad != fiscal.ModalidadComputarizada
 }
 
 // Sincronizar baja catálogos del SIAT. Con opRaw vacío sincroniza todas las

@@ -267,7 +267,7 @@ func (s *InvoiceRequestSimplifier) Simplify(ctx context.Context, input MinimalIn
 		return nil, domain.NewBadRequestError("el receptor debe coincidir con el snapshot de la factura referenciada")
 	}
 	if request.CodigoDocumentoSector == 0 {
-		request.CodigoDocumentoSector, err = s.uc.resolveInvoiceSector(request.InvoiceType, company)
+		request.CodigoDocumentoSector, err = s.uc.resolveInvoiceSector(request.InvoiceType, company, request.Items)
 		if err != nil {
 			return nil, err
 		}
@@ -411,8 +411,8 @@ func normalizeDocumentType(value string) (string, error) {
 		"1": "CI", "ci": "CI", "cedula": "CI", "cedula_identidad": "CI",
 		"2": "CEX", "cex": "CEX", "extranjero": "CEX",
 		"3": "PAS", "pas": "PAS", "pasaporte": "PAS",
-		"4": "OD", "od": "OD", "otro": "OD",
-		"5": "NIT", "nit": "NIT",
+		"4": "NIT", "nit": "NIT",
+		"5": "OD", "od": "OD", "otro": "OD",
 	}
 	if result, ok := types[alias]; ok {
 		return result, nil

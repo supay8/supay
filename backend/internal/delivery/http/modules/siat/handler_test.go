@@ -380,6 +380,9 @@ func TestSolicitarCUIS(t *testing.T) {
 	if resp.Cuis != "CUIS-123" {
 		t.Errorf("cuis=%q", resp.Cuis)
 	}
+	if _, err := time.Parse(time.RFC3339, resp.FechaVigencia); err != nil {
+		t.Errorf("fechaVigencia=%q no es RFC3339: %v", resp.FechaVigencia, err)
+	}
 }
 
 func TestSolicitarCUFD(t *testing.T) {
@@ -410,16 +413,23 @@ func TestSolicitarCUFD(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d, se esperaba 200", rec.Code)
 	}
-	var resp map[string]any
+	var resp struct {
+		Success       bool   `json:"success"`
+		Cufd          string `json:"cufd"`
+		FechaVigencia string `json:"fechaVigencia"`
+		CodigoControl string `json:"codigoControl"`
+	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("JSON inválido: %v", err)
 	}
-	if !resp["success"].(bool) {
+	if !resp.Success {
 		t.Error("success debe ser true")
 	}
-	data := resp["data"].(map[string]any)
-	if data["cufd"] != "CUFD-123" {
-		t.Errorf("cufd=%q", data["cufd"])
+	if resp.Cufd != "CUFD-123" || resp.CodigoControl != "CTRL-123" {
+		t.Errorf("cufd=%q control=%q", resp.Cufd, resp.CodigoControl)
+	}
+	if _, err := time.Parse(time.RFC3339, resp.FechaVigencia); err != nil {
+		t.Errorf("fechaVigencia=%q no es RFC3339: %v", resp.FechaVigencia, err)
 	}
 }
 
@@ -452,15 +462,20 @@ func TestRegistrarEventoSignificativo(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d, se esperaba 200", rec.Code)
 	}
-	var resp map[string]any
+	var resp struct {
+		Company struct {
+			ID string `json:"id"`
+		} `json:"company"`
+		Response struct {
+			Transaccion     bool   `json:"transaccion"`
+			CodigoRecepcion string `json:"codigoRecepcion"`
+		} `json:"response"`
+	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("JSON inválido: %v", err)
 	}
-	if !resp["success"].(bool) {
-		t.Error("success debe ser true")
-	}
-	if resp["codigo_recepcion"] != "RCPT-123" {
-		t.Errorf("codigo_recepcion=%q", resp["codigo_recepcion"])
+	if !resp.Response.Transaccion || resp.Response.CodigoRecepcion != "RCPT-123" {
+		t.Errorf("response=%+v", resp.Response)
 	}
 }
 

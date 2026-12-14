@@ -253,7 +253,7 @@ func (s *Service) sincronizarParametrica(ctx context.Context, req SolicitudSincr
 			WithCodigoSucursal(req.CodigoSucursal).WithCodigoPuntoVenta(req.CodigoPuntoVenta).WithCuis(req.Cuis).Build())
 	}
 	if err != nil {
-		return nil, fmt.Errorf("siat sincronizar %s: %w", op, err)
+		return nil, synchronizationCallError(op, resp, err)
 	}
 
 	return toRespuestaParametrica(op, resp)
@@ -332,7 +332,7 @@ func (s *Service) sincronizarActividades(ctx context.Context, req SolicitudSincr
 
 	resp, err := s.sdk.Sincronizacion().SincronizarActividades(ctx, request)
 	if err != nil {
-		return nil, fmt.Errorf("siat sincronizar actividades: %w", err)
+		return nil, synchronizationCallError(OpActividades, resp, err)
 	}
 	if err := synchronizationResponseError(OpActividades, resp); err != nil {
 		return nil, err
@@ -368,7 +368,7 @@ func (s *Service) sincronizarProductosServicios(ctx context.Context, req Solicit
 
 	resp, err := s.sdk.Sincronizacion().SincronizarListaProductosServicios(ctx, request)
 	if err != nil {
-		return nil, fmt.Errorf("siat sincronizar productosServicios: %w", err)
+		return nil, synchronizationCallError(OpProductosServicios, resp, err)
 	}
 	if err := synchronizationResponseError(OpProductosServicios, resp); err != nil {
 		return nil, err
@@ -400,7 +400,7 @@ func (s *Service) sincronizarLeyendasFactura(ctx context.Context, req SolicitudS
 
 	resp, err := s.sdk.Sincronizacion().SincronizarListaLeyendasFactura(ctx, request)
 	if err != nil {
-		return nil, fmt.Errorf("siat sincronizar leyendasFactura: %w", err)
+		return nil, synchronizationCallError(OpLeyendasFactura, resp, err)
 	}
 	if err := synchronizationResponseError(OpLeyendasFactura, resp); err != nil {
 		return nil, err
@@ -439,7 +439,7 @@ func (s *Service) sincronizarActividadesDocumentoSector(ctx context.Context, req
 
 	resp, err := s.sdk.Sincronizacion().SincronizarListaActividadesDocumentoSector(ctx, request)
 	if err != nil {
-		return nil, fmt.Errorf("siat sincronizar actividadesDocumentoSector: %w", err)
+		return nil, synchronizationCallError(OpActividadesDocumentoSector, resp, err)
 	}
 	if err := synchronizationResponseError(OpActividadesDocumentoSector, resp); err != nil {
 		return nil, err
@@ -475,7 +475,7 @@ func (s *Service) sincronizarFechaHora(ctx context.Context, req SolicitudSincron
 
 	resp, err := s.sdk.Sincronizacion().SincronizarFechaHora(ctx, request)
 	if err != nil {
-		return nil, fmt.Errorf("siat sincronizar fechaHora: %w", err)
+		return nil, synchronizationCallError(OpFechaHora, resp, err)
 	}
 	if err := synchronizationResponseError(OpFechaHora, resp); err != nil {
 		return nil, err
@@ -492,7 +492,7 @@ func (s *Service) sincronizarVerificarComunicacion(ctx context.Context) (*Respue
 	request := models.NewVerificarComunicacionSincronizacionBuilder().Build()
 	resp, err := s.sdk.Sincronizacion().VerificarComunicacion(ctx, request)
 	if err != nil {
-		return nil, fmt.Errorf("siat sincronizar verificarComunicacion: %w", err)
+		return nil, synchronizationCallError(OpVerificarComunicacion, resp, err)
 	}
 	if err := synchronizationResponseError(OpVerificarComunicacion, resp); err != nil {
 		return nil, err
@@ -516,8 +516,20 @@ func parseCodigoInt(raw string) int {
 	return n
 }
 
-// The SDK may return a decoded envelope with Body.Fault and a nil error,
-// including HTTP 500 responses. Inspect it before reading zero-valued Content.
+// synchronizationCallError conserva el diagnóstico específico del SOAP Fault
+// (p.ej. token delegado rechazado) cuando el SDK devuelve el sobre junto con
+// el error de la llamada.
+func synchronizationCallError(op SincronizacionOp, resp any, err error) error {
+	if v := reflect.ValueOf(resp); v.Kind() == reflect.Pointer && !v.IsNil() {
+		if faultErr := synchronizationResponseError(op, resp); faultErr != nil {
+			return faultErr
+		}
+	}
+	return fmt.Errorf("siat sincronizar %s: %w", op, err)
+}
+
+// Versiones anteriores del SDK devolvían el sobre con Body.Fault y error nil,
+// incluso en HTTP 500. Se inspecciona antes de leer un Content vacío.
 func synchronizationResponseError(op SincronizacionOp, resp any) error {
 	v := reflect.ValueOf(resp)
 	if v.Kind() == reflect.Pointer {

@@ -196,7 +196,7 @@ func TestCompanyUsecaseLifecycleAndValidation(t *testing.T) {
 func TestBranchCustomerAndPointOfSaleLifecycles(t *testing.T) {
 	companies := &phase12CompanyRepo{items: map[string]*domain.Company{"company-1": {ID: "company-1"}}}
 	branches := &phase12BranchRepo{}
-	branchUC := NewBranchUsecase(branches, companies)
+	branchUC := NewBranchUsecase(branches, companies, &phase12POSRepo{})
 	for _, request := range []CreateBranchRequest{{}, {CompanyID: "company-1"}, {CompanyID: "company-1", Name: "Central", CodigoSucursal: -1}} {
 		if _, err := branchUC.Create(request); err == nil {
 			t.Fatalf("branch validation %+v", request)

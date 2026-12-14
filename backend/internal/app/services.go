@@ -41,7 +41,7 @@ func configureServices(c *App) {
 	})
 	c.apiKeyUsecase = usecase.NewApiKeyUsecase(c.companyRepo, c.apiKeyRepo, postgres.NewCompanyBootstrap(c.db), authn.BcryptHasher{})
 	c.pointOfSaleUsecase = usecase.NewPointOfSaleUsecase(c.pointOfSaleRepo, c.branchRepo)
-	c.branchUsecase = usecase.NewBranchUsecase(c.branchRepo, c.companyRepo)
+	c.branchUsecase = usecase.NewBranchUsecase(c.branchRepo, c.companyRepo, c.pointOfSaleRepo)
 	c.customerUsecase = usecase.NewCustomerUsecase(c.customerRepo)
 	c.credentialService = usecase.NewCredentialService(c.pointOfSaleRepo, c.cufdRepo, c.fiscalService, c.cfg.SiatInfra.Modalidad)
 	c.credentialService.SetProvider(c.siatProvider)
@@ -95,6 +95,7 @@ func configureServices(c *App) {
 		c.invoiceRepo, c.siatProvider,
 	)
 	c.siatUsecase.SetFileService(c.invoiceFileService)
+	c.siatUsecase.SetCertificateRepository(c.certificateRepo)
 	c.fiscalReadiness = usecase.NewFiscalReadinessService(c.companyRepo, c.pointOfSaleRepo, c.cufdRepo, c.syncStateRepo, c.credentialService, c.siatUsecase, renewalGuard, c.cfg.Maintenance.CufdRenewalLead)
 	c.fiscalReadiness.SetCuisPolicy(c.cfg.Maintenance.CuisRenewalLead, c.cfg.Maintenance.CuisFallbackValidity)
 	c.fiscalReadiness.SetMetrics(c.maintenanceMetrics)

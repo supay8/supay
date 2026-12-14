@@ -21,7 +21,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "../../components/ui/tooltip"
-import { PanelLeftClose, PanelLeftIcon, PanelRightIcon } from "lucide-react"
+import { PanelLeftClose, PanelLeftIcon } from "lucide-react"
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7

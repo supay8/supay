@@ -8,7 +8,6 @@ import { useDashboardExtensions } from "../../dashboard-context"
 import { formatDateTime } from "../../lib/format"
 import { NavigationSearch } from "./navigation-search"
 import { SidebarUserMenu } from "./user-menu"
-import { WorkspaceSwitcher } from "./workspace-switcher"
 import { OrganizationSwitcher } from "../../components/layout/organization-switcher"
 import { Badge } from "../../components/ui/badge"
 import { Button } from "../../components/ui/button"
@@ -183,7 +182,7 @@ export function AppHeader({
       : "Operación real conectada al ambiente de pruebas del SIN."
 
   return (
-    <header className="sticky top-0 z-30 flex min-h-15 w-full items-center justify-between gap-3 border-b bg-card px-4 py-3 md:h-15 md:py-0 lg:px-6">
+    <header className="flex min-h-15 w-full items-center justify-between gap-3 border-b bg-card px-4 py-3 md:h-15 md:py-0 lg:px-6">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:gap-3">
         <SidebarTrigger className="text-muted-foreground hover:text-foreground" />
         <SidebarUserMenu compact showName align="start" />
@@ -192,8 +191,13 @@ export function AppHeader({
             <span aria-hidden="true" className="text-muted-foreground/40">
               /
             </span>
-            <OrganizationSwitcher />
-            <WorkspaceSwitcher />
+            {sandbox ? (
+              <span className="truncate text-xs font-medium">
+                Sandbox personal
+              </span>
+            ) : (
+              <OrganizationSwitcher />
+            )}
           </>
         ) : null}
       </div>

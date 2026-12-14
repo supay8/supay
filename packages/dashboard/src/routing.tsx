@@ -28,6 +28,9 @@ const SandboxPage = React.lazy(() =>
 const SetupPage = React.lazy(() =>
   import("./pages/setup-page").then((m) => ({ default: m.SetupPage }))
 )
+const NewCompanyPage = React.lazy(() =>
+  import("./pages/setup-page").then((m) => ({ default: m.NewCompanyPage }))
+)
 const CompanyPage = React.lazy(() =>
   import("./pages/company-page").then((m) => ({ default: m.CompanyPage }))
 )
@@ -136,6 +139,22 @@ function CompanyGate({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
+/** En el sandbox, las pantallas de credenciales reales del SIN llevan a /sandbox. */
+function RealCompanyOnly({ children }: { children: React.ReactNode }) {
+  const { activeCompany } = useAuth()
+  if (activeCompany?.company.sandbox) return <Navigate to="/sandbox" replace />
+  return <>{children}</>
+}
+
+function SandboxGate({ children }: { children: React.ReactNode }) {
+  const { activeCompany, companiesLoading, isLoading } = useAuth()
+  if (isLoading || companiesLoading) return <RouteLoader />
+  if (!activeCompany?.company.sandbox) {
+    return <Navigate to="/companies" replace />
+  }
+  return <>{children}</>
+}
+
 export function DashboardRoutes({
   extraRoutes = [],
 }: {
@@ -191,6 +210,7 @@ export function DashboardRoutes({
         <Route element={<SuspenseLayout />}>
           <Route path="/" element={<Navigate to="/companies" replace />} />
           <Route path="/companies" element={<CompaniesPage />} />
+          <Route path="/companies/new" element={<NewCompanyPage />} />
           <Route
             path="/account"
             element={<Navigate to="/account/profile" replace />}
@@ -215,6 +235,25 @@ export function DashboardRoutes({
         </Route>
       </Route>
 
+      <Route
+        element={
+          <ProtectedRoute>
+            <AppShell />
+          </ProtectedRoute>
+        }
+      >
+        <Route element={<SuspenseLayout />}>
+          <Route
+            path="/sandbox"
+            element={
+              <SandboxGate>
+                <SandboxPage />
+              </SandboxGate>
+            }
+          />
+        </Route>
+      </Route>
+
       {/* Rutas del Dashboard Principal (Protegidas, con AppShell y CompanyGate) */}
       <Route
         element={
@@ -232,7 +271,6 @@ export function DashboardRoutes({
           <Route path="/dashboard" element={<APIPage />} />
           <Route path="/api" element={<LegacyActivityRedirect />} />
           <Route path="/setup" element={<SetupPage />} />
-          <Route path="/sandbox" element={<SandboxPage />} />
           <Route path="/invoices" element={<InvoicesPage />} />
           <Route
             path="/invoices/new"
@@ -243,21 +281,21 @@ export function DashboardRoutes({
             <Route path="/company" element={<CompanyPage />} />
             <Route
               path="/company/fiscal"
-              element={<CompanyPreferencesPage section="siat" />}
+              element={<RealCompanyOnly><CompanyPreferencesPage section="siat" /></RealCompanyOnly>}
             />
             <Route
               path="/company/integration"
-              element={<CompanyPreferencesPage section="integration" />}
+              element={<RealCompanyOnly><CompanyPreferencesPage section="integration" /></RealCompanyOnly>}
             />
             <Route path="/company/api-keys" element={<ApiKeysPage />} />
-            <Route path="/company/certificates" element={<CertificatePage />} />
+            <Route path="/company/certificates" element={<RealCompanyOnly><CertificatePage /></RealCompanyOnly>} />
             <Route path="/company/branches" element={<BranchesPage />} />
             <Route
               path="/company/points-of-sale"
               element={<PointsOfSalePage />}
             />
             <Route path="/company/sectors" element={<SectorsPage />} />
-            <Route path="/company/siat" element={<SiatConnectionPage />} />
+            <Route path="/company/siat" element={<RealCompanyOnly><SiatConnectionPage /></RealCompanyOnly>} />
             <Route path="/products" element={<ProductsPage />} />
             <Route path="/catalogs" element={<CatalogsPage />} />
           </Route>

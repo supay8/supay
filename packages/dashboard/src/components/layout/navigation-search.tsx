@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { ArrowRight, FileWarning, Search, WandSparkles } from "lucide-react"
+import { useAuth } from "../../auth-context"
 import { useDashboardExtensions } from "../../dashboard-context"
-import { SETTINGS_SECTIONS } from "../../lib/nav-config"
+import { settingsSectionsFor } from "../../lib/nav-config"
 import { Button } from "../ui/button"
 import {
   Command,
@@ -29,6 +30,8 @@ export function NavigationSearch() {
   const [isMac, setIsMac] = useState(false)
   const navigate = useNavigate()
   const { navSections } = useDashboardExtensions()
+  const { activeCompany } = useAuth()
+  const sandbox = Boolean(activeCompany?.company.sandbox)
   const hasSettings = navSections.some((section) =>
     section.items.some((item) => item.to === "/company")
   )
@@ -38,7 +41,7 @@ export function NavigationSearch() {
   const searchSections = hasSettings
     ? [
         ...navSections,
-        ...SETTINGS_SECTIONS.map((section) => ({
+        ...settingsSectionsFor(sandbox).map((section) => ({
           ...section,
           label: `Configuración · ${section.label}`,
           items: section.items.filter((item) => !visibleRoutes.has(item.to)),
@@ -112,10 +115,10 @@ export function NavigationSearch() {
                 </CommandShortcut>
               </CommandItem>
               <CommandItem
-                value="Configuración inicial pasos integrar empresa"
+                value="Configuración guiada pasos integrar empresa certificado token"
                 onSelect={() => go("/setup")}
               >
-                <WandSparkles /> Configuración inicial
+                <WandSparkles /> Configuración guiada
                 <CommandShortcut>
                   <ArrowRight className="size-3.5" />
                 </CommandShortcut>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAuth } from "../auth-context";
@@ -11,7 +11,7 @@ import type { Company } from "../lib/types";
 
 export function SandboxPage() {
   const host = useDashboardHost();
-  const { activeCompany, refreshCompanies, openWorkspace } = useAuth();
+  const { activeCompany, refreshCompanies } = useAuth();
   const company = activeCompany?.company;
   const id = company?.id ?? "";
   const [posId, setPosId] = useState("");
@@ -98,34 +98,7 @@ export function SandboxPage() {
   };
   const example = `curl '${base.replace(/\/$/, "").replace(/\/v1$/, "")}/v1/invoices/emit' \\\n  -H 'X-API-Key: TU_CLAVE_SUP_TEST' \\\n  -H 'Content-Type: application/json' \\\n  -d '${JSON.stringify(payload, null, 2)}'`;
 
-  if (!company?.sandbox)
-    return (
-      <div className="mx-auto max-w-3xl space-y-6">
-        <PageHeader
-          title="Tu espacio de pruebas"
-          description="Integra y prueba sin afectar la operación real."
-        />
-        <section className="rounded-xl border p-6">
-          <h2 className="text-lg font-medium">
-            Prueba antes de conectar con SIAT
-          </h2>
-          <p className="my-4 text-sm text-muted-foreground">
-            El sandbox tiene sus propias claves, facturas, clientes y
-            credenciales simuladas. Puedes regresar a tu espacio real cuando
-            quieras.
-          </p>
-          <Button
-            onClick={() =>
-              void openWorkspace(true).catch((error) =>
-                toast.error(String(error)),
-              )
-            }
-          >
-            Abrir sandbox
-          </Button>
-        </section>
-      </div>
-    );
+  if (!company?.sandbox) return <Navigate to="/companies" replace />;
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6 pb-10">
@@ -133,13 +106,6 @@ export function SandboxPage() {
         title="Sandbox"
         description="Integra sin NIT, token SIAT ni certificado digital. Todo lo que hagas aquí usa datos de prueba."
       />
-      <div
-        role="status"
-        className="rounded-lg border border-amber-400/40 bg-amber-400/10 p-4 text-sm"
-      >
-        Estás en un espacio aislado. Las facturas y firmas son simuladas y no
-        tienen validez fiscal.
-      </div>
       {failure && (
         <p
           role="alert"
@@ -228,9 +194,8 @@ export function SandboxPage() {
         </Link>
       </section>
       <p className="text-sm text-muted-foreground">
-        Para operar con SIAT, selecciona «Real» en el encabezado y completa tus
-        datos fiscales. Este sandbox seguirá disponible con su historial y sus
-        claves.
+        Para volver a tus empresas, usa «Salir del sandbox» en la cinta superior.
+        El sandbox conserva su propio historial y claves.
       </p>
     </div>
   );

@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth-context";
 import { HostError } from "../host";
-import { Eye, EyeClosed, EyeDashed, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { useTheme } from "../components/theme-provider";
 
 export default function LoginPage() {

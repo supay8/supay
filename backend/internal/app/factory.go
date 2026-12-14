@@ -52,6 +52,7 @@ func cloudAuth(c *App) deliveryHTTP.AuthOptions {
 	return deliveryHTTP.AuthOptions{
 		Tokens:            authn.NewBetterAuthVerifier(cfg.JWKSURL, cfg.Issuer, cfg.Audience, cfg.JWKSCacheTTL, cfg.HTTPTimeout),
 		Memberships:       postgres.NewBetterAuthMembershipRepository(c.db),
+		PersonalSandbox:   deliveryHTTP.NewPersonalSandboxHandler(c.companyUsecase, "better_auth"),
 		CloudProvisioning: deliveryHTTP.NewCloudProvisioningHandler(c.apiKeyUsecase, authn.GoogleServiceVerifier{}, c.cfg.CloudProvisioning.Audience, c.cfg.CloudProvisioning.ServiceAccount),
 	}
 }
@@ -59,7 +60,12 @@ func cloudAuth(c *App) deliveryHTTP.AuthOptions {
 func selfHostedAuth(c *App) deliveryHTTP.AuthOptions {
 	jwt := authn.NewJWTManager(c.cfg.JWTSecret, c.cfg.JWTIssuer, c.cfg.JWTAccessTTL)
 	c.authUsecase = usecase.NewAuthUsecase(c.authRepo, c.companyUsecase, jwt, authn.BcryptHasher{})
-	return deliveryHTTP.AuthOptions{Tokens: jwt, Memberships: c.authRepo, Routes: authModule.NewModule(c.authUsecase)}
+	return deliveryHTTP.AuthOptions{
+		Tokens:          jwt,
+		Memberships:     c.authRepo,
+		Routes:          authModule.NewModule(c.authUsecase),
+		PersonalSandbox: deliveryHTTP.NewPersonalSandboxHandler(c.companyUsecase, "jwt"),
+	}
 }
 
 func newApp(cfg appconfig.Config, auth authFactory, options ...Option) (_ *App, err error) {

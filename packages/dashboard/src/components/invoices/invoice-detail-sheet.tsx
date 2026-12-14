@@ -1,9 +1,9 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { CopyId } from "../copy-id"
 import { useDashboardHost } from "../../host-context"
 import { useAuth } from "../../auth-context"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Check, Copy, Download } from "lucide-react"
+import { Check, Copy, Download, ExternalLink, FileText } from "lucide-react"
 import { toast } from "sonner"
 
 import { ApiError } from "../../host"
@@ -14,6 +14,7 @@ import {
   formatPosShort,
 } from "../../lib/display-names"
 import { saveBlob } from "../../lib/download"
+import { cn } from "../../lib/utils"
 import type { Invoice } from "../../lib/types"
 import { INVOICE_STATUS_DESCRIPTIONS } from "../../lib/invoice-status"
 import { StatusBadge } from "../../components/invoices/status-badge"
@@ -33,11 +34,11 @@ import { Button } from "../../components/ui/button"
 import { Label } from "../../components/ui/label"
 import { ScrollArea } from "../../components/ui/scroll-area"
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "../../components/ui/sheet"
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "../../components/ui/dialog"
 import { Skeleton } from "../../components/ui/skeleton"
 import { Spinner } from "../../components/ui/spinner"
 import {
@@ -54,6 +55,15 @@ import {
   TabsList,
   TabsTrigger,
 } from "../../components/ui/tabs"
+
+/** Estados con CUF cuya representación gráfica puede generarse. */
+const PRINTABLE_STATUSES: Invoice["status"][] = [
+  "ACCEPTED",
+  "SENT",
+  "OBSERVED",
+  "CANCELLED",
+  "OFFLINE",
+]
 
 function DetailRow({
   label,
@@ -75,6 +85,7 @@ interface InvoiceDetailSheetProps {
   onOpenChange: (open: boolean) => void
 }
 
+/** Detalle de factura en un diálogo con vista previa del PDF. */
 export function InvoiceDetailSheet({
   invoiceId,
   onOpenChange,
@@ -155,6 +166,42 @@ export function InvoiceDetailSheet({
   })
 
   const invoice: Invoice | undefined = detail.data
+  const printable =
+    invoice !== undefined &&
+    Boolean(invoice.cuf) &&
+    PRINTABLE_STATUSES.includes(invoice.status)
+
+  const pdf = useQuery({
+    queryKey: ["invoice-pdf", companyId, invoiceId, invoice?.status],
+    queryFn: async () => {
+      const blob = await host.downloadInvoicePdf(invoiceId!)
+      return blob.type === "application/pdf"
+        ? blob
+        : new Blob([blob], { type: "application/pdf" })
+    },
+    enabled: invoiceId !== null && printable,
+    staleTime: 5 * 60_000,
+    retry: 1,
+  })
+  // El iframe recibe una URL de objeto propia del efecto: se crea y revoca
+  // en el mismo ciclo (seguro con StrictMode y al cambiar de factura).
+  const pdfFrame = useRef<HTMLIFrameElement>(null)
+  useEffect(() => {
+    const frame = pdfFrame.current
+    if (!pdf.data || !frame) return
+    const url = URL.createObjectURL(pdf.data)
+    frame.src = url
+    return () => {
+      frame.removeAttribute("src")
+      URL.revokeObjectURL(url)
+    }
+  }, [pdf.data, printable])
+  function openPdf() {
+    if (!pdf.data) return
+    const url = URL.createObjectURL(pdf.data)
+    window.open(url, "_blank", "noopener")
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  }
 
   async function copyCuf(cuf: string) {
     try {
@@ -168,16 +215,21 @@ export function InvoiceDetailSheet({
 
   return (
     <>
-      <Sheet open={invoiceId !== null} onOpenChange={onOpenChange}>
-        <SheetContent className="flex flex-col gap-0 p-0 sm:max-w-md">
-          <SheetHeader className="border-b px-5 py-4">
+      <Dialog open={invoiceId !== null} onOpenChange={onOpenChange}>
+        <DialogContent
+          className={cn(
+            "flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0",
+            printable ? "h-[90dvh] sm:max-w-5xl lg:h-auto" : "sm:max-w-md"
+          )}
+        >
+          <DialogHeader className="border-b px-5 py-4 pr-12">
             <div className="flex items-center justify-between gap-3">
-              <SheetTitle className="text-sm font-medium">
+              <DialogTitle className="text-sm font-medium">
                 {invoice ? `Factura ${formatInvoiceTitle(invoice)}` : "Factura"}
-              </SheetTitle>
+              </DialogTitle>
               {invoice && <StatusBadge status={invoice.status} />}
             </div>
-          </SheetHeader>
+          </DialogHeader>
 
           {detail.isPending && (
             <div className="flex flex-col gap-3 p-5">
@@ -201,7 +253,77 @@ export function InvoiceDetailSheet({
           )}
 
           {invoice && (
-            <>
+            <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+              {printable && (
+                <section
+                  aria-label="Vista previa del PDF"
+                  className="flex h-[42dvh] shrink-0 flex-col border-b bg-surface lg:h-auto lg:min-h-[70dvh] lg:flex-1 lg:border-r lg:border-b-0"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
+                    <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <FileText className="size-3.5" />
+                      Representación gráfica
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={!pdf.data}
+                        onClick={openPdf}
+                      >
+                        <ExternalLink data-icon="inline-start" />
+                        Abrir
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={downloadMutation.isPending}
+                        onClick={() => downloadMutation.mutate("pdf")}
+                      >
+                        <Download data-icon="inline-start" />
+                        Descargar
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="relative min-h-0 flex-1">
+                    {pdf.isPending && (
+                      <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+                        <Spinner className="size-4" />
+                        Generando vista previa…
+                      </div>
+                    )}
+                    {pdf.isError && (
+                      <div className="p-4">
+                        <Alert variant="destructive">
+                          <AlertTitle>No se pudo mostrar el PDF</AlertTitle>
+                          <AlertDescription>
+                            {pdf.error instanceof ApiError
+                              ? pdf.error.message
+                              : "Intenta de nuevo o descárgalo."}
+                          </AlertDescription>
+                        </Alert>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="mt-3"
+                          onClick={() => pdf.refetch()}
+                        >
+                          Reintentar
+                        </Button>
+                      </div>
+                    )}
+                    <iframe
+                      ref={pdfFrame}
+                      title={`PDF de la factura ${formatInvoiceTitle(invoice)}`}
+                      className={cn(
+                        "absolute inset-0 size-full",
+                        !pdf.data && "invisible"
+                      )}
+                    />
+                  </div>
+                </section>
+              )}
+              <div className="flex min-h-0 flex-1 flex-col lg:w-[400px] lg:flex-none">
               <Tabs
                 defaultValue="resumen"
                 className="flex min-h-0 flex-1 flex-col gap-0"
@@ -444,18 +566,6 @@ export function InvoiceDetailSheet({
 
               <div className="flex items-center gap-2 border-t bg-background p-3">
                 {(invoice.status === "ACCEPTED" ||
-                  invoice.status === "SENT") && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={downloadMutation.isPending}
-                    onClick={() => downloadMutation.mutate("pdf")}
-                  >
-                    <Download data-icon="inline-start" />
-                    Descargar PDF
-                  </Button>
-                )}
-                {(invoice.status === "ACCEPTED" ||
                   invoice.status === "OBSERVED") && (
                   <Button
                     size="sm"
@@ -498,10 +608,11 @@ export function InvoiceDetailSheet({
                   </p>
                 )}
               </div>
-            </>
+              </div>
+            </div>
           )}
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
 
       <AnnulDialog
         invoiceId={invoice?.id ?? null}

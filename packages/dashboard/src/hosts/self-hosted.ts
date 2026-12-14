@@ -335,6 +335,8 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
         },
         createMyCompany: (payload: CreateMyCompanyInput) =>
             request<Company>("/auth/companies", { method: "POST", body: payload }),
+        ensurePersonalSandbox: () =>
+            request<Company>("/auth/sandbox", { method: "POST" }),
         logout: () => {
             setAccessToken("")
             setApiKey("")
@@ -342,8 +344,6 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
         },
 
         // Company
-        createWorkspace: (id, payload) => request<Company>(`/companies/${encodeURIComponent(id)}/workspaces`, { method: "POST", body: payload }),
-        listWorkspaces: id => request<Company[]>(`/companies/${encodeURIComponent(id)}/workspaces`),
         deleteCompany: id => request<void>(`/companies/${encodeURIComponent(id)}`, { method: "DELETE" }),
         getCompanyByNit: (nit) => request<Company>("/companies", { query: { nit } }),
         createCompany: (payload) => request<Company>("/auth/companies", { method: "POST", body: payload }),

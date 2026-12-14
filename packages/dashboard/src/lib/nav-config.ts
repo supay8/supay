@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Store,
   Users,
+  WandSparkles,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
@@ -32,24 +33,45 @@ export interface NavSection {
   items: NavItem[]
 }
 
+/**
+ * Navegación de empresa ordenada por frecuencia de uso: lo diario arriba
+ * (actividad, facturas, clientes), luego la operación fiscal, la integración
+ * técnica y al final la configuración.
+ */
 export const NAV_SECTIONS: NavSection[] = [
   {
-    label: "Espacio de trabajo",
+    label: "Facturación",
     flat: true,
     items: [
       { label: "Actividad", to: "/dashboard", icon: LayoutDashboard },
-      { label: "API keys", to: "/company/api-keys", icon: KeyRound },
-      { label: "Sandbox", to: "/sandbox", icon: Plug },
       { label: "Facturas", to: "/invoices", icon: FileText },
       { label: "Clientes", to: "/customers", icon: Users },
+    ],
+  },
+  {
+    label: "Operación SIAT",
+    flat: true,
+    items: [
       {
         label: "Contingencia",
         to: "/operation/contingencia",
         icon: AlertTriangle,
       },
       { label: "Lotes", to: "/operation/lotes", icon: Boxes },
-      { label: "Configuración", to: "/company", icon: Settings },
     ],
+  },
+  {
+    label: "Integración",
+    flat: true,
+    items: [
+      { label: "API keys", to: "/company/api-keys", icon: KeyRound },
+      { label: "Sandbox", to: "/sandbox", icon: Plug },
+    ],
+  },
+  {
+    label: "Empresa",
+    flat: true,
+    items: [{ label: "Configuración", to: "/company", icon: Settings }],
   },
 ]
 
@@ -75,35 +97,68 @@ export const SETTINGS_SECTIONS: NavSection[] = [
     label: "Empresa",
     flat: false,
     items: [
+      { label: "Configuración guiada", to: "/setup", icon: WandSparkles },
       { label: "Datos generales", to: "/company", icon: Building2 },
       { label: "Sucursales", to: "/company/branches", icon: MapPin },
       { label: "Puntos de venta", to: "/company/points-of-sale", icon: Store },
     ],
   },
   {
-    label: "Facturación SIAT",
+    label: "Conexión SIAT",
     flat: false,
     items: [
-      { label: "Parámetros SIAT", to: "/company/fiscal", icon: Settings },
-      { label: "Conexión SIAT", to: "/company/siat", icon: Plug },
+      { label: "Estado de conexión", to: "/company/siat", icon: Plug },
       {
         label: "Certificado digital",
         to: "/company/certificates",
         icon: ShieldCheck,
       },
+      { label: "Parámetros SIAT", to: "/company/fiscal", icon: Settings },
+    ],
+  },
+  {
+    label: "Catálogos",
+    flat: false,
+    items: [
       { label: "Actividades y sectores", to: "/company/sectors", icon: Layers },
-      { label: "Catálogo SIN", to: "/products", icon: Package },
       { label: "Catálogos fiscales", to: "/catalogs", icon: Layers },
+      { label: "Catálogo SIN", to: "/products", icon: Package },
     ],
   },
   {
     label: "Integración",
     flat: false,
     items: [
-      { label: "Notificaciones", to: "/company/integration", icon: Settings },
+      { label: "Notificaciones", to: "/company/integration", icon: Bell },
     ],
   },
 ]
+
+/**
+ * Destinos que solo aplican a una empresa con credenciales reales del SIN
+ * (certificado, token delegado, ambiente, notificaciones del certificado).
+ * El sandbox simula el SIAT: su preparación vive en /sandbox.
+ */
+export const SANDBOX_HIDDEN_ROUTES: ReadonlySet<string> = new Set([
+  "/setup",
+  "/company/fiscal",
+  "/company/siat",
+  "/company/certificates",
+  "/company/integration",
+])
+
+export function isSandboxHiddenRoute(pathname: string): boolean {
+  return SANDBOX_HIDDEN_ROUTES.has(pathname.replace(/\/+$/, "") || "/")
+}
+
+/** Secciones de configuración visibles para la empresa activa. */
+export function settingsSectionsFor(sandbox: boolean): NavSection[] {
+  if (!sandbox) return SETTINGS_SECTIONS
+  return SETTINGS_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => !SANDBOX_HIDDEN_ROUTES.has(item.to)),
+  })).filter((section) => section.items.length > 0)
+}
 
 export function findSettingsSection(pathname: string): NavSection | undefined {
   const normalized = pathname.replace(/\/+$/, "") || "/"
@@ -144,15 +199,6 @@ export function findActiveNav(
   pathname: string,
   sections: NavSection[] = NAV_SECTIONS
 ): ActiveNav | null {
-  if (pathname === "/setup") {
-    return {
-      parent: "Empresa",
-      parentTo: "/company",
-      child: "Configuración inicial",
-      childTo: "/setup",
-    }
-  }
-
   if (
     sections.some((section) =>
       section.items.some((item) => item.to === "/company")

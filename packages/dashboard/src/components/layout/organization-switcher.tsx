@@ -23,6 +23,7 @@ function initials(name: string): string {
 export function OrganizationSwitcher() {
   const navigate = useNavigate()
   const { companies, activeCompany, switchCompany } = useAuth()
+  const businessCompanies = companies.filter((uc) => !uc.company.sandbox)
 
   return (
     <DropdownMenu>
@@ -45,7 +46,7 @@ export function OrganizationSwitcher() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
         <DropdownMenuLabel>Mis empresas</DropdownMenuLabel>
-        {companies.map((uc) => {
+        {businessCompanies.map((uc) => {
           const isActive = uc.company.id === activeCompany?.company.id
           return (
             <DropdownMenuItem
@@ -64,15 +65,11 @@ export function OrganizationSwitcher() {
                   {uc.company.business_name}
                 </span>
                 <span className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-                  {uc.company.sandbox
-                    ? "Espacio de prueba"
-                    : `NIT ${uc.company.nit}`}
+                  {`NIT ${uc.company.nit}`}
                   <Badge variant="outline" className="h-3.5 px-1 text-[9px]">
-                    {uc.company.sandbox
-                      ? "Sandbox"
-                      : uc.company.ambiente === "PRODUCCION"
-                        ? "Producción"
-                        : "Piloto"}
+                    {uc.company.ambiente === "PRODUCCION"
+                      ? "Producción"
+                      : "Piloto"}
                   </Badge>
                 </span>
               </span>

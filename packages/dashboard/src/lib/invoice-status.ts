@@ -13,12 +13,17 @@ export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
   CANCELLED: "Anulada",
 }
 
-export const MOTIVOS_ANULACION = [
-  { codigo: 90, label: "Error en la emisión (digitación)" },
-  { codigo: 91, label: "Interrupción o falla técnica" },
-  { codigo: 92, label: "Factura emitida por error" },
-  { codigo: 93, label: "Devolución total / nota de crédito" },
-] as const
+/**
+ * Catálogo oficial motivoAnulacion del SIAT (sincronizarParametricaMotivoAnulacion).
+ * Solo se usa como respaldo si el catálogo sincronizado de la empresa no está
+ * disponible: el backend valida contra el catálogo sincronizado.
+ */
+export const MOTIVOS_ANULACION: ReadonlyArray<{ codigo: number; label: string }> = [
+  { codigo: 1, label: "Factura mal emitida" },
+  { codigo: 2, label: "Nota de crédito-débito mal emitida" },
+  { codigo: 3, label: "Datos de emisión incorrectos" },
+  { codigo: 4, label: "Factura o nota de crédito-débito devuelta" },
+]
 
 export const PLACEHOLDER_COMPANY_ID = "00000000-0000-0000-0000-000000000000"
 

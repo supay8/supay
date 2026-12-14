@@ -1,9 +1,10 @@
 import { useLocation } from "react-router-dom"
+import { useAuth } from "../auth-context"
 import { useDashboardExtensions } from "../dashboard-context"
 import {
   ACCOUNT_NAV_SECTIONS,
-  SETTINGS_SECTIONS,
   findSettingsSection,
+  settingsSectionsFor,
 } from "../lib/nav-config"
 
 export type NavigationScope = "account" | "company"
@@ -12,6 +13,8 @@ export type NavigationScope = "account" | "company"
 export function useSidebarNavigation(scope: NavigationScope) {
   const { pathname } = useLocation()
   const { navSections } = useDashboardExtensions()
+  const { activeCompany } = useAuth()
+  const sandbox = Boolean(activeCompany?.company.sandbox)
   const hasSettings = navSections.some((section) =>
     section.items.some((item) => item.to === "/company")
   )
@@ -35,7 +38,7 @@ export function useSidebarNavigation(scope: NavigationScope) {
       exact: false,
     },
     settings: {
-      sections: SETTINGS_SECTIONS,
+      sections: settingsSectionsFor(sandbox),
       label: "Configuración de empresa",
       back: { to: "/dashboard", label: "Panel de empresa" },
       exact: true,

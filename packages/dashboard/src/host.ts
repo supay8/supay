@@ -105,6 +105,7 @@ export interface AuthHost {
   getCurrentUser(): Promise<AuthUser>
   listMyCompanies(): Promise<UserCompany[]>
   createMyCompany(payload: CreateMyCompanyInput): Promise<Company>
+  ensurePersonalSandbox(): Promise<Company>
   logout(): void
   /** Actualiza el perfil (nombre). Opcional: el backend puede no exponerlo aún. */
   updateProfile?(payload: { name: string }): Promise<AuthUser>
@@ -113,8 +114,6 @@ export interface AuthHost {
 }
 
 export interface CompanyAdminHost {
-  createWorkspace?(companyId: string, payload: { sandbox: boolean; nit?: string; business_name?: string }): Promise<Company>
-  listWorkspaces?(companyId: string): Promise<Company[]>
   getCompanyByNit(nit: string): Promise<Company>
   createCompany(payload: Partial<Company>): Promise<Company>
   updateCompany(id: string, payload: Partial<Company>): Promise<Company>
@@ -267,7 +266,6 @@ export interface UserCompany {
 }
 
 export interface CreateMyCompanyInput {
-  sandbox?: boolean
   nit?: string
   business_name: string
   municipio?: string

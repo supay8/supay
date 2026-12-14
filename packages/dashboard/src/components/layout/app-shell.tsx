@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react"
 import { ArrowLeft } from "lucide-react"
-import { Link, useLocation, Outlet } from "react-router-dom"
+import { Link, useLocation, Outlet, useNavigate } from "react-router-dom"
 
 import { useSidebarNavigation } from "../../hooks/use-sidebar-navigation"
 import { AppHeader } from "./header"
@@ -20,6 +20,7 @@ import {
   SidebarRail,
   useSidebar,
 } from "../ui/sidebar"
+import { Button } from "../ui/button"
 import { useAuth } from "../../auth-context"
 import { isNavItemActive } from "../../lib/nav-config"
 import type { NavSection } from "../../lib/nav-config"
@@ -65,11 +66,32 @@ function NavigationItems({
   )
 }
 
-function ContextNavigation({ scope }: { scope: "account" | "company" }) {
+function ContextNavigation({
+  scope,
+  sandbox,
+}: {
+  scope: "account" | "company"
+  sandbox: boolean
+}) {
   const navigation = useSidebarNavigation(scope)
   const { isMobile, setOpenMobile } = useSidebar()
+  const sections = sandbox
+    ? navigation.sections
+    : navigation.sections
+        .map((section) => ({
+          ...section,
+          items: section.items.filter((item) => item.to !== "/sandbox"),
+        }))
+        .filter((section) => section.items.length > 0)
   return (
-    <Sidebar collapsible="icon" className="top-15 h-[calc(100svh-3.75rem)]">
+    <Sidebar
+      collapsible="icon"
+      className={
+        sandbox
+          ? "top-[5.75rem] h-[calc(100svh-5.75rem)]"
+          : "top-15 h-[calc(100svh-3.75rem)]"
+      }
+    >
       {navigation.back && (
         <SidebarHeader className="border-b border-sidebar-border px-3 py-3">
           <SidebarMenuButton
@@ -96,7 +118,7 @@ function ContextNavigation({ scope }: { scope: "account" | "company" }) {
           className="sidebar-context-enter"
           data-context={navigation.context}
         >
-          {navigation.sections.map((section) => (
+          {sections.map((section) => (
             <SidebarGroup key={section.label} className="mb-2">
               <SidebarGroupLabel className="mb-1 px-3 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
                 {section.label}
@@ -118,7 +140,8 @@ export function AppShell({
 }: {
   scope?: "account" | "company"
 }) {
-  const { activeCompany } = useAuth()
+  const { activeCompany, exitSandbox } = useAuth()
+  const navigate = useNavigate()
   return (
     <FeedbackProvider>
       <SidebarProvider
@@ -132,9 +155,41 @@ export function AppShell({
         >
           Ir al contenido
         </a>
-        <AppHeader scope={scope} />
+        <div className="sticky top-0 z-30">
+          {activeCompany?.company.sandbox && (
+            <div className="flex min-h-8 items-center justify-between gap-2 bg-amber-500 px-3 py-1 text-[11px] font-semibold text-amber-950 sm:justify-center sm:gap-3 sm:px-4 sm:text-xs">
+              <span
+                role="status"
+                aria-live="polite"
+                className="whitespace-nowrap"
+              >
+                <span className="hidden sm:inline">
+                  Estás en tu sandbox personal · Datos simulados; sin validez
+                  fiscal
+                </span>
+                <span className="sm:hidden">Sandbox personal</span>
+              </span>
+              <Button
+                variant="outline"
+                aria-label="Salir del sandbox"
+                className="h-6 shrink-0 border-amber-950/30 bg-transparent px-2 text-[11px] text-amber-950 hover:bg-amber-950/10 sm:px-2.5"
+                onClick={() => {
+                  exitSandbox()
+                  navigate("/companies", { replace: true })
+                }}
+              >
+                <span className="sm:hidden">Salir</span>
+                <span className="hidden sm:inline">Salir del sandbox</span>
+              </Button>
+            </div>
+          )}
+          <AppHeader scope={scope} />
+        </div>
         <div className="flex min-w-0 flex-1">
-          <ContextNavigation scope={scope} />
+          <ContextNavigation
+            scope={scope}
+            sandbox={Boolean(activeCompany?.company.sandbox)}
+          />
           <SidebarInset>
             <main
               id="main-content"

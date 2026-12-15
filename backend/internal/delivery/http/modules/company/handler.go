@@ -87,3 +87,33 @@ func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+func (h *handler) workspaces(w http.ResponseWriter, r *http.Request) {
+	if _, ok := deliveryHttp.UserIDFromContext(r.Context()); !ok {
+		deliveryHttp.WriteErrorBody(w, 403, deliveryHttp.CodeForbidden, "use una sesión del panel para gestionar espacios")
+		return
+	}
+	result, err := h.usecase.Workspaces(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		deliveryHttp.RespondError(w, err)
+		return
+	}
+	deliveryHttp.WriteJSON(w, 200, result)
+}
+func (h *handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
+	if _, ok := deliveryHttp.UserIDFromContext(r.Context()); !ok {
+		deliveryHttp.WriteErrorBody(w, 403, deliveryHttp.CodeForbidden, "use una sesión del panel para gestionar espacios")
+		return
+	}
+	var req usecase.RegisterCompanyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		deliveryHttp.RespondValidation(w, "payload JSON inválido")
+		return
+	}
+	result, err := h.usecase.CreateWorkspace(r.Context(), chi.URLParam(r, "id"), req)
+	if err != nil {
+		deliveryHttp.RespondError(w, err)
+		return
+	}
+	deliveryHttp.WriteJSON(w, 200, result)
+}

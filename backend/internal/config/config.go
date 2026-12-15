@@ -6,10 +6,12 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	emailprovider "github.com/brandsrx/supay/internal/adapters/email"
 	"github.com/brandsrx/supay/internal/adapters/siat"
 )
 
@@ -25,11 +27,6 @@ type Config struct {
 	// Deprecated: no usar en código nuevo; preferir SiatInfra. Sunset: 2026-12-31.
 	SIAT          siat.Config `json:"-"`
 	SiatModalidad int         `json:"-"`
-	// SiatSandbox habilita respuestas fiscales deterministas únicamente cuando
-	// se solicita de forma explícita. Nunca debe activarse como fallback ante
-	// credenciales SIAT faltantes o inválidas.
-	SiatSandbox bool
-
 	// SiatInfra contiene solo parámetros de infraestructura compartida.
 	SiatInfra SiatInfraConfig
 	// APIKey se conserva para compatibilidad de configuración. Las API keys de
@@ -42,11 +39,12 @@ type Config struct {
 	JWTAccessTTL time.Duration
 	// BetterAuth configura la validación de los access tokens emitidos por el
 	// plugin JWT/JWKS de Better Auth. Solo se usa en DEPLOYMENT_MODE=cloud.
-	BetterAuth BetterAuthConfig
+	BetterAuth        BetterAuthConfig
+	CloudProvisioning CloudProvisioningConfig
 	// EncryptionKey es la llave maestra AES-GCM para cifrar tokens y P12 por empresa.
 	EncryptionKey        string
-	DeploymentMode       string // selfhosted | cloud
-	StorageDriver        string // none | local | r2
+	DeploymentMode       string // selfhosted (user-managed) | cloud (our Google Cloud Run service)
+	StorageDriver        string // local | r2
 	StoragePath          string // base path para driver local
 	StorageSigningSecret string
 	StoragePresignTTL    time.Duration
@@ -56,10 +54,17 @@ type Config struct {
 	Maintenance          MaintenanceConfig
 	Queue                QueueConfig
 	InvoiceEmail         InvoiceEmailConfig
+	CloudMetricsEnabled  bool
 }
 
-// RunMode controls which long-lived components run in this process. The beta
-// defaults to both so a single dormible Cloud Run service serves HTTP and River.
+func (c Config) ShutdownTimeout() time.Duration {
+	if c.DeploymentMode == "cloud" {
+		return 8 * time.Second // leave room before Cloud Run's forced termination
+	}
+	return 30 * time.Second
+}
+
+// RunMode controls which components run, independently from deployment mode.
 type RunMode string
 
 const (
@@ -95,18 +100,32 @@ type BetterAuthConfig struct {
 	HTTPTimeout  time.Duration
 }
 
+type CloudProvisioningConfig struct {
+	Audience       string
+	ServiceAccount string
+}
+
 // SiatInfraConfig retiene solo infra compartida, sin credenciales por empresa.
 type SiatInfraConfig struct {
 	BaseURL        string
 	CodigoAmbiente int
 	CodigoSistema  string
 	Timeout        time.Duration
+	// EmissionTimeout es lo máximo que una venta espera al SIN (preparación +
+	// recepción) antes de pasar a contingencia. Menor o igual que Timeout.
+	EmissionTimeout time.Duration
+	// SlowThreshold: si una emisión en curso supera este tiempo, las demás
+	// ventas de la empresa salen en contingencia sin hacer fila.
+	SlowThreshold time.Duration
+	// OutageCooldown: tras una falla del SIN, cuánto tiempo las ventas nuevas
+	// van directo a contingencia antes de volver a intentar en línea.
+	OutageCooldown time.Duration
 	TraceId        string
 	UserAgent      string
 	Modalidad      int // default fallback, override por certificado/empresa
 }
 
-// R2Config agrupa credenciales de Cloudflare R2 (solo en modo cloud + r2).
+// R2Config is required in cloud and optional for self-hosted installations.
 type R2Config struct {
 	AccountID       string
 	AccessKeyID     string
@@ -151,6 +170,7 @@ type QueueConfig struct {
 
 type InvoiceEmailConfig struct {
 	Enabled                 bool
+	Provider                string
 	ProjectID               string
 	Location                string
 	Queue                   string
@@ -162,11 +182,19 @@ type InvoiceEmailConfig struct {
 	DeliveryLockTimeout     time.Duration
 	SMTPHost                string
 	SMTPPort                int
+	SMTPAuth                string
 	SMTPUsername            string
 	SMTPPassword            string
 	From                    string
 	FromName                string
 	SMTPTimeout             time.Duration
+}
+
+func (c InvoiceEmailConfig) ProviderConfig() emailprovider.Config {
+	return emailprovider.Config{Provider: c.Provider, SMTP: emailprovider.SMTPConfig{
+		Host: c.SMTPHost, Port: c.SMTPPort, Auth: c.SMTPAuth, Username: c.SMTPUsername, Password: c.SMTPPassword,
+		From: c.From, FromName: c.FromName, Timeout: c.SMTPTimeout,
+	}}
 }
 
 func Load() Config {
@@ -197,6 +225,16 @@ func Load() Config {
 		TraceId:        strings.TrimSpace(os.Getenv("SIAT_TRACE_ID")),
 		UserAgent:      strings.TrimSpace(os.Getenv("SIAT_USER_AGENT")),
 		Modalidad:      modalidad,
+	}
+
+	if siatInfra.EmissionTimeout <= 0 || (siatInfra.Timeout > 0 && siatInfra.EmissionTimeout > siatInfra.Timeout) {
+		siatInfra.EmissionTimeout = min(6*time.Second, siatInfra.Timeout)
+	}
+	if siatInfra.SlowThreshold <= 0 || siatInfra.SlowThreshold > siatInfra.EmissionTimeout {
+		siatInfra.SlowThreshold = siatInfra.EmissionTimeout / 2
+	}
+	if siatInfra.OutageCooldown <= 0 {
+		siatInfra.OutageCooldown = time.Minute
 	}
 
 	// Compatibilidad: SIAT legado desde env solo para advertencia, no bloquea arranque
@@ -289,6 +327,7 @@ func Load() Config {
 	}
 	invoiceEmail := InvoiceEmailConfig{
 		Enabled:                 deploymentMode == "cloud" && parseBoolEnv("INVOICE_EMAIL_ENABLED", true),
+		Provider:                emailprovider.ResolveProvider(os.Getenv("EMAIL_PROVIDER"), os.Getenv("SMTP_HOST")),
 		ProjectID:               strings.TrimSpace(os.Getenv("GOOGLE_CLOUD_PROJECT")),
 		Location:                getEnv("CLOUD_TASKS_LOCATION", "us-central1"),
 		Queue:                   getEnv("CLOUD_TASKS_INVOICE_EMAIL_QUEUE", "invoice-emails"),
@@ -300,6 +339,7 @@ func Load() Config {
 		DeliveryLockTimeout:     parseDuration(getEnv("EMAIL_DELIVERY_LOCK_TIMEOUT", "10m"), 10*time.Minute),
 		SMTPHost:                strings.TrimSpace(os.Getenv("SMTP_HOST")),
 		SMTPPort:                parseInt(getEnv("SMTP_PORT", "587"), 587),
+		SMTPAuth:                strings.ToLower(strings.TrimSpace(getEnv("SMTP_AUTH", "auto"))),
 		SMTPUsername:            strings.TrimSpace(os.Getenv("SMTP_USERNAME")),
 		SMTPPassword:            os.Getenv("SMTP_PASSWORD"),
 		From:                    strings.TrimSpace(os.Getenv("EMAIL_FROM")),
@@ -336,7 +376,6 @@ func Load() Config {
 		}),
 		SIAT:          siatConfig,
 		SiatModalidad: modalidad,
-		SiatSandbox:   parseBoolEnv("SIAT_SANDBOX", false),
 		SiatInfra:     siatInfra,
 		APIKey:        strings.TrimSpace(os.Getenv("API_KEY")),
 		JWTSecret:     strings.TrimSpace(os.Getenv("JWT_SECRET")),
@@ -350,8 +389,13 @@ func Load() Config {
 			JWKSCacheTTL: parseDuration(getEnv("BETTER_AUTH_JWKS_CACHE_TTL", "1h"), time.Hour),
 			HTTPTimeout:  parseDuration(getEnv("BETTER_AUTH_HTTP_TIMEOUT", "5s"), 5*time.Second),
 		},
-		EncryptionKey:        encryptionKey,
-		DeploymentMode:       deploymentMode,
+		EncryptionKey:       encryptionKey,
+		DeploymentMode:      deploymentMode,
+		CloudMetricsEnabled: parseBoolEnv("CLOUD_METRICS_ENABLED", false),
+		CloudProvisioning: CloudProvisioningConfig{
+			Audience:       strings.TrimSpace(os.Getenv("CLOUD_PROVISIONING_AUDIENCE")),
+			ServiceAccount: strings.TrimSpace(os.Getenv("CLOUD_PROVISIONING_SERVICE_ACCOUNT")),
+		},
 		StorageDriver:        storageDriver,
 		StoragePath:          storagePath,
 		StorageSigningSecret: os.Getenv("STORAGE_SIGNING_SECRET"),
@@ -394,8 +438,8 @@ func (c Config) ValidateInvoiceEmail() error {
 		return fmt.Errorf("EMAIL_WORKER_URL debe ser HTTPS")
 	}
 	if c.RunMode.RunsEmailWorker() {
-		if c.InvoiceEmail.SMTPHost == "" || c.InvoiceEmail.SMTPPort <= 0 || c.InvoiceEmail.From == "" {
-			return fmt.Errorf("email-worker requiere SMTP_HOST, SMTP_PORT y EMAIL_FROM")
+		if _, err := emailprovider.New(c.InvoiceEmail.ProviderConfig()); err != nil {
+			return fmt.Errorf("email-worker: %w", err)
 		}
 	}
 	return nil
@@ -413,6 +457,9 @@ func (c Config) ValidateAutoMigrate(enabled bool) error {
 func (c Config) ValidateStorage() error {
 	if c.DeploymentMode == "cloud" && c.StorageDriver != "r2" {
 		return fmt.Errorf("DEPLOYMENT_MODE=cloud requiere STORAGE_DRIVER=r2")
+	}
+	if c.DeploymentMode == "cloud" && c.R2.PublicURL != "" {
+		return fmt.Errorf("R2_PUBLIC_URL no está permitido en cloud: los artefactos fiscales deben permanecer privados")
 	}
 	switch c.StorageDriver {
 	case "local":
@@ -454,6 +501,22 @@ func (c Config) ValidateAuth() error {
 	}
 	if c.BetterAuth.HTTPTimeout <= 0 || c.BetterAuth.HTTPTimeout > 30*time.Second {
 		return fmt.Errorf("BETTER_AUTH_HTTP_TIMEOUT debe estar entre 1ns y 30s")
+	}
+	return nil
+}
+
+func (c Config) ValidateCloudProvisioning() error {
+	if c.DeploymentMode != "cloud" || !c.RunMode.RunsAPI() {
+		return nil
+	}
+	u, err := url.Parse(c.CloudProvisioning.Audience)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("CLOUD_PROVISIONING_AUDIENCE debe ser una URL HTTPS del backend")
+	}
+	sa := c.CloudProvisioning.ServiceAccount
+	validAccount, _ := regexp.MatchString(`^[a-z][a-z0-9-]*@[a-z][a-z0-9-]*\.iam\.gserviceaccount\.com$`, sa)
+	if !validAccount {
+		return fmt.Errorf("CLOUD_PROVISIONING_SERVICE_ACCOUNT debe ser el email de la cuenta de servicio autorizada")
 	}
 	return nil
 }

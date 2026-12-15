@@ -1,9 +1,12 @@
 package usecase
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"math/big"
 	"strconv"
 	"strings"
 
@@ -64,8 +67,12 @@ func (uc *ApiKeyUsecase) Generate(tenantID, name string) (string, *domain.ApiKey
 		return "", nil, domain.NewConflictError("límite de API keys alcanzado (" + strconv.Itoa(maxKeys) + ")")
 	}
 
+	company, err := uc.companyRepo.GetByID(tenantID)
+	if err != nil {
+		return "", nil, err
+	}
 	env := "live"
-	if strings.Contains(strings.ToLower(tenantID), "test") || strings.Contains(strings.ToLower(tenantID), "piloto") {
+	if company.Sandbox {
 		env = "test"
 	}
 
@@ -151,20 +158,85 @@ type BootstrapCompanyRequest struct {
 
 type BootstrapCompanyResponse struct {
 	Company   *domain.Company `json:"company"`
-	APIKey    string          `json:"apiKey"`
-	KeyPrefix string          `json:"keyPrefix"`
-	KeyID     string          `json:"keyId"`
+	APIKey    string          `json:"apiKey,omitempty"`
+	KeyPrefix string          `json:"keyPrefix,omitempty"`
+	KeyID     string          `json:"keyId,omitempty"`
 }
 
 func (uc *ApiKeyUsecase) BootstrapCompany(req BootstrapCompanyRequest) (BootstrapCompanyResponse, error) {
+	company, err := prepareBootstrapCompany(req)
+	if err != nil {
+		return BootstrapCompanyResponse{}, err
+	}
+	var result BootstrapCompanyResponse
+	err = uc.bootstrap.WithinTransaction(func(companies ports.CompanyRepository, keys ports.APIKeyRepository) error {
+		var createErr error
+		result, createErr = uc.bootstrapCompany(company, companies, keys)
+		return createErr
+	})
+	if err != nil {
+		return BootstrapCompanyResponse{}, bootstrapError(err)
+	}
+	return result, nil
+}
+
+// ProvisionCloudCompany returns the existing company on retries without creating
+// another key or replaying a plaintext secret. Keys can be managed by a member.
+func (uc *ApiKeyUsecase) ProvisionCloudCompany(ctx context.Context, req BootstrapCompanyRequest) (BootstrapCompanyResponse, bool, error) {
+	company, err := prepareBootstrapCompany(req)
+	if err != nil {
+		return BootstrapCompanyResponse{}, false, err
+	}
+	if company.AuthOrganizationID == "" {
+		return BootstrapCompanyResponse{}, false, domain.NewBadRequestError("auth_organization_id es obligatorio en cloud")
+	}
+	bootstrap, ok := uc.bootstrap.(ports.CloudCompanyBootstrap)
+	if !ok {
+		return BootstrapCompanyResponse{}, false, errors.New("cloud company bootstrap no configurado")
+	}
+	var result BootstrapCompanyResponse
+	created := false
+	err = bootstrap.WithinOrganizationTransaction(ctx, company.AuthOrganizationID, func(existing *domain.Company, companies ports.CompanyRepository, keys ports.APIKeyRepository) error {
+		if existing != nil {
+			if existing.Sandbox != company.Sandbox || (!company.Sandbox && existing.Nit != company.Nit) {
+				return domain.NewConflictError("la organización ya está vinculada a otro nit")
+			}
+			result.Company = existing
+			return nil
+		}
+		var createErr error
+		result, createErr = uc.bootstrapCompany(company, companies, keys)
+		created = createErr == nil
+		return createErr
+	})
+	if err != nil {
+		return BootstrapCompanyResponse{}, false, bootstrapError(err)
+	}
+	return result, created, nil
+}
+
+func prepareBootstrapCompany(req BootstrapCompanyRequest) (*domain.Company, error) {
+	req.Nit = strings.TrimSpace(req.Nit)
+	req.BusinessName = strings.TrimSpace(req.BusinessName)
+	if req.Sandbox && req.Nit == "" {
+		n, err := rand.Int(rand.Reader, new(big.Int).Exp(big.NewInt(10), big.NewInt(14), nil))
+		if err != nil {
+			return nil, err
+		}
+		req.Nit = "9" + fmt.Sprintf("%014s", n.String())
+	}
 	if req.Nit == "" {
-		return BootstrapCompanyResponse{}, domain.NewBadRequestError("el nit es obligatorio")
+		return nil, domain.NewBadRequestError("el nit es obligatorio para operar con SIAT")
+	}
+	if nit, err := strconv.ParseInt(req.Nit, 10, 64); err != nil || nit <= 0 {
+		return nil, domain.NewBadRequestError("el nit debe ser un número positivo válido")
 	}
 	if req.BusinessName == "" {
-		return BootstrapCompanyResponse{}, domain.NewBadRequestError("el nombre de la empresa es obligatorio")
+		return nil, domain.NewBadRequestError("el nombre de la empresa es obligatorio")
 	}
 
 	company := &domain.Company{
+		Sandbox:               req.Sandbox,
 		Nit:                   req.Nit,
 		BusinessName:          req.BusinessName,
 		AuthOrganizationID:    strings.TrimSpace(req.AuthOrganizationID),
@@ -180,6 +252,19 @@ func (uc *ApiKeyUsecase) BootstrapCompany(req BootstrapCompanyRequest) (Bootstra
 		InvoiceEmailEnabled:   req.InvoiceEmailEnabled,
 	}
 
+	if company.Sandbox {
+		company.Ambiente = domain.EnvironmentPiloto
+		if company.Municipio == "" {
+			company.Municipio = "La Paz"
+		}
+		if company.Direccion == "" {
+			company.Direccion = "Dirección de prueba"
+		}
+		if company.CodigoActividad == nil {
+			activity := "101010"
+			company.CodigoActividad = &activity
+		}
+	}
 	if company.Ambiente == "" {
 		company.Ambiente = domain.EnvironmentPiloto
 	}
@@ -191,47 +276,37 @@ func (uc *ApiKeyUsecase) BootstrapCompany(req BootstrapCompanyRequest) (Bootstra
 	}
 	if company.AuthOrganizationID != "" {
 		if err := uuid.Validate(company.AuthOrganizationID); err != nil {
-			return BootstrapCompanyResponse{}, domain.NewBadRequestError("auth_organization_id debe ser un UUID válido")
+			return nil, domain.NewBadRequestError("auth_organization_id debe ser un UUID válido")
 		}
+		company.AuthOrganizationID = uuid.MustParse(company.AuthOrganizationID).String()
 	}
 
 	if company.Ambiente != domain.EnvironmentPiloto && company.Ambiente != domain.EnvironmentProduccion {
-		return BootstrapCompanyResponse{}, domain.NewBadRequestError("el ambiente debe ser PILOTO o PRODUCCION")
+		return nil, domain.NewBadRequestError("el ambiente debe ser PILOTO o PRODUCCION")
 	}
 	if !validModalidad(company.Modalidad) {
-		return BootstrapCompanyResponse{}, domain.NewBadRequestError("la modalidad debe ser 1 (electrónica) o 2 (computarizada)")
+		return nil, domain.NewBadRequestError("la modalidad debe ser 1 (electrónica) o 2 (computarizada)")
 	}
 	if !validWebhookURL(company.CertificateWebhookURL) {
-		return BootstrapCompanyResponse{}, domain.NewBadRequestError("certificate_webhook_url debe ser una URL HTTP(S) válida")
+		return nil, domain.NewBadRequestError("certificate_webhook_url debe ser una URL HTTP(S) válida")
 	}
+	return company, nil
+}
 
-	var result BootstrapCompanyResponse
-
-	err := uc.bootstrap.WithinTransaction(func(companyRepo ports.CompanyRepository, keyRepo ports.APIKeyRepository) error {
-		if err := companyRepo.Create(company); err != nil {
-			return err
-		}
-
-		result.Company = company
-
-		plain, key, genErr := NewApiKeyUsecase(companyRepo, keyRepo, nil, uc.hasher).Generate(company.ID, "default")
-		if genErr != nil {
-			return genErr
-		}
-
-		result.APIKey = plain
-		result.KeyPrefix = key.KeyPrefix
-		result.KeyID = key.ID
-
-		return nil
-	})
-
-	if err != nil {
-		if errors.Is(err, domain.ErrCompanyNitConflict) {
-			return BootstrapCompanyResponse{}, domain.NewConflictError("ya existe una empresa registrada con este nit")
-		}
+func (uc *ApiKeyUsecase) bootstrapCompany(company *domain.Company, companies ports.CompanyRepository, keys ports.APIKeyRepository) (BootstrapCompanyResponse, error) {
+	if err := companies.Create(company); err != nil {
 		return BootstrapCompanyResponse{}, err
 	}
+	plain, key, err := NewApiKeyUsecase(companies, keys, nil, uc.hasher).Generate(company.ID, "default")
+	if err != nil {
+		return BootstrapCompanyResponse{}, err
+	}
+	return BootstrapCompanyResponse{Company: company, APIKey: plain, KeyPrefix: key.KeyPrefix, KeyID: key.ID}, nil
+}
 
-	return result, nil
+func bootstrapError(err error) error {
+	if errors.Is(err, domain.ErrCompanyNitConflict) {
+		return domain.NewConflictError("ya existe una empresa registrada con este nit")
+	}
+	return err
 }

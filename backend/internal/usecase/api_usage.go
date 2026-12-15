@@ -17,21 +17,38 @@ func NewAPIUsageService(repo ports.APIUsageRepository) *APIUsageService {
 
 func NormalizeAPIUsageFilter(f domain.APIUsageFilter, now time.Time) (domain.APIUsageFilter, error) {
 	if f.Range == "" {
-		f.Range = "24h"
+		if !f.CustomRange {
+			f.Range = "24h"
+		}
 	}
-	var duration time.Duration
-	switch f.Range {
-	case "24h":
-		duration = 24 * time.Hour
-	case "7d":
-		duration = 7 * 24 * time.Hour
-	case "30d":
-		duration = 30 * 24 * time.Hour
-	default:
-		return f, domain.NewBadRequestError("range debe ser 24h, 7d o 30d")
+	if f.CustomRange {
+		if f.From.IsZero() || f.To.IsZero() {
+			return f, domain.NewBadRequestError("from y to son obligatorios para un rango personalizado")
+		}
+		if !f.From.Before(f.To) {
+			return f, domain.NewBadRequestError("from debe ser anterior a to")
+		}
+		if f.To.After(now) {
+			f.To = now.UTC()
+		}
+		if !f.From.Before(f.To) {
+			return f, domain.NewBadRequestError("el rango personalizado no puede estar en el futuro")
+		}
+	} else {
+		var duration time.Duration
+		switch f.Range {
+		case "24h":
+			duration = 24 * time.Hour
+		case "7d":
+			duration = 7 * 24 * time.Hour
+		case "30d":
+			duration = 30 * 24 * time.Hour
+		default:
+			return f, domain.NewBadRequestError("range debe ser 24h, 7d o 30d")
+		}
+		f.To = now.UTC()
+		f.From = f.To.Add(-duration)
 	}
-	f.To = now.UTC()
-	f.From = f.To.Add(-duration)
 	if f.APIKeyID != "" {
 		if _, err := uuid.Parse(f.APIKeyID); err != nil {
 			return f, domain.NewBadRequestError("keyId inválido")

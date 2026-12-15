@@ -116,7 +116,7 @@ export function CompanyPage() {
             </div>
             <div className="grid gap-5 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="co-nit">NIT</Label>
+                <Label htmlFor="co-nit">{company.sandbox ? "Identidad numérica de prueba" : "NIT"}</Label>
                 <Input
                   id="co-nit"
                   value={nit}

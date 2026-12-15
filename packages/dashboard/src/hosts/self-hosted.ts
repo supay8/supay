@@ -1,3 +1,4 @@
+import { parseApiProblem } from "../lib/api-errors"
 import type {
     APIUsageOverview,
     APIRequest,
@@ -96,26 +97,9 @@ function fromWire(value: unknown): unknown {
 }
 
 async function toHostError(response: Response): Promise<HostError> {
-    let code = "UNKNOWN"
-    let message = response.statusText
-    let details: Record<string, string[]> | undefined
-    let context: ConstructorParameters<typeof HostError>[4]
-    try {
-        const body = await response.json()
-        if (body?.error?.code) code = body.error.code
-        if (body?.error?.message) message = body.error.message
-        if (Array.isArray(body?.error?.details)) {
-            const observations = body.error.details.map((d: { code?: number; message?: string }) => `[${d.code}] ${d.message ?? ""}`).join("; ")
-            if (observations) message += ` ${observations}`
-        } else if (body?.error?.details) details = body.error.details
-        context = {
-            field: body?.error?.field, action: body?.error?.accion,
-            suggestions: body?.error?.sugerencias, invoiceId: body?.error?.invoiceId ?? body?.invoiceId,
-        }
-    } catch {
-        /* cuerpo no JSON */
-    }
-    return new HostError(response.status, code, message, details, context)
+    let body: unknown
+    try { body = await response.json() } catch { /* proxy/offline response without JSON */ }
+    return parseApiProblem(response.status, body, response.headers.get("X-Request-ID"))
 }
 
 interface RequestOptions {
@@ -270,9 +254,34 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
         const batches = (Array.isArray(r.batches) ? r.batches : []) as Record<string, unknown>[]
         const failed = batches.filter(b => b.error || (b.response as Record<string, unknown> | undefined)?.transaccion === false)
         if (response.transaccion === false || response.success === false || (Array.isArray(r.errors) && r.errors.length > 0) || failed.length) {
+            const errors = (Array.isArray(r.errors) ? r.errors : []).filter(e => e !== null && typeof e === "object") as Record<string, unknown>[]
+            const problems = errors.map(e => parseApiProblem(422, e.problem ?? {
+                code: "SIAT_REJECTED", message: typeof e.error === "string" ? e.error : "Operación no completada", operation: e.operation,
+            }))
+            const observations: { code?: number; message: string }[] = problems.map(p => ({ message: p.message }))
+            const serviceMessages = response.mensajes ?? response.details
+            if (Array.isArray(serviceMessages)) for (const value of serviceMessages) {
+                if (!value || typeof value !== "object") continue
+                const m = value as Record<string, unknown>
+                const message = m.descripcion ?? m.message
+                const code = m.codigo ?? m.code
+                if (typeof message === "string") observations.push({code: typeof code === "number" ? code : undefined, message})
+            }
+            for (const b of failed) {
+                const result = (b.response ?? {}) as Record<string, unknown>
+                const messages = (result.mensajes ?? result.details) as unknown
+                if (Array.isArray(messages)) for (const value of messages) {
+                    if (!value || typeof value !== "object") continue
+                    const m = value as Record<string, unknown>
+                    observations.push({ message: `[${m.codigo ?? m.code ?? "SIAT"}] ${m.descripcion ?? m.message ?? "Lote rechazado"}` })
+                }
+            }
             throw new HostError(422, "SIAT_REJECTED", failed.length
                 ? `${failed.length} lote(s) con errores. Revisá el estado de las facturas antes de reenviar.`
-                : "El SIAT rechazó la operación. Revisá los datos y el estado antes de reenviar.")
+                : "El SIAT no completó la operación.", undefined, {
+                    observations, requestId: typeof r.request_id === "string" ? r.request_id : undefined,
+                    action: "Revise las observaciones de cada operación antes de volver a enviarla.", retryable: false,
+                })
         }
         return {
             ok: true,
@@ -326,6 +335,8 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
         },
         createMyCompany: (payload: CreateMyCompanyInput) =>
             request<Company>("/auth/companies", { method: "POST", body: payload }),
+        ensurePersonalSandbox: () =>
+            request<Company>("/auth/sandbox", { method: "POST" }),
         logout: () => {
             setAccessToken("")
             setApiKey("")
@@ -445,45 +456,22 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
         createProduct: () => { throw notSupported("POST /products") },
         addProductMapping: () => { throw notSupported("POST /products/{id}/mappings") },
 
-        getAPIUsage: (params) => request<APIUsageOverview>("/api/usage", { query: { range: params.range, keyId: params.key_id } }),
-        listAPIRequests: (params) => request<Paginated<APIRequest>>("/api/requests", { query: { range: params.range, keyId: params.key_id, status: params.status, method: params.method, q: params.q, limit: params.limit, offset: params.offset } }),
+        getAPIUsage: (params) => request<APIUsageOverview>("/api/usage", { query: { range: params.range, from: params.from, to: params.to, keyId: params.key_id } }),
+        listAPIRequests: (params) => request<Paginated<APIRequest>>("/api/requests", { query: { range: params.range, from: params.from, to: params.to, keyId: params.key_id, status: params.status, method: params.method, q: params.q, limit: params.limit, offset: params.offset } }),
         getAPIBaseUrl: () => buildUrl(baseUrl, API_V1),
 
         // Invoices (contrato estable /v1)
-        listInvoices: async (params: InvoiceListParams) => {
-            const query = {
-                posId: params.point_of_sale_id,
-                status: params.status?.length === 1 ? params.status[0] : undefined,
-                from: params.from && new Date(params.from.length === 10 ? `${params.from}T00:00:00-04:00` : params.from).toISOString(),
-                to: params.to && new Date(params.to.length === 10 ? `${params.to}T23:59:59.999-04:00` : params.to).toISOString(),
-            }
-            if (params.point_of_sale_id && !params.q && (params.status?.length ?? 0) <= 1) {
-                return request<Paginated<Invoice>>("/invoices", { query: { ...query, limit: params.limit, offset: params.offset } })
-            }
-            // The backend requires a POS. Aggregate explicitly for company-wide views.
-            const points = params.point_of_sale_id ? [{ id: params.point_of_sale_id }]
-                : (await request<Paginated<PointOfSale>>("/pos", { query: { companyId: activeCompanyId } })).items
-            const groups = await Promise.all(points.map(async pos => {
-                const items: Invoice[] = []
-                let page: Paginated<Invoice>
-                do {
-                    page = await request<Paginated<Invoice>>("/invoices", {
-                        query: { ...query, posId: pos.id, limit: 100, offset: items.length },
-                    })
-                    items.push(...page.items)
-                } while (page.items.length > 0 && items.length < page.total)
-                return items
-            }))
-            const search = params.q?.trim().toLocaleLowerCase()
-            const items = groups.flat().filter(i =>
-                (!params.status?.length || params.status.includes(i.status)) &&
-                (!search || [i.invoice_number, i.cuf, i.customer?.name, i.customer?.document_number]
-                    .some(v => String(v ?? "").toLocaleLowerCase().includes(search)))
-            ).sort((a, b) => b.issue_date.localeCompare(a.issue_date))
-            const offset = params.offset ?? 0
-            const limit = params.limit ?? 20
-            return { items: items.slice(offset, offset + limit), total: items.length, limit, offset }
-        },
+        // Pagination, status filtering and search run in the tenant-scoped API.
+        // Never enumerate POS or download historical pages to render one screen.
+        listInvoices: (params: InvoiceListParams) => request<Paginated<Invoice>>("/invoices", { query: {
+            posId: params.point_of_sale_id,
+            status: params.status?.length ? params.status.join(",") : undefined,
+            q: params.q?.trim() || undefined,
+            from: params.from && new Date(params.from.length === 10 ? `${params.from}T00:00:00-04:00` : params.from).toISOString(),
+            to: params.to && new Date(params.to.length === 10 ? `${params.to}T23:59:59.999-04:00` : params.to).toISOString(),
+            limit: params.limit ?? 20,
+            offset: params.offset ?? 0,
+        } }),
         getInvoice: (id) => request<Invoice>(`/invoices/${encodeURIComponent(id)}`, { query: { include: "pos,cufd" } }),
         listSectores: async () => {
             const result = await request<Record<string, unknown>[] | { data?: Record<string, unknown>[] }>("/invoices/sectors")
@@ -551,6 +539,7 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
                 codigo: item.codigo_documento_sector as number,
                 label: item.nombre as string,
                 soportado: item.soportado as boolean,
+                experimental: item.experimental as boolean,
                 campos_datos_sector: ((item.campos_extra ?? []) as Record<string, unknown>[]).map(field => ({
                     clave: field.clave as string, label: field.etiqueta as string,
                     requerido: field.requerido as boolean,
@@ -590,11 +579,9 @@ export function createSelfHostedHost(options: SelfHostedHostOptions = {}): Dashb
             })),
         validarMasiva: async (batchId) =>
             validationResult(await request<unknown>(`/siat/bulk/${encodeURIComponent(batchId)}/validate`, { method: "POST" })),
-        enviarCompras: async (pointOfSaleId, input) =>
-            siatResult(await request<unknown>(`/siat/purchases/${encodeURIComponent(pointOfSaleId)}`, {
-                method: "POST",
-                body: input,
-            })),
+        enviarCompras: async () => {
+            throw new HostError(410, "OUT_OF_MVP_SCOPE", "El registro de compras no está disponible en el MVP.")
+        },
 
         // Exposure state methods
         setApiKey,

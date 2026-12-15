@@ -19,6 +19,8 @@ func (m *Module) PathPrefix() string { return "/companies" }
 
 func (m *Module) RegisterRoutes(r chi.Router) {
 	r.Get("/", m.h.getByNit)
+	r.Get("/{id}/workspaces", m.h.workspaces)
+	r.Post("/{id}/workspaces", m.h.createWorkspace)
 	r.Patch("/{id}", m.h.update)
 	r.Delete("/{id}", m.h.delete)
 }

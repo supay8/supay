@@ -1,11 +1,16 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useSearchParams } from "react-router-dom"
+import { format, startOfDay, subDays, subMonths } from "date-fns"
+import { es } from "date-fns/locale"
+import type { DateRange } from "react-day-picker"
 import {
   Activity,
   ArrowDownToLine,
-  ArrowUpRight,
   RefreshCw,
+  Check,
+  ChevronDown,
+  Calendar,
 } from "lucide-react"
 import { useDashboardHost } from "../host-context"
 import { useAuth } from "../auth-context"
@@ -15,8 +20,14 @@ import { exportAuditCsv } from "../lib/operation-audit"
 import { APIOverview, APIIdentity } from "../components/api-monitor"
 import { APIResources } from "./api-resources"
 import { PageHeader, QueryErrorState } from "../components/shared/page-parts"
+import { Calendar as DateRangeCalendar } from "../components/ui/calendar"
 import { Button } from "../components/ui/button"
 import { Input } from "../components/ui/input"
+import {
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+} from "../components/ui/popover"
 import { Skeleton } from "../components/ui/skeleton"
 import {
   Sheet,
@@ -33,10 +44,27 @@ import {
   TableRow,
   TableCell,
 } from "../components/ui/table"
+import { parseFilterDate } from "../lib/invoice-filters"
 
 const selectClass =
   "h-9 rounded-md border bg-background px-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
-
+const badgeClass =
+  "min-w-9 rounded border bg-muted/40 px-1.5 py-0.5 text-center font-mono text-[10px] leading-none text-muted-foreground"
+const rangePresets: {
+  value: string
+  badge: string
+  label: string
+  apiRange?: NonNullable<APIUsageParams["range"]>
+  days?: number
+  months?: number
+}[] = [
+  { value: "24h", badge: "24h", label: "Últimas 24 horas", apiRange: "24h" },
+  { value: "7d", badge: "7d", label: "Últimos 7 días", apiRange: "7d" },
+  { value: "30d", badge: "30d", label: "Últimos 30 días", apiRange: "30d" },
+  { value: "90d", badge: "90d", label: "Últimos 90 días", days: 90 },
+  { value: "6mo", badge: "6m", label: "Últimos 6 meses", months: 6 },
+  { value: "1y", badge: "1a", label: "Último año", months: 12 },
+]
 function RequestSearch({
   query,
   onSearch,
@@ -82,15 +110,30 @@ export function APIPage() {
   const view = ["requests", "resources"].includes(params.get("view") ?? "")
     ? params.get("view")!
     : "overview"
-  const range = (
-    ["24h", "7d", "30d"].includes(params.get("range") ?? "")
-      ? params.get("range")
-      : "24h"
-  ) as APIUsageParams["range"]
+  const selectedPreset =
+    rangePresets.find(({ value }) => value === params.get("range")) ??
+    rangePresets[0]
+  const range: NonNullable<APIUsageParams["range"]> =
+    selectedPreset.apiRange ?? "24h"
+  const today = startOfDay(new Date())
+  const presetDateRange = selectedPreset.days
+    ? { from: subDays(today, selectedPreset.days - 1), to: today }
+    : selectedPreset.months
+      ? { from: subMonths(today, selectedPreset.months), to: today }
+      : undefined
+  const fromDate = parseFilterDate(params.get("from"))
+  const toDate = parseFilterDate(params.get("to"))
+  const customRange =
+    fromDate && toDate && toDate >= fromDate
+      ? { from: fromDate, to: toDate }
+      : undefined
+  const dateRange = customRange ?? presetDateRange
   const key = params.get("key") ?? ""
   const page = Math.max(0, Number(params.get("page") ?? 1) - 1) || 0
   const filters: APIUsageParams = {
-    range,
+    range: dateRange ? undefined : range,
+    from: dateRange ? format(dateRange.from, "yyyy-MM-dd") : undefined,
+    to: dateRange ? format(dateRange.to, "yyyy-MM-dd") : undefined,
     key_id: key || undefined,
     status: params.get("status") || undefined,
     method: params.get("method") || undefined,
@@ -99,8 +142,14 @@ export function APIPage() {
     offset: page * 25,
   }
   const overview = useQuery({
-    queryKey: ["api-usage", companyId, range, key],
-    queryFn: () => host.getAPIUsage!({ range, key_id: key || undefined }),
+    queryKey: ["api-usage", companyId, range, filters.from, filters.to, key],
+    queryFn: () =>
+      host.getAPIUsage!({
+        range: dateRange ? undefined : range,
+        from: filters.from,
+        to: filters.to,
+        key_id: key || undefined,
+      }),
     enabled: !!companyId && !!host.getAPIUsage && view !== "resources",
     refetchInterval: 30000,
     retry: false,
@@ -123,6 +172,10 @@ export function APIPage() {
       const next = new URLSearchParams(old)
       if (value) next.set(name, value)
       else next.delete(name)
+      if (name === "range") {
+        next.delete("from")
+        next.delete("to")
+      }
       if (name !== "page") next.delete("page")
       return next
     })
@@ -130,27 +183,163 @@ export function APIPage() {
   const items = requests.data?.items ?? []
   const total = requests.data?.total ?? 0
   const unsupported = !host.getAPIUsage || !host.listAPIRequests
+  const [rangeOpen, setRangeOpen] = useState(false)
+  const [customRangeOpen, setCustomRangeOpen] = useState(false)
+  const [customRangeDraft, setCustomRangeDraft] = useState<DateRange>()
+
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-10">
       <PageHeader
-        title="API"
-        description="El pulso de tus integraciones, desde una llamada hasta su factura."
+        title="Actividad"
+        description="Solicitudes, rendimiento y resultados fiscales."
         actions={
-          <Button
-            nativeButton={false}
-            variant="outline"
-            size="sm"
-            render={<Link to="/company/api-keys" />}
-          >
-            <span>Administrar API keys</span>
-            <ArrowUpRight className="size-3.5" />
-          </Button>
+          view !== "resources" ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Popover
+                open={rangeOpen}
+                onOpenChange={(open) => {
+                  setRangeOpen(open)
+                  if (!open) setCustomRangeOpen(false)
+                }}
+              >
+                <PopoverTrigger
+                  aria-label="Período de consumo"
+                  className="flex h-9 min-w-48 items-center gap-2 rounded-md border bg-background px-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span className={badgeClass}>
+                    {customRange ? "Fecha" : selectedPreset.badge}
+                  </span>
+                  <span className="flex-1 text-left font-medium">
+                    {customRange
+                      ? `${format(customRange.from, "dd/MM/yyyy")} – ${format(customRange.to, "dd/MM/yyyy")}`
+                      : selectedPreset.label}
+                  </span>
+                  <ChevronDown className="size-4 text-muted-foreground" />
+                </PopoverTrigger>
+                <PopoverContent
+                  side="bottom"
+                  align="end"
+                  className="max-h-[calc(100dvh-2rem)] w-80 max-w-[calc(100vw-2rem)] gap-0 overflow-y-auto p-2"
+                >
+                  {customRangeOpen ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setCustomRangeOpen(false)}
+                        className="mb-2 flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm text-muted-foreground hover:bg-muted"
+                      >
+                        <ChevronDown className="size-4 rotate-90" />
+                        Volver a períodos
+                      </button>
+                      <DateRangeCalendar
+                        mode="range"
+                        locale={es}
+                        captionLayout="dropdown"
+                        numberOfMonths={1}
+                        selected={customRangeDraft}
+                        disabled={{ after: new Date() }}
+                        onSelect={setCustomRangeDraft}
+                      />
+                      <Button
+                        size="sm"
+                        className="mt-2 w-full"
+                        disabled={
+                          !customRangeDraft?.from || !customRangeDraft?.to
+                        }
+                        onClick={() => {
+                          const from = customRangeDraft?.from
+                          const to = customRangeDraft?.to
+                          if (!from || !to) {
+                            return
+                          }
+                          const fromParam = format(from, "yyyy-MM-dd")
+                          const toParam = format(to, "yyyy-MM-dd")
+                          setParams((old) => {
+                            const next = new URLSearchParams(old)
+                            next.delete("range")
+                            next.set("from", fromParam)
+                            next.set("to", toParam)
+                            next.delete("page")
+                            return next
+                          })
+                          setCustomRangeOpen(false)
+                          setRangeOpen(false)
+                        }}
+                      >
+                        Aplicar rango
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <div className="grid gap-0.5">
+                        {rangePresets.map(({ value, badge, label }) => {
+                          const active =
+                            !customRange && value === selectedPreset.value
+                          return (
+                            <button
+                              key={value}
+                              type="button"
+                              onClick={() => {
+                                change("range", value === "24h" ? "" : value)
+                                setRangeOpen(false)
+                              }}
+                              className={`flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                                active
+                                  ? "bg-primary/10 font-medium text-primary"
+                                  : "hover:bg-muted"
+                              }`}
+                            >
+                              <span className={badgeClass}>{badge}</span>
+                              <span className="flex-1">{label}</span>
+                              {active && <Check className="size-4" />}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <div className="my-2 border-t" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomRangeDraft(dateRange)
+                          setCustomRangeOpen(true)
+                        }}
+                        className={`flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                          customRange
+                            ? "bg-primary/10 font-medium text-primary"
+                            : "hover:bg-muted"
+                        }`}
+                      >
+                        <Calendar className="size-4" />
+                        Rango personalizado…
+                      </button>
+                    </>
+                  )}
+                </PopoverContent>
+              </Popover>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Actualizar métricas API"
+                disabled={
+                  overview.isFetching || requests.isFetching || unsupported
+                }
+                onClick={() => {
+                  void overview.refetch()
+                  if (view === "requests") void requests.refetch()
+                }}
+              >
+                <RefreshCw
+                  className={`size-3.5 ${overview.isFetching || requests.isFetching ? "animate-spin" : ""}`}
+                />
+              </Button>
+            </div>
+          ) : undefined
         }
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav
           className="flex gap-5 border-b text-sm"
-          aria-label="Secciones de API"
+          aria-label="Secciones de actividad"
         >
           {[
             ["overview", "Resumen"],
@@ -162,70 +351,13 @@ export function APIPage() {
               type="button"
               aria-current={view === id ? "page" : undefined}
               onClick={() => change("view", id === "overview" ? "" : id)}
-              className={`border-b-2 px-1 pb-3 transition-colors ${view === id ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+              className={`border-b-2 px-1 pb-3 transition-colors ${view === id ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
             >
               {label}
             </button>
           ))}
         </nav>
-        <span className="inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[10px] font-medium">
-          <span
-            className={`size-1.5 rounded-full ${activeCompany?.company.ambiente === "PILOTO" ? "bg-warning" : "bg-success"}`}
-          />
-          {activeCompany?.company.ambiente === "PILOTO"
-            ? "Piloto"
-            : "Producción"}
-        </span>
       </div>
-      {view !== "resources" && (
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            className={selectClass}
-            aria-label="Período de consumo"
-            value={range}
-            onChange={(e) => change("range", e.target.value)}
-          >
-            <option value="24h">Últimas 24 horas</option>
-            <option value="7d">Últimos 7 días</option>
-            <option value="30d">Últimos 30 días</option>
-          </select>
-          <select
-            className={`${selectClass} max-w-64`}
-            aria-label="API key de consumo"
-            value={key}
-            onChange={(e) => change("key", e.target.value)}
-          >
-            <option value="">Todas las API keys</option>
-            {key && !keys.data?.some((k) => k.id === key) && (
-              <option value={key}>Clave seleccionada</option>
-            )}
-            {keys.data?.map((k) => (
-              <option key={k.id} value={k.id}>
-                {k.name}
-                {!k.is_active ? " · Revocada" : ""}
-              </option>
-            ))}
-          </select>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label="Actualizar métricas API"
-            disabled={overview.isFetching || requests.isFetching || unsupported}
-            onClick={() => {
-              void overview.refetch()
-              if (view === "requests") void requests.refetch()
-            }}
-          >
-            <RefreshCw
-              className={`size-3.5 ${overview.isFetching || requests.isFetching ? "animate-spin" : ""}`}
-            />
-            <span className="hidden sm:inline">Actualizar</span>
-          </Button>
-          <span className="ml-auto text-[10px] text-muted-foreground">
-            Actualización cada 30 s · Bolivia
-          </span>
-        </div>
-      )}
       {keys.isError && view !== "resources" && (
         <QueryErrorState error={keys.error} onRetry={() => keys.refetch()} />
       )}
@@ -247,7 +379,11 @@ export function APIPage() {
             onRetry={() => overview.refetch()}
           />
         ) : (
-          <APIOverview data={overview.data} range={range!} />
+          <APIOverview
+            key={`${range}:${filters.from ?? ""}:${filters.to ?? ""}:${key}`}
+            data={overview.data}
+            range={dateRange ? "30d" : range}
+          />
         ))}
       {view === "resources" && <APIResources companyId={companyId} />}
       {view === "requests" && (

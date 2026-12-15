@@ -4,6 +4,7 @@ import type { AuthUser, CreateMyCompanyInput, UserCompany } from "./host"
 import { useDashboardHost } from "./host-context"
 
 const ACTIVE_COMPANY_STORAGE_KEY = "supay_company_id"
+const LAST_BUSINESS_COMPANY_STORAGE_KEY = "supay_last_business_company_id"
 
 function getStoredActiveCompanyId(): string {
   if (typeof window !== "undefined") {
@@ -17,6 +18,22 @@ function setStoredActiveCompanyId(id: string): void {
     try {
       if (id) localStorage.setItem(ACTIVE_COMPANY_STORAGE_KEY, id)
       else localStorage.removeItem(ACTIVE_COMPANY_STORAGE_KEY)
+    } catch { /* Storage may be disabled. */ }
+  }
+}
+
+function getStoredLastBusinessCompanyId(): string {
+  if (typeof window !== "undefined") {
+    try { return localStorage.getItem(LAST_BUSINESS_COMPANY_STORAGE_KEY) ?? "" } catch { return "" }
+  }
+  return ""
+}
+
+function setStoredLastBusinessCompanyId(id: string): void {
+  if (typeof window !== "undefined") {
+    try {
+      if (id) localStorage.setItem(LAST_BUSINESS_COMPANY_STORAGE_KEY, id)
+      else localStorage.removeItem(LAST_BUSINESS_COMPANY_STORAGE_KEY)
     } catch { /* Storage may be disabled. */ }
   }
 }
@@ -38,6 +55,8 @@ interface AuthContextValue {
   updateProfile: (name: string) => Promise<void>
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>
   createCompany: (payload: CreateMyCompanyInput) => Promise<UserCompany>
+  openPersonalSandbox: () => Promise<void>
+  exitSandbox: () => void
   switchCompany: (companyId: string) => void
 }
 
@@ -65,9 +84,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const match = stored
         ? list.find((uc) => uc.company.id === stored) ?? null
         : null
-      const picked = match ?? list[0] ?? null
+      const picked = match ?? list.find((uc) => !uc.company.sandbox) ?? null
       setActiveCompanyId(picked ? picked.company.id : null)
       setStoredActiveCompanyId(picked ? picked.company.id : "")
+      if (picked && !picked.company.sandbox) {
+        setStoredLastBusinessCompanyId(picked.company.id)
+      }
       host.setActiveCompanyId?.(picked?.company.id ?? "")
       return list
     } finally {
@@ -138,6 +160,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setCompanies([])
     setActiveCompanyId(null)
     setStoredActiveCompanyId("")
+    setStoredLastBusinessCompanyId("")
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("supay:company-changed", { detail: { companyId: "" } }))
     }
@@ -185,6 +208,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       setActiveCompanyId(created.company.id)
       setStoredActiveCompanyId(created.company.id)
+      setStoredLastBusinessCompanyId(created.company.id)
       host.setActiveCompanyId?.(created.company.id)
       window.dispatchEvent(new CustomEvent("supay:company-changed", { detail: { companyId: created.company.id } }))
       return created
@@ -222,16 +246,56 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const switchCompany = React.useCallback(
     (companyId: string) => {
-      if (!companies.some(item => item.company.id === companyId)) return
+      const selected = companies.find(item => item.company.id === companyId)
+      if (
+        activeCompany?.company.sandbox ||
+        companyId === activeCompanyId ||
+        !selected ||
+        selected.company.sandbox
+      ) return
       setActiveCompanyId(companyId)
       setStoredActiveCompanyId(companyId)
+      setStoredLastBusinessCompanyId(companyId)
       host.setActiveCompanyId?.(companyId)
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("supay:company-changed", { detail: { companyId } }))
       }
     },
-    [host, companies]
+    [host, companies, activeCompany, activeCompanyId]
   )
+
+  const openPersonalSandbox = React.useCallback(async () => {
+    if (activeCompany && !activeCompany.company.sandbox) {
+      setStoredLastBusinessCompanyId(activeCompany.company.id)
+    }
+    const workspace = await host.ensurePersonalSandbox()
+    const list = await loadCompanies()
+    if (!list.some(item => item.company.id === workspace.id)) throw new Error("No se pudo recuperar el espacio autorizado")
+    setActiveCompanyId(workspace.id)
+    setStoredActiveCompanyId(workspace.id)
+    host.setActiveCompanyId?.(workspace.id)
+    window.dispatchEvent(new CustomEvent("supay:company-changed", { detail: { companyId: workspace.id } }))
+  }, [activeCompany, host, loadCompanies])
+
+  const exitSandbox = React.useCallback(() => {
+    if (!activeCompany?.company.sandbox) return
+    const storedBusinessId = getStoredLastBusinessCompanyId()
+    const nextCompany =
+      companies.find(
+        (item) =>
+          !item.company.sandbox && item.company.id === storedBusinessId
+      ) ?? companies.find((item) => !item.company.sandbox) ?? null
+    const nextCompanyId = nextCompany?.company.id ?? ""
+    setActiveCompanyId(nextCompany?.company.id ?? null)
+    setStoredActiveCompanyId(nextCompanyId)
+    setStoredLastBusinessCompanyId(nextCompanyId)
+    host.setActiveCompanyId?.(nextCompanyId)
+    window.dispatchEvent(
+      new CustomEvent("supay:company-changed", {
+        detail: { companyId: nextCompanyId },
+      })
+    )
+  }, [activeCompany, companies, host])
 
   const value = React.useMemo(
     () => ({
@@ -252,6 +316,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       changePassword,
       createCompany,
       switchCompany,
+      openPersonalSandbox,
+      exitSandbox,
     }),
     [
       sessionError,
@@ -269,6 +335,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       changePassword,
       createCompany,
       switchCompany,
+      openPersonalSandbox,
+      exitSandbox,
     ]
   )
 

@@ -3,7 +3,7 @@ import { useDashboardHost } from "../host-context"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
-import { Upload, ArrowRight, Check } from "lucide-react"
+import { ArrowRight } from "lucide-react"
 
 import { ApiError } from "../host"
 import { useAuth } from "../auth-context"
@@ -11,7 +11,6 @@ import { formatCurrency, formatDateTime } from "../lib/format"
 import { formatInvoiceTitle, formatPosShort } from "../lib/display-names"
 import { QueryErrorState } from "../components/shared/page-parts"
 import { Button } from "../components/ui/button"
-import { Input } from "../components/ui/input"
 import { Label } from "../components/ui/label"
 import {
   Select,
@@ -23,7 +22,6 @@ import {
   SelectValue,
 } from "../components/ui/select"
 import { Skeleton } from "../components/ui/skeleton"
-import { cn } from "../lib/utils"
 import { AuditGuide, BatchHistory } from "../components/operation-audit"
 
 /** ==============================================================
@@ -353,254 +351,6 @@ export function LotesPage() {
           </div>
         </div>
       </div>
-    </div>
-  )
-}
-
-/** ==============================================================
- * COMPRAS (Envío TAR.GZ) - Estilo Minimalista
- * ============================================================== */
-export function ComprasPage() {
-  const host = useDashboardHost()
-  const { activeCompany } = useAuth()
-  const companyId = activeCompany?.company.id ?? ""
-  const [posId, setPosId] = useState("")
-  const [file, setFile] = useState<File | null>(null)
-  const [description, setDescription] = useState("")
-  const [count, setCount] = useState(1)
-  const [purchaseType, setPurchaseType] = useState(1)
-  const [year, setYear] = useState(() => new Date().getFullYear())
-  const [month, setMonth] = useState(() => new Date().getMonth() + 1)
-
-  const points = useQuery({
-    queryKey: ["point-of-sales", companyId],
-    queryFn: () => host.listPointsOfSale(companyId),
-    enabled: !!companyId,
-  })
-
-  const effectivePos = posId || points.data?.items[0]?.id || ""
-
-  const send = useMutation({
-    mutationFn: async () => {
-      if (!host.enviarCompras || !file)
-        throw new Error("Seleccioná un archivo TAR.GZ")
-      if (!file.size || file.size > 5 * 1024 * 1024)
-        throw new Error("El archivo no debe superar los 5 MB")
-
-      const bytes = await file.arrayBuffer()
-      const hash = await crypto.subtle.digest("SHA-256", bytes)
-      const hashArchivo = Array.from(new Uint8Array(hash), (b) =>
-        b.toString(16).padStart(2, "0")
-      ).join("")
-
-      const archivo = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(String(reader.result).split(",")[1])
-        reader.onerror = () => reject(new Error("No se pudo leer el archivo"))
-        reader.readAsDataURL(file)
-      })
-
-      return host.enviarCompras(effectivePos, {
-        descripcion: description.trim(),
-        tipo_compra: purchaseType,
-        archivo,
-        hash_archivo: hashArchivo,
-        cantidad_facturas: count,
-        gestion: year,
-        periodo: month,
-        fecha_envio: new Date().toISOString(),
-      })
-    },
-    onSuccess: (result) => {
-      toast.success(
-        result.reception_code
-          ? `Recibido. Código: ${result.reception_code}`
-          : "Paquete enviado"
-      )
-      setFile(null)
-    },
-    onError: (error) => toast.error(error.message),
-  })
-
-  return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-10 pb-12">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">
-          Registro de Compras
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Envía el paquete comprimido (.tar.gz) generado por tu sistema.
-          Calculamos el hash automáticamente.
-        </p>
-      </div>
-
-      {points.isError && (
-        <QueryErrorState
-          error={points.error}
-          onRetry={() => points.refetch()}
-        />
-      )}
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          send.mutate()
-        }}
-      >
-        <fieldset disabled={send.isPending} className="flex flex-col gap-8">
-          <div className="grid gap-6 sm:grid-cols-2">
-            <div className="flex flex-col gap-2">
-              <Label className="text-xs text-muted-foreground uppercase tracking-wider">
-                Punto de Venta
-              </Label>
-              <Select
-                value="Seleccionar"
-                onValueChange={(v) => setPosId(v ?? "")}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Seleccionar..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectLabel>Seleccionar POS</SelectLabel>
-                    {points.data?.items.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {formatPosShort(p)}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <Label className="text-xs text-muted-foreground uppercase tracking-wider">
-                Descripción
-              </Label>
-              <Input
-                required
-                placeholder="Ej. Compras Enero 2024"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <Label className="text-xs text-muted-foreground uppercase tracking-wider">
-              Archivo (TAR.GZ)
-            </Label>
-            <div className="relative group">
-              <Input
-                key={file ? "selected" : "empty"}
-                type="file"
-                accept=".tar.gz,.tgz"
-                required
-                className="absolute inset-0 z-10 w-full h-full opacity-0 cursor-pointer"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              />
-              <div
-                className={cn(
-                  "flex flex-col items-center justify-center rounded-md border border-dashed p-8 transition-colors text-center",
-                  file
-                    ? "border-primary bg-primary/5"
-                    : "border-border hover:border-foreground/50 hover:bg-accent/20"
-                )}
-              >
-                {file ? (
-                  <div className="flex flex-col items-center gap-2">
-                    <div className="bg-primary/10 p-2 rounded-full text-primary">
-                      <Check className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium">{file.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {(file.size / 1024).toFixed(1)} KB
-                      </p>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                    <Upload className="h-6 w-6 mb-1" />
-                    <p className="text-sm font-medium text-foreground">
-                      Seleccionar archivo
-                    </p>
-                    <p className="text-xs">Máximo 5 MB (.tar.gz)</p>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="grid gap-6 sm:grid-cols-4">
-            <div className="flex flex-col gap-2">
-              <Label className="text-xs text-muted-foreground uppercase tracking-wider">
-                Cant.
-              </Label>
-              <Input
-                type="number"
-                min={1}
-                required
-                value={count}
-                onChange={(e) => setCount(Number(e.target.value))}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label className="text-xs text-muted-foreground uppercase tracking-wider">
-                Tipo
-              </Label>
-              <Input
-                type="number"
-                min={1}
-                required
-                value={purchaseType}
-                onChange={(e) => setPurchaseType(Number(e.target.value))}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label className="text-xs text-muted-foreground uppercase tracking-wider">
-                Mes
-              </Label>
-              <Input
-                type="number"
-                min={1}
-                max={12}
-                required
-                value={month}
-                onChange={(e) => setMonth(Number(e.target.value))}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label className="text-xs text-muted-foreground uppercase tracking-wider">
-                Año
-              </Label>
-              <Input
-                type="number"
-                min={2000}
-                required
-                value={year}
-                onChange={(e) => setYear(Number(e.target.value))}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-3 pt-2">
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={!effectivePos || !file || send.isPending}
-            >
-              {send.isPending ? "Procesando..." : "Enviar al SIAT"}
-            </Button>
-
-            {send.isError && (
-              <p className="text-sm text-destructive font-medium text-center">
-                {send.error.message}
-              </p>
-            )}
-          </div>
-        </fieldset>
-      </form>
     </div>
   )
 }

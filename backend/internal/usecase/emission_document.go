@@ -127,6 +127,21 @@ func (uc *InvoiceUsecase) buildSolicitudFactura(ctx context.Context, inv *domain
 		inv.CufdRecord = cufd
 	}
 
+	return uc.mapInvoiceFiscalDocument(inv, company, pos, cufd)
+}
+
+// buildOfflineSolicitudFactura maps the existing fiscal context explicitly.
+// Unlike the online builder it has no credential renewal or repository lookup.
+func (uc *InvoiceUsecase) buildOfflineSolicitudFactura(inv *domain.Invoice) (*ports.FiscalDocument, error) {
+	pos := inv.PointOfSale
+	if pos.Cuis == nil || strings.TrimSpace(*pos.Cuis) == "" {
+		return nil, domain.NewConflictError("el punto de venta no tiene cuis activo; solicítelo primero")
+	}
+	return uc.mapInvoiceFiscalDocument(inv, inv.Company, pos, inv.CufdRecord)
+}
+
+func (uc *InvoiceUsecase) mapInvoiceFiscalDocument(inv *domain.Invoice, company domain.Company, pos domain.PointOfSale, cufd domain.Cufd) (*ports.FiscalDocument, error) {
+
 	if company.CodigoActividad == nil || strings.TrimSpace(*company.CodigoActividad) == "" {
 		return nil, domain.NewConflictError("la empresa no tiene definida su actividad económica (codigo_actividad)")
 	}

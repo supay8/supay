@@ -197,7 +197,10 @@ comprueba en PostgreSQL en cada petición.
 `auth.organizations` es la organización de identidad y `tenants` es la empresa
 fiscal. Después de crear una organización, un hook server-side de Next.js debe
 provisionar la empresa mediante `POST /v1/internal/companies`, enviando
-`X-Backend-Token` y el UUID de la organización:
+`Authorization: Bearer <Google ID token>` y el UUID de la organización. Primero
+deben existir la organización y la membresía owner. La audiencia debe coincidir
+con `CLOUD_PROVISIONING_AUDIENCE` y el email verificado con
+`CLOUD_PROVISIONING_SERVICE_ACCOUNT`; no se acepta `X-Backend-Token`:
 
 ```json
 {
@@ -208,6 +211,13 @@ provisionar la empresa mediante `POST /v1/internal/companies`, enviando
   "modalidad": 1
 }
 ```
+
+El endpoint solo se registra en cloud. Devuelve `201` con empresa y clave
+inicial; al reintentar la misma organización/NIT devuelve `200` con la empresa
+existente sin crear claves ni repetir secretos. Un vínculo con otro NIT produce
+`409`. El dashboard debe manejar la respuesta idempotente y permitir gestionar
+claves desde una sesión con membresía vigente. Consulte el
+[runbook cloud](../deploy/cloudrun/README.md) para la identidad del caller.
 
 La restricción única garantiza una relación 1:1. Los tenants self-hosted pueden
 mantener `auth_organization_id` en `NULL` y continúan usando `users`,

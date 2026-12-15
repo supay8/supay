@@ -10,9 +10,9 @@ import (
 
 	"github.com/brandsrx/supay/internal/adapters/siat/batch"
 	"github.com/brandsrx/supay/internal/ports"
-	goSiat "github.com/ron86i/go-siat/v2"
-	"github.com/ron86i/go-siat/v2/pkg/models"
-	"github.com/ron86i/go-siat/v2/pkg/utils"
+	goSiat "github.com/supay8/go-siat"
+	"github.com/supay8/go-siat/pkg/models"
+	"github.com/supay8/go-siat/pkg/utils"
 )
 
 // EmisionPaqueteOffline es el codigoEmision que exige el SIAT para el envío de

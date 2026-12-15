@@ -30,11 +30,14 @@ type AuthRoutes interface {
 }
 
 type AuthOptions struct {
-	Routes         AuthRoutes
-	Tokens         AccessTokenVerifier
-	Memberships    CompanyMembershipLookup
-	SignedDownload http.HandlerFunc
-	APIUsage       ports.APIUsageRecorder
+	Routes            AuthRoutes
+	Tokens            AccessTokenVerifier
+	Memberships       CompanyMembershipLookup
+	PersonalSandbox   http.HandlerFunc
+	SignedDownload    http.HandlerFunc
+	APIUsage          ports.APIUsageRecorder
+	CloudProvisioning http.HandlerFunc
+	Readiness         http.HandlerFunc
 }
 
 func healthHandler(w http.ResponseWriter, _ *http.Request) {
@@ -49,7 +52,8 @@ func healthHandler(w http.ResponseWriter, _ *http.Request) {
 func NewEmailWorkerRouter(sendInvoiceEmail http.HandlerFunc) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
-	r.Use(middleware.Recoverer)
+	r.Use(RequestIDHeader)
+	r.Use(RecoverErrors)
 	r.Use(middleware.Timeout(9 * time.Minute))
 	r.Get("/health", healthHandler)
 	r.Post("/internal/tasks/send-invoice-email", sendInvoiceEmail)
@@ -84,18 +88,25 @@ func registerTenantRoutes(r chi.Router, registered []modules.Module, lookup ApiK
 }
 
 func registerAuthRoutes(r chi.Router, auth AuthOptions) {
-	if auth.Routes == nil {
+	if auth.Routes == nil && auth.PersonalSandbox == nil {
 		return
 	}
 	r.Route("/auth", func(routes chi.Router) {
-		routes.Group(func(public chi.Router) {
-			public.Use(RateLimitIP(1, 10, 5*time.Minute))
-			auth.Routes.RegisterPublicRoutes(public)
-		})
+		if auth.Routes != nil {
+			routes.Group(func(public chi.Router) {
+				public.Use(RateLimitIP(1, 10, 5*time.Minute))
+				auth.Routes.RegisterPublicRoutes(public)
+			})
+		}
 		if auth.Tokens != nil {
 			routes.Group(func(protected chi.Router) {
 				protected.Use(UserMiddleware(auth.Tokens))
-				auth.Routes.RegisterProtectedRoutes(protected)
+				if auth.Routes != nil {
+					auth.Routes.RegisterProtectedRoutes(protected)
+				}
+				if auth.PersonalSandbox != nil {
+					protected.Post("/sandbox", auth.PersonalSandbox)
+				}
 			})
 		}
 	})
@@ -118,9 +129,15 @@ func NewRouter(cfg config.Config, modules []modules.Module, lookup ApiKeyLookup,
 	r.Use(middleware.RequestID)
 	r.Use(observability.HTTPMiddleware(metrics))
 	r.Use(RequestIDHeader)
-	r.Use(middleware.Recoverer)
+	r.Use(RecoverErrors)
 	r.Use(middleware.Timeout(60 * time.Second))
 	r.Use(LimitBody(maxBodyBytes))
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		RespondNotFound(w, "La ruta solicitada no existe en esta versión de la API.")
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		WriteErrorBody(w, http.StatusMethodNotAllowed, CodeMethodNotAllowed, "El método HTTP utilizado no está permitido para esta ruta.")
+	})
 	allowedOrigins := cfg.CORSAllowedOrigins
 	if len(allowedOrigins) == 0 {
 		allowedOrigins = []string{
@@ -143,10 +160,15 @@ func NewRouter(cfg config.Config, modules []modules.Module, lookup ApiKeyLookup,
 	r.Use(corsMiddleware.Handler)
 
 	r.Get("/health", healthHandler)
+	if auth.Readiness != nil {
+		r.Get("/ready", auth.Readiness)
+	}
 	if auth.SignedDownload != nil {
 		r.Get("/storage/download", auth.SignedDownload)
 	}
-	r.Method(http.MethodGet, "/metrics", metrics.Handler())
+	if cfg.DeploymentMode != "cloud" || cfg.CloudMetricsEnabled {
+		r.Method(http.MethodGet, "/metrics", metrics.Handler())
+	}
 	registerAuthRoutes(r, auth)
 
 	// Las rutas sin versión se conservan durante la transición. /v1 es el
@@ -160,7 +182,12 @@ func NewRouter(cfg config.Config, modules []modules.Module, lookup ApiKeyLookup,
 			})
 		})
 		v1.Get("/health", healthHandler)
-		v1.Method(http.MethodGet, "/metrics", metrics.Handler())
+		if cfg.DeploymentMode != "cloud" || cfg.CloudMetricsEnabled {
+			v1.Method(http.MethodGet, "/metrics", metrics.Handler())
+		}
+		if cfg.DeploymentMode == "cloud" && auth.CloudProvisioning != nil {
+			v1.Post("/internal/companies", auth.CloudProvisioning)
+		}
 		registerAuthRoutes(v1, auth)
 		registerTenantRoutes(v1, modules, lookup, auth, true)
 	})

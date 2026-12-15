@@ -1,8 +1,8 @@
 # Supay — docker-compose único con profiles ["selfhosted","cloud"]
 # selfhosted: BYO infra, XML/PDF en volumen local (STORAGE_DRIVER=local por defecto).
 #   docker compose --profile selfhosted up
-# cloud: infra administrada (R2 + DB gestionada), usar STORAGE_DRIVER=r2
-#   DEPLOYMENT_MODE=cloud docker compose --profile cloud up
+# cloud: profile histórico conservado por compatibilidad; no es el deploy cloud.
+# Nuestro servicio Google Cloud Run usa backend/deploy/cloudrun/README.md.
 
 x-logging: &logging
   driver: json-file

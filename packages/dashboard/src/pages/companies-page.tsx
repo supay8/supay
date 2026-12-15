@@ -1,11 +1,9 @@
-import { useState, type FormEvent } from "react"
-import { useNavigate } from "react-router-dom"
-import { Building2, Check } from "lucide-react"
-import { SupayIcon as LogoSupay } from "../components/logo"
+import { useState } from "react"
+import { Navigate, useNavigate } from "react-router-dom"
+import { Building2, ArrowRight, Plus } from "lucide-react"
+import { toast } from "sonner"
 import { useAuth } from "../auth-context"
-import { HostError } from "../host"
-import { formatCompanyTitle } from "../lib/display-names"
-import { NIT_ERROR, isValidNit } from "../lib/validation"
+import { PageHeader } from "../components/shared/page-parts"
 import { Button } from "../components/ui/button"
 
 function roleLabel(role: string): string {
@@ -17,45 +15,33 @@ function roleLabel(role: string): string {
 }
 
 export function CompaniesPage() {
-  const { companies, companiesLoading, activeCompany, switchCompany, createCompany, refreshCompanies } = useAuth()
+  const {
+    companies,
+    companiesLoading,
+    activeCompany,
+    switchCompany,
+    refreshCompanies,
+    openPersonalSandbox,
+  } = useAuth()
   const navigate = useNavigate()
-  const [nit, setNit] = useState("")
-  const [businessName, setBusinessName] = useState("")
-  const [municipio, setMunicipio] = useState("")
-  const [direccion, setDireccion] = useState("")
-  const [telefono, setTelefono] = useState("")
-  const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [isOpeningSandbox, setIsOpeningSandbox] = useState(false)
 
-  const nitValid = isValidNit(nit)
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setError(null)
-    if (!nitValid) {
-      setError(NIT_ERROR)
-      return
-    }
-    setIsLoading(true)
+  async function handleOpenSandbox() {
+    setIsOpeningSandbox(true)
     try {
-      await createCompany({
-        nit: nit.trim(),
-        business_name: businessName.trim(),
-        municipio: municipio.trim() || undefined,
-        direccion: direccion.trim() || undefined,
-        telefono: telefono.trim() || undefined,
-      })
-      navigate("/setup", { replace: true })
+      await openPersonalSandbox()
+      navigate("/dashboard", { replace: true })
     } catch (err) {
-      if (err instanceof HostError && err.status === 409) {
-        setError("Ya existe una empresa registrada con este NIT.")
-      } else if (err instanceof Error) {
-        setError(err.message || "No se pudo crear la empresa. Intenta de nuevo.")
-      } else {
-        setError("No se pudo crear la empresa. Intenta de nuevo.")
-      }
+      toast.error(
+        err instanceof Error ? err.message : "No se pudo abrir el sandbox"
+      )
     } finally {
-      setIsLoading(false)
+      setIsOpeningSandbox(false)
     }
+  }
+
+  if (activeCompany?.company.sandbox) {
+    return <Navigate to="/sandbox" replace />
   }
 
   function choose(id: string) {
@@ -63,144 +49,125 @@ export function CompaniesPage() {
     navigate("/dashboard", { replace: true })
   }
 
-  return (
-    <div className="bg-background relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10">
-      <div className="relative z-10 w-full max-w-md">
-        <div className="mb-6 flex flex-col items-center">
-          <LogoSupay size={50} className="shrink-0 text-primary" />
-          <h1 className="text-foreground text-xl font-medium tracking-tight">
-            {companies.length > 0 ? "Elegí tu empresa" : "Crea tu empresa"}
-          </h1>
-          <p className="text-muted-foreground mt-1 font-mono text-sm">
-            {companies.length > 0
-              ? "Una cuenta, varias empresas. Cambiá cuando quieras desde el encabezado."
-              : "Necesitas un tenant para empezar a facturar"}
-          </p>
-        </div>
+  const groups = new Map<string, typeof companies>()
+  for (const entry of companies.filter((item) => !item.company.sandbox)) {
+    const id = entry.company.workspace_account_id ?? entry.company.id
+    groups.set(id, [...(groups.get(id) ?? []), entry])
+  }
 
-        {companiesLoading ? (
-          <p className="text-muted-foreground text-center text-sm">Cargando empresas…</p>
-        ) : companies.length > 0 ? (
-          <div className="mb-4 flex flex-col gap-2">
-            {companies.map(({ company, role }) => {
-              const isActive = activeCompany?.company.id === company.id
-              return (
-                <button
-                  key={company.id}
-                  type="button"
-                  onClick={() => choose(company.id)}
-                  className="bg-card border-border flex items-center gap-3 rounded-xl border p-4 text-left shadow-sm transition-colors hover:bg-muted/40"
-                >
-                  <Building2 className="text-muted-foreground size-5 shrink-0" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">
-                      {formatCompanyTitle(company.business_name, company.nit)}
-                    </span>
-                    <span className="text-muted-foreground text-xs">
-                      Rol {roleLabel(role)} · {company.ambiente === "PRODUCCION" ? "Producción" : "Piloto"}
-                    </span>
-                  </span>
-                  {isActive && <Check className="size-4 shrink-0 text-success" />}
-                </button>
-              )
-            })}
-            <Button variant="ghost" size="sm" onClick={() => refreshCompanies()}>
-              Recargar lista
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Empresas"
+        description="Elige una empresa para entrar a su panel de actividad, facturación e integración."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              className="shrink-0 cursor-pointer"
+              disabled={isOpeningSandbox}
+              onClick={() => void handleOpenSandbox()}
+            >
+              {isOpeningSandbox ? "Abriendo…" : "Abrir Sandbox"}
+            </Button>
+            <Button onClick={() => navigate("/companies/new")}>
+              <Plus className="size-4" /> Nueva empresa
             </Button>
           </div>
-        ) : null}
-
-        <div className="bg-card border-border rounded-xl border p-6 shadow-2xl shadow-black/5 dark:shadow-black/40">
-          <p className="mb-4 text-sm font-medium">
-            {companies.length > 0 ? "O creá una nueva empresa" : "Datos de la empresa"}
+        }
+      />
+      {companiesLoading ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Cargando empresas…
+        </p>
+      ) : groups.size === 0 ? (
+        <div className="rounded-lg border border-dashed bg-card p-10 text-center">
+          <Building2 className="mx-auto mb-3 size-6 text-muted-foreground" />
+          <h2 className="text-sm font-semibold">Tu primera empresa en Supay</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Crea una empresa para comenzar tu integración fiscal.
           </p>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {error && (
-              <p role="alert" className="text-destructive font-mono text-sm">
-                {error}
-              </p>
-            )}
-            <div className="space-y-1.5">
-              <label htmlFor="company-nit" className="text-muted-foreground block font-mono text-xs uppercase tracking-wider">
-                NIT *
-              </label>
-              <input
-                id="company-nit"
-                type="text"
-                required
-                value={nit}
-                onChange={(event) => setNit(event.target.value)}
-                placeholder="123456789"
-                className="bg-background border-input text-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:ring-primary h-10 w-full rounded-md border px-3 font-mono text-sm transition-all focus:ring-1 focus:outline-none"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="company-name" className="text-muted-foreground block font-mono text-xs uppercase tracking-wider">
-                Razón social *
-              </label>
-              <input
-                id="company-name"
-                type="text"
-                required
-                value={businessName}
-                onChange={(event) => setBusinessName(event.target.value)}
-                placeholder="Mi Empresa SRL"
-                className="bg-background border-input text-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:ring-primary h-10 w-full rounded-md border px-3 font-mono text-sm transition-all focus:ring-1 focus:outline-none"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="company-municipio" className="text-muted-foreground block font-mono text-xs uppercase tracking-wider">
-                Municipio
-              </label>
-              <input
-                id="company-municipio"
-                type="text"
-                value={municipio}
-                onChange={(event) => setMunicipio(event.target.value)}
-                placeholder="La Paz"
-                className="bg-background border-input text-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:ring-primary h-10 w-full rounded-md border px-3 font-mono text-sm transition-all focus:ring-1 focus:outline-none"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="company-direccion" className="text-muted-foreground block font-mono text-xs uppercase tracking-wider">
-                Dirección
-              </label>
-              <input
-                id="company-direccion"
-                type="text"
-                value={direccion}
-                onChange={(event) => setDireccion(event.target.value)}
-                placeholder="Av. Principal #123"
-                className="bg-background border-input text-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:ring-primary h-10 w-full rounded-md border px-3 font-mono text-sm transition-all focus:ring-1 focus:outline-none"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="company-telefono" className="text-muted-foreground block font-mono text-xs uppercase tracking-wider">
-                Teléfono
-              </label>
-              <input
-                id="company-telefono"
-                type="text"
-                value={telefono}
-                onChange={(event) => setTelefono(event.target.value)}
-                placeholder="2 123456"
-                className="bg-background border-input text-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:ring-primary h-10 w-full rounded-md border px-3 font-mono text-sm transition-all focus:ring-1 focus:outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="bg-primary text-primary-foreground hover:bg-primary-hover mt-2 flex h-10 w-full cursor-pointer items-center justify-center rounded-md text-sm font-medium shadow-sm transition-all active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50"
-            >
-              {isLoading ? (
-                <span className="border-primary-foreground inline-block size-4 animate-spin rounded-full border-2 border-t-transparent" />
-              ) : (
-                "Crear empresa y continuar"
-              )}
-            </button>
-          </form>
+          <Button className="mt-5" onClick={() => navigate("/companies/new")}>
+            Crear empresa
+          </Button>
         </div>
-      </div>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border bg-card">
+          <table className="w-full text-left text-sm" aria-label="Mis empresas">
+            <thead className="border-b text-xs text-muted-foreground">
+              <tr>
+                <th className="px-4 py-3 font-medium">Empresa</th>
+                <th className="hidden px-4 py-3 font-medium sm:table-cell">
+                  NIT
+                </th>
+                <th className="hidden px-4 py-3 font-medium md:table-cell">
+                  Rol
+                </th>
+                <th className="px-4 py-3">
+                  <span className="sr-only">Abrir empresa</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {Array.from(groups.entries()).map(([id, entries]) => {
+                const selected =
+                  entries.find(
+                    (entry) => entry.company.id === activeCompany?.company.id
+                  ) ?? entries[0]
+                return (
+                  <tr key={id} className="transition-colors hover:bg-muted/40">
+                    <td className="px-4 py-4">
+                      <button
+                        type="button"
+                        onClick={() => choose(selected.company.id)}
+                        className="flex items-center gap-3 rounded text-left outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label={`Entrar a ${selected.company.business_name}`}
+                      >
+                        <Building2
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
+                        <span>
+                          <span className="block font-medium">
+                            {selected.company.business_name}
+                          </span>
+                          <span className="mt-1 block text-xs text-muted-foreground sm:hidden">
+                            NIT {selected.company.nit}
+                          </span>
+                        </span>
+                      </button>
+                    </td>
+                    <td className="hidden px-4 py-4 font-mono text-xs text-muted-foreground sm:table-cell">
+                      {selected.company.nit}
+                    </td>
+                    <td className="hidden px-4 py-4 text-xs text-muted-foreground md:table-cell">
+                      {roleLabel(selected.role)}
+                    </td>
+                    <td className="px-4 py-4 text-right">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => choose(selected.company.id)}
+                        aria-label={`Abrir empresa ${selected.company.business_name}`}
+                      >
+                        Abrir <ArrowRight className="size-3.5" />
+                      </Button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Button
+        variant="ghost"
+        size="sm"
+        className="self-start"
+        onClick={() => refreshCompanies()}
+      >
+        Actualizar empresas
+      </Button>
     </div>
   )
 }

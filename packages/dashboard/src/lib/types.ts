@@ -14,6 +14,9 @@ export type InvoiceStatus = (typeof INVOICE_STATUSES)[number]
 export type SiatEnvironment = "PILOTO" | "PRODUCCION"
 
 export interface Company {
+  sandbox?: boolean
+  workspace_account_id?: string
+  sandbox_scenario?: "accepted" | "rejected" | "unavailable"
   id: string
   nit: string
   business_name: string
@@ -163,6 +166,8 @@ export interface EventContext {
 
 export interface APIUsageParams {
   range?: "24h" | "7d" | "30d"
+  from?: string
+  to?: string
   key_id?: string
   status?: string
   method?: string
@@ -189,10 +194,43 @@ export interface APIUsageOverview {
   from: string
   to: string
   recorded_since?: string | null
-  totals: { requests: number; successes: number; client_errors: number; server_errors: number; p50_ms: number | null; p95_ms: number | null; response_bytes: number }
-  series: { at: string; requests: number; errors: number }[]
-  keys: { id: string; name: string; prefix: string; active: boolean; requests: number; errors: number; last_used_at: string | null }[]
-  endpoints: { method: string; route: string; requests: number; errors: number; p95_ms: number | null }[]
+  totals: {
+    requests: number
+    successes: number
+    client_errors: number
+    server_errors: number
+    p50_ms: number | null
+    p95_ms: number | null
+    response_bytes: number
+  }
+  series: {
+    at: string
+    requests: number
+    errors: number
+    successes?: number
+    client_errors?: number
+    server_errors?: number
+    p50_ms?: number | null
+    p95_ms?: number | null
+  }[]
+  /** Current company-wide status, not filtered by the API time range/key. */
+  invoice_statuses?: { status: InvoiceStatus; count: number }[]
+  keys: {
+    id: string
+    name: string
+    prefix: string
+    active: boolean
+    requests: number
+    errors: number
+    last_used_at: string | null
+  }[]
+  endpoints: {
+    method: string
+    route: string
+    requests: number
+    errors: number
+    p95_ms: number | null
+  }[]
 }
 
 export interface SectorFieldInfo {
@@ -206,6 +244,7 @@ export interface SectorFieldInfo {
 export interface SectorInfo {
   layout?: string
   estado?: string
+  experimental?: boolean
   codigo: number
   label: string
   soportado: boolean
@@ -431,6 +470,12 @@ export type ApiErrorCode =
   | "CONFLICT"
   | "BAD_REQUEST"
   | "INTERNAL"
+  | "UNAUTHORIZED"
+  | "FORBIDDEN"
+  | "RATE_LIMITED"
+  | "METHOD_NOT_ALLOWED"
+  | "HTTP_ERROR"
+  | "NETWORK_ERROR"
 
 export interface InvoiceListParams {
   point_of_sale_id?: string

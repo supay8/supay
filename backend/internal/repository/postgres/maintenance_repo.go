@@ -28,7 +28,7 @@ func (r *PostgresMaintenanceRepository) ListActiveCredentialTargets(ctx context.
 	var rows []models.PointOfSale
 	if err := r.db.WithContext(ctx).
 		Preload("Company.Config").
-		Where("is_active = true").
+		Where("points_of_sale.is_active = true AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = points_of_sale.tenant_id AND t.is_active = true)").
 		Order("tenant_id ASC, codigo_sucursal ASC, codigo_punto_venta ASC").
 		Find(&rows).Error; err != nil {
 		return nil, repositoryError(err)

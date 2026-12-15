@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/brandsrx/supay/internal/ports"
-	goSiat "github.com/ron86i/go-siat/v2"
+	goSiat "github.com/supay8/go-siat"
 )
 
 type Service struct{ sdk *goSiat.SiatServices }

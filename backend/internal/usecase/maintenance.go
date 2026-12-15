@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/brandsrx/supay/internal/domain"
 	"github.com/brandsrx/supay/internal/domain/fiscal"
 	"github.com/brandsrx/supay/internal/ports"
 )
@@ -24,6 +25,7 @@ type MaintenanceOptions struct {
 }
 
 type MaintenanceService struct {
+	preparation ports.FiscalMaintenance
 	repo        ports.MaintenanceRepository
 	credentials ports.CredentialMaintainer
 	notifier    ports.Notifier
@@ -60,6 +62,8 @@ func NewMaintenanceService(
 
 // RunCredentialRenewal renueva CUFD con anticipación y CUIS próximos a vencer
 // para todos los puntos de venta activos. Los fallos se aíslan por tenant/POS.
+func (s *MaintenanceService) SetFiscalPreparation(p ports.FiscalMaintenance) { s.preparation = p }
+
 func (s *MaintenanceService) RunCredentialRenewal(ctx context.Context) error {
 	s.metrics.credentialRuns.Add(1)
 	targets, err := s.repo.ListActiveCredentialTargets(ctx)
@@ -78,6 +82,13 @@ func (s *MaintenanceService) RunCredentialRenewal(ctx context.Context) error {
 		target := &targets[i]
 		company := &target.Company
 		pos := &target.PointOfSale
+		if s.preparation != nil {
+			if err := s.preparation.Maintain(ctx, company.ID, pos.ID); err != nil {
+				s.recordCredentialFailure("fiscal_readiness", company.ID, pos.ID, err)
+				failures = append(failures, err)
+			}
+			continue
+		}
 		cuisRenewed := false
 
 		if CuisNeedsRenewal(pos, now, s.options.CuisRenewalLead, s.options.CuisFallbackValidity) {
@@ -118,7 +129,13 @@ func (s *MaintenanceService) RunCredentialRenewal(ctx context.Context) error {
 
 func (s *MaintenanceService) recordCredentialFailure(kind, tenantID, posID string, err error) {
 	s.metrics.credentialRenewalFailures.Add(1)
+	reason, operation := "FISCAL_RENEWAL_FAILED", kind
+	var diagnostic *domain.OperationError
+	if errors.As(err, &diagnostic) {
+		reason, operation = diagnostic.Reason, diagnostic.Operation
+	}
 	slog.Error("alerta: falló la renovación de credenciales SIAT",
+		"reason", reason, "operation", operation,
 		"alert", true,
 		"credential", kind,
 		"tenant_id", tenantID,

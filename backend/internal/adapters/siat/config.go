@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	goSiat "github.com/ron86i/go-siat/v2"
+	goSiat "github.com/supay8/go-siat"
 )
 
 // Alias de constantes del SDK go-siat para uso del resto de la aplicación.

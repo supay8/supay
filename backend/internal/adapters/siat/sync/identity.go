@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	goSiat "github.com/ron86i/go-siat/v2"
+	goSiat "github.com/supay8/go-siat"
 )
 
 func parseNit(nit string) int64 { n, _ := strconv.ParseInt(strings.TrimSpace(nit), 10, 64); return n }

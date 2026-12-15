@@ -9,7 +9,7 @@ import { Link, useSearchParams } from "react-router-dom"
 import { useDashboardHost } from "../host-context"
 import { useAuth } from "../auth-context"
 import { SiatTools } from "../components/siat-tools"
-import { QueryErrorState } from "../components/shared/page-parts"
+import { PageHeader, QueryErrorState } from "../components/shared/page-parts"
 import {
   AuditGuide,
   AuditInvoiceTable,
@@ -261,20 +261,15 @@ export function ContingenciaPage() {
   const items = history.data?.items ?? []
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-8 pb-12">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">
-            Contingencia y auditoría
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Seguí cada evento desde la caída del servicio hasta la confirmación
-            de sus facturas.
-          </p>
-        </div>
-        <Button onClick={() => setToolsOpen(true)}>
-          Registrar evento significativo
-        </Button>
-      </div>
+      <PageHeader
+        title="Contingencia y auditoría"
+        description="Sigue cada evento, sus paquetes y la confirmación de las facturas ante el SIAT."
+        actions={
+          <Button onClick={() => setToolsOpen(true)}>
+            Registrar evento significativo
+          </Button>
+        }
+      />
       <AuditGuide />
       <section className="grid gap-4" aria-label="Historial de contingencias">
         <div className="flex flex-wrap items-center justify-between gap-3">

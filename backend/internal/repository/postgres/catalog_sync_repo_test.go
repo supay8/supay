@@ -124,3 +124,43 @@ func TestSiatCatalogosDedicadosRoundTrip(t *testing.T) {
 		t.Errorf("sectores por actividad: %+v (err=%v)", sectores, err)
 	}
 }
+
+func TestFailedRefreshPreservesLastConfirmedSnapshotTime(t *testing.T) {
+	db := newTestDB(t)
+	cid, pid := crearCompanyYPos(t, db)
+	repo := NewPostgresCatalogSyncStateRepository(db)
+	now := time.Now().Truncate(time.Microsecond)
+	if e := repo.Upsert(domain.CatalogSyncState{CompanyID: cid, PointOfSaleID: pid, Operation: "actividades", Status: "SUCCESS", RowsSaved: 2, SyncedAt: &now}); e != nil {
+		t.Fatal(e)
+	}
+	if e := repo.Upsert(domain.CatalogSyncState{CompanyID: cid, PointOfSaleID: pid, Operation: "actividades", Status: "FAILED", Error: "upstream unavailable"}); e != nil {
+		t.Fatal(e)
+	}
+	states, e := repo.List(cid, pid)
+	if e != nil || len(states) != 1 {
+		t.Fatalf("states: %v %v", states, e)
+	}
+	if states[0].Status != "FAILED" || states[0].SyncedAt == nil || !states[0].SyncedAt.Equal(now) {
+		t.Fatalf("lost last successful sync: %+v", states[0])
+	}
+}
+
+func TestFailedRetryCannotMakePreviouslyEmptyCatalogUsable(t *testing.T) {
+	db := newTestDB(t)
+	cid, pid := crearCompanyYPos(t, db)
+	repo := NewPostgresCatalogSyncStateRepository(db)
+	now := time.Now()
+	for _, status := range []string{"EMPTY", "FAILED"} {
+		state := domain.CatalogSyncState{CompanyID: cid, PointOfSaleID: pid, Operation: "actividades", Status: status}
+		if status == "EMPTY" {
+			state.SyncedAt = &now
+		}
+		if e := repo.Upsert(state); e != nil {
+			t.Fatal(e)
+		}
+	}
+	states, e := repo.List(cid, pid)
+	if e != nil || len(states) != 1 || states[0].SyncedAt != nil {
+		t.Fatalf("empty catalog acquired a confirmed snapshot: %v %v", states, e)
+	}
+}

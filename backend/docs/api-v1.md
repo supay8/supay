@@ -197,6 +197,23 @@ El 52 solo admite modalidad electrónica. No se sustituyen sectores entre sí.
 
 Ejemplos y límites: [Integración multisector](invoicing-sectors.md).
 
+### Listado de facturas del espacio autenticado
+
+`GET /v1/invoices` devuelve una sola página del tenant autorizado por la sesión
+o API key. `posId` es opcional; omitirlo incluye todos sus puntos de venta.
+
+```http
+GET /v1/invoices?status=PENDING,SENDING&q=Cliente&limit=20&offset=0
+```
+
+`status` acepta uno o varios estados separados por coma. `q` busca en número de
+factura, CUF, nombre y documento del receptor. `from`/`to` conservan el formato
+RFC3339. La paginación se ejecuta en el servidor: `limit` tiene un valor por
+defecto de 50 y un máximo de 200; `total` corresponde al filtro completo. El panel
+solicita solo su página visible y nunca recorre el historial ni enumera los POS
+para reconstruir un listado. Mantener backend y panel actualizados juntos para
+usar este contrato; los clientes existentes que envían `posId` siguen funcionando.
+
 ### Compatibilidad
 
 Las operaciones existentes de consulta, XML, estado SIAT, anulación están disponibles con el prefijo `/v1`, por ejemplo:
@@ -240,7 +257,11 @@ resuelve con la credencial; las operaciones SIAT no piden `companyId` en la ruta
 Los nombres sectoriales dentro de `data` e `items[].data` conservan el contrato SIAT.
 
 Las rutas de operaciones SIAT usan `/sync`, `/events`, `/sign`, `/packages`,
-`/bulk`, `/purchases` y `/adjustments`. Se eliminaron los endpoints de borrador,
+`/bulk` y `/adjustments`. El registro de compras/RCV queda fuera del MVP y sus rutas `/purchases` y variantes legadas ya no se exponen. Se eliminaron los endpoints de borrador,
 preview y emisión por ID, junto con `/internal/companies` y `BACKEND_SECRET`.
-Para crear una empresa, use `POST /v1/auth/companies` con Bearer y después cree
-su API key en `/v1/companies/{id}/api-keys`.
+En self-hosted, cree una empresa con `POST /v1/auth/companies` usando Bearer y
+después cree su API key en `/v1/companies/{id}/api-keys`.
+En cloud, el caller administrativo usa `POST /v1/internal/companies` con un
+ID token Google de la cuenta autorizada. Este contrato interno conserva
+`auth_organization_id` y `business_name` en snake_case; no es una ruta pública
+de registro de usuarios. Consulte [el contrato cloud](better-auth-cloud.md).

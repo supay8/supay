@@ -38,7 +38,20 @@ export interface ProductMappingInput {
   is_default?: boolean
 }
 
+export interface ErrorObservation { code?: number; message: string }
+export interface ErrorContext {
+  field?: string; action?: string; suggestions?: string[]; invoiceId?: string
+  requestId?: string; reason?: string; operation?: string; retryable?: boolean
+  observations?: ErrorObservation[]
+}
+
 export class HostError extends Error {
+  readonly summary: string
+  readonly requestId?: string
+  readonly reason?: string
+  readonly operation?: string
+  readonly retryable?: boolean
+  readonly observations?: ErrorObservation[]
   readonly status: number
   readonly code: string
   readonly details?: Record<string, string[]>
@@ -52,9 +65,25 @@ export class HostError extends Error {
     code: string,
     message: string,
     details?: Record<string, string[]>,
-    context?: { field?: string; action?: string; suggestions?: string[]; invoiceId?: string }
+    context?: ErrorContext
   ) {
-    super(message)
+    // Existing toast/error consumers also receive the next step and trace ID.
+    const lines = [message,
+      ...(context?.observations ?? []).map(d => `${d.code === undefined ? "" : `[${d.code}] `}${d.message}`),
+      ...Object.entries(details ?? {}).flatMap(([field, messages]) => messages.map(m => `${field}: ${m}`)),
+      context?.operation ? `Operación: ${context.operation}.` : undefined,
+      context?.field ? `Campo: ${context.field}.` : undefined,
+      context?.action,
+      ...(context?.suggestions ?? []),
+      context?.requestId ? `Referencia: ${context.requestId} · ${code}${context.reason && context.reason !== code ? ` / ${context.reason}` : ""}.` : undefined,
+    ].filter((line): line is string => Boolean(line))
+    super([...new Set(lines)].join("\n"))
+    this.summary = message
+    this.requestId = context?.requestId
+    this.reason = context?.reason
+    this.operation = context?.operation
+    this.retryable = context?.retryable
+    this.observations = context?.observations
     this.name = "HostError"
     this.status = status
     this.code = code
@@ -76,6 +105,7 @@ export interface AuthHost {
   getCurrentUser(): Promise<AuthUser>
   listMyCompanies(): Promise<UserCompany[]>
   createMyCompany(payload: CreateMyCompanyInput): Promise<Company>
+  ensurePersonalSandbox(): Promise<Company>
   logout(): void
   /** Actualiza el perfil (nombre). Opcional: el backend puede no exponerlo aún. */
   updateProfile?(payload: { name: string }): Promise<AuthUser>
@@ -236,7 +266,7 @@ export interface UserCompany {
 }
 
 export interface CreateMyCompanyInput {
-  nit: string
+  nit?: string
   business_name: string
   municipio?: string
   direccion?: string

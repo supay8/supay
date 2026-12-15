@@ -16,6 +16,7 @@ import (
 )
 
 type InvoiceUsecase struct {
+	fiscalReadiness      ports.FiscalReadiness
 	invoiceRepo          ports.InvoiceRepository
 	syncStateRepo        ports.CatalogSyncStateRepository
 	customerRepo         ports.CustomerRepository
@@ -34,7 +35,22 @@ type InvoiceUsecase struct {
 	fileService          *InvoiceFileService
 	emailDispatcher      ports.InvoiceEmailTaskDispatcher
 	allowCustomIssueDate bool
+	siatHealth           *SiatHealth
+	emissionTimeout      time.Duration
 }
+
+// SetContingencyPolicy configura cuánto puede esperar una venta al SIN antes
+// de pasar a contingencia y el detector de caídas compartido por la empresa.
+// emissionTimeout <= 0 deja la emisión con el timeout general del cliente SIAT.
+func (uc *InvoiceUsecase) SetContingencyPolicy(health *SiatHealth, emissionTimeout time.Duration) {
+	uc.siatHealth = health
+	uc.emissionTimeout = emissionTimeout
+}
+
+// SiatHealth expone el detector de caídas para que la recuperación lo cierre.
+func (uc *InvoiceUsecase) SiatHealth() *SiatHealth { return uc.siatHealth }
+
+func (uc *InvoiceUsecase) SetFiscalReadiness(r ports.FiscalReadiness) { uc.fiscalReadiness = r }
 
 func (uc *InvoiceUsecase) SetFileService(files *InvoiceFileService) { uc.fileService = files }
 
@@ -52,7 +68,7 @@ func (uc *InvoiceUsecase) resolveEmissionService(ctx context.Context, companyID 
 	if uc.siatProvider != nil && companyID != "" {
 		if svc, err := uc.siatProvider.GetForCompany(ctx, companyID); err == nil {
 			return svc, nil
-		} else if uc.siatService == nil {
+		} else {
 			return nil, err
 		}
 	}
@@ -378,7 +394,7 @@ func (uc *InvoiceUsecase) Create(ctx context.Context, req CreateInvoiceRequest) 
 		return nil, domain.NewNotFoundError("empresa no encontrada")
 	}
 
-	if err := uc.ensureCatalogReadiness(req.CompanyId, req.PointOfSaleId); err != nil {
+	if err := uc.prepareFiscalReadiness(ctx, req.CompanyId, req.PointOfSaleId); err != nil {
 		return nil, err
 	}
 
@@ -458,7 +474,7 @@ func (uc *InvoiceUsecase) Create(ctx context.Context, req CreateInvoiceRequest) 
 	// enseñanza (p.ej. 8549100) requieren el sector 11 FSEDU.
 	sector := req.CodigoDocumentoSector
 	if sector <= 0 {
-		sector, err = uc.resolveInvoiceSector(req.InvoiceType, company)
+		sector, err = uc.resolveInvoiceSector(req.InvoiceType, company, req.Items)
 		if err != nil {
 			return nil, err
 		}
@@ -669,10 +685,16 @@ func (uc *InvoiceUsecase) Create(ctx context.Context, req CreateInvoiceRequest) 
 		return nil, err
 	}
 
+	// Preserve the already resolved fiscal context for immediate offline signing.
+	// These transient associations are not written by toModelInvoice.
+	inv.Company, inv.PointOfSale, inv.CufdRecord = *company, *pos, *activeCufd
 	return inv, nil
 }
 
-func (uc *InvoiceUsecase) ensureCatalogReadiness(companyID, pointOfSaleID string) error {
+// ensureCatalogReadiness exige los catálogos críticos sincronizados. Con
+// allowStale (SIN caído) basta con una sincronización exitosa previa: un
+// catálogo de hace más de 24h es mejor que no poder vender.
+func (uc *InvoiceUsecase) ensureCatalogReadiness(companyID, pointOfSaleID string, allowStale bool) error {
 	if uc.syncStateRepo == nil {
 		return nil
 	}
@@ -681,12 +703,29 @@ func (uc *InvoiceUsecase) ensureCatalogReadiness(companyID, pointOfSaleID string
 		return fmt.Errorf("no se pudo verificar readiness de catálogos: %w", err)
 	}
 	ready := make(map[string]bool, len(states))
+	diagnostic := make(map[string]string, len(states))
 	for _, state := range states {
-		ready[state.Operation] = state.Status == "SUCCESS" && state.SyncedAt != nil && time.Since(*state.SyncedAt) <= catalogSyncMaxAge
+		ready[state.Operation] = catalogStateUsable(state, time.Now(), catalogSyncMaxAge) ||
+			// FAILED conserva synced_at del último éxito: los datos locales siguen ahí.
+			(allowStale && (state.Status == "SUCCESS" || state.Status == "FAILED") && state.SyncedAt != nil)
+		switch {
+		case state.Status == "EMPTY":
+			diagnostic[state.Operation] = "la sincronización no obtuvo registros"
+		case state.Status != "SUCCESS":
+			diagnostic[state.Operation] = "el último intento de sincronización no fue exitoso"
+		case state.SyncedAt == nil:
+			diagnostic[state.Operation] = "no tiene fecha de sincronización confirmada"
+		case time.Since(*state.SyncedAt) > catalogSyncMaxAge:
+			diagnostic[state.Operation] = "su última sincronización exitosa tiene más de 24 horas"
+		}
 	}
-	for _, required := range []string{"actividades", "productosServicios", "actividadesDocumentoSector", "unidadMedida", "tipoMoneda", "tipoMetodoPago", "leyendasFactura"} {
+	for _, required := range emissionCatalogOperations {
 		if !ready[required] {
-			return domain.NewConflictError(fmt.Sprintf("catálogos SIAT incompletos; sincronice %s antes de crear la factura", required))
+			explanation := diagnostic[required]
+			if explanation == "" {
+				explanation = "no se ha sincronizado para este punto de venta"
+			}
+			return &domain.OperationError{Cause: domain.NewConflictError("catálogos SIAT incompletos"), Reason: "CATALOG_NOT_READY", Operation: "invoice.create", Field: "catalogs." + required, Message: fmt.Sprintf("No se puede crear la factura: el catálogo %s no está listo porque %s.", required, explanation), Action: "Sincronice el catálogo indicado para este punto de venta y revise sus observaciones si el SIAT lo rechaza."}
 		}
 	}
 	return nil
@@ -707,7 +746,7 @@ func (uc *InvoiceUsecase) GetByID(ctx context.Context, id string) (*domain.Invoi
 	return inv, nil
 }
 
-func (uc *InvoiceUsecase) resolveInvoiceSector(invoiceType string, company *domain.Company) (int, error) {
+func (uc *InvoiceUsecase) resolveInvoiceSector(invoiceType string, company *domain.Company, items []CreateInvoiceItemRequest) (int, error) {
 	typeName := strings.ToLower(strings.TrimSpace(invoiceType))
 	switch typeName {
 	case "credit_note", "debit_note":
@@ -718,6 +757,16 @@ func (uc *InvoiceUsecase) resolveInvoiceSector(invoiceType string, company *doma
 		actividad := ""
 		if company != nil && company.CodigoActividad != nil {
 			actividad = strings.TrimSpace(*company.CodigoActividad)
+		}
+		// Sin actividad principal configurada, el sector sale de la actividad
+		// del primer ítem (obligatoria y validada contra el padrón).
+		if actividad == "" {
+			for _, it := range items {
+				if it.CodigoActividad != nil && strings.TrimSpace(*it.CodigoActividad) != "" {
+					actividad = strings.TrimSpace(*it.CodigoActividad)
+					break
+				}
+			}
 		}
 		return uc.resolveDocumentoSector(company.ID, actividad)
 	default:
@@ -741,30 +790,36 @@ func (uc *InvoiceUsecase) ListByPointOfSale(tenantID, pointOfSaleID string) ([]*
 
 // Limites de paginación del listado de facturas.
 const (
-	invoiceListDefaultLimit = 50
-	invoiceListMaxLimit     = 200
+	InvoiceListDefaultLimit = 50
+	InvoiceListMaxLimit     = 200
 )
 
-// ListInvoices devuelve el listado paginado de facturas de un punto de venta
+// ListInvoices devuelve el listado paginado del tenant, con POS opcional
 // (sin xml/archivo), con filtro opcional por estado y rango de emisión.
 func (uc *InvoiceUsecase) ListInvoices(filter domain.InvoiceListFilter) ([]*domain.Invoice, int64, error) {
 	if strings.TrimSpace(filter.TenantID) == "" {
 		return nil, 0, domain.ErrMissingCompanyID
 	}
-	if strings.TrimSpace(filter.PointOfSaleID) == "" {
-		return nil, 0, domain.NewBadRequestError("point_of_sale_id es obligatorio")
-	}
 	if filter.Status != nil && !filter.Status.Valid() {
 		return nil, 0, domain.NewBadRequestError(fmt.Sprintf("estado %q no es válido; valores: %s", *filter.Status, domain.InvoiceStatuses()))
+	}
+	for _, status := range filter.Statuses {
+		if !status.Valid() {
+			return nil, 0, domain.NewBadRequestError(fmt.Sprintf("estado %q no es válido", status))
+		}
+	}
+	filter.Query = strings.TrimSpace(filter.Query)
+	if len(filter.Query) > 200 {
+		return nil, 0, domain.NewBadRequestError("q debe tener hasta 200 caracteres")
 	}
 	if filter.From != nil && filter.To != nil && filter.From.After(*filter.To) {
 		return nil, 0, domain.NewBadRequestError("from no puede ser posterior a to")
 	}
 	if filter.Limit <= 0 {
-		filter.Limit = invoiceListDefaultLimit
+		filter.Limit = InvoiceListDefaultLimit
 	}
-	if filter.Limit > invoiceListMaxLimit {
-		filter.Limit = invoiceListMaxLimit
+	if filter.Limit > InvoiceListMaxLimit {
+		filter.Limit = InvoiceListMaxLimit
 	}
 	if filter.Offset < 0 {
 		filter.Offset = 0
@@ -853,7 +908,7 @@ func (uc *InvoiceUsecase) validarActividadItem(company *domain.Company, itemActi
 func (uc *InvoiceUsecase) resolveDocumentoSector(companyID, actividad string) (int, error) {
 	actividad = strings.TrimSpace(actividad)
 	if actividad == "" {
-		return 0, domain.NewConflictError("no se puede resolver documento-sector: falta el codigo de actividad económica de la empresa")
+		return 0, domain.NewConflictError("no se puede resolver documento-sector: falta el código de actividad económica (configure la actividad principal de la empresa o envíe codigoActividad en los ítems)")
 	}
 	if uc.docSectorRepo == nil {
 		return 0, domain.NewConflictError("no se puede resolver documento-sector: sincronice actividadesDocumentoSector")
@@ -875,4 +930,34 @@ func (uc *InvoiceUsecase) resolveDocumentoSector(companyID, actividad string) (i
 		return found, nil
 	}
 	return 0, domain.NewConflictError(fmt.Sprintf("la actividad %s no tiene documento-sector sincronizado; sincronice actividadesDocumentoSector", actividad))
+}
+
+func (uc *InvoiceUsecase) prepareFiscalReadiness(ctx context.Context, companyID, posID string) error {
+	// En una caída del SIN la venta se arma con lo que el punto de venta ya
+	// tiene: no se espera al SIN y se aceptan catálogos locales con más de 24h.
+	outage := false
+	if uc.fiscalReadiness != nil {
+		active, err := uc.activeContingency(ctx, posID)
+		if err != nil {
+			return err
+		}
+		degraded, _ := uc.siatHealth.Degraded(companyID)
+		outage = uc.contingencyRepo != nil && (active != nil || degraded)
+		if !outage {
+			prepCtx, cancel := uc.withEmissionTimeout(ctx)
+			done := uc.siatHealth.Begin(companyID)
+			err := uc.fiscalReadiness.EnsureReady(prepCtx, companyID, posID)
+			done()
+			cancel()
+			if err != nil {
+				if !isSIATOutage(err) || uc.contingencyRepo == nil {
+					return err
+				}
+				uc.siatHealth.Fail(companyID, "preparación fiscal: "+err.Error())
+				slog.Warn("preparación fiscal: SIN no disponible; la venta seguirá en contingencia", "tenant_id", companyID, "point_of_sale_id", posID, "error", err)
+				outage = true
+			}
+		}
+	}
+	return uc.ensureCatalogReadiness(companyID, posID, outage)
 }

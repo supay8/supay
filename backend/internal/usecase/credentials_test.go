@@ -289,3 +289,39 @@ func convertMensajes(in []siat.Mensaje) []ports.FiscalMessage {
 	}
 	return out
 }
+
+func TestCufdRetryAfterCuisRotationDoesNotReusePreviousCufd(t *testing.T) {
+	company, pos := credFixtures()
+	expired := time.Now().Add(-time.Hour)
+	pos.CuisExpiresAt = &expired
+	previous := &domain.Cufd{ID: "old", Cufd: "OLD", Active: true, ValidFrom: time.Now().Add(-2 * time.Hour), ValidTo: time.Now().Add(time.Hour)}
+	client := &fakeCredClient{cuis: &siat.RespuestaCuis{Codigo: "NEW-CUIS", FechaVigencia: siat.XMLDateTime{Time: time.Now().Add(365 * 24 * time.Hour)}, Transaccion: true}, cufd: vigenteCufd(), cufdErr: errors.New("temporary failure")}
+	store := &fakeCredCufdStore{existing: previous}
+	service := NewCredentialService(&fakeCredPOSStore{}, store, client, 1)
+	if _, e := service.EnsureCufd(context.Background(), company, pos); e == nil {
+		t.Fatal("expected renewal failure")
+	}
+	client.cufdErr = nil
+	if _, e := service.EnsureCufd(context.Background(), company, pos); e != nil {
+		t.Fatal(e)
+	}
+	if client.cufdCalls != 2 || len(store.created) != 1 || client.cuisCalls != 1 {
+		t.Fatalf("reused old CUFD or renewed CUIS twice: %d/%d/%d", client.cufdCalls, len(store.created), client.cuisCalls)
+	}
+}
+
+func TestExistingCuisWithinRenewalWindowIsNotRequestedForEverySale(t *testing.T) {
+	company, pos := credFixtures()
+	expiry := time.Now().Add(24 * time.Hour)
+	pos.CuisExpiresAt = &expiry
+	client := &fakeCredClient{cuis: &siat.RespuestaCuis{Codigo: *pos.Cuis, FechaVigencia: siat.XMLDateTime{Time: expiry}, Transaccion: false}}
+	service := NewCredentialService(&fakeCredPOSStore{}, &fakeCredCufdStore{}, client, 1)
+	for i := 0; i < 10; i++ {
+		if e := service.EnsureCuis(context.Background(), company, pos); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if client.cuisCalls != 1 {
+		t.Fatalf("CUIS 980 response retried for every sale: %d", client.cuisCalls)
+	}
+}

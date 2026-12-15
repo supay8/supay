@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	cloudtasks "cloud.google.com/go/cloudtasks/apiv2"
+	emailprovider "github.com/brandsrx/supay/internal/adapters/email"
 	"github.com/brandsrx/supay/internal/invoiceemail"
 )
 
@@ -33,14 +34,9 @@ func configureEmailDispatcher(c *App) error {
 }
 func configureEmailWorker(c *App) error {
 
-	sender, err := invoiceemail.NewSMTPSender(invoiceemail.SMTPConfig{
-		Host: c.cfg.InvoiceEmail.SMTPHost, Port: c.cfg.InvoiceEmail.SMTPPort,
-		Username: c.cfg.InvoiceEmail.SMTPUsername, Password: c.cfg.InvoiceEmail.SMTPPassword,
-		From: c.cfg.InvoiceEmail.From, FromName: c.cfg.InvoiceEmail.FromName,
-		Timeout: c.cfg.InvoiceEmail.SMTPTimeout,
-	})
+	sender, err := emailprovider.New(c.cfg.InvoiceEmail.ProviderConfig())
 	if err != nil {
-		return fmt.Errorf("configurar SMTP de facturas: %v", err)
+		return fmt.Errorf("configurar proveedor de email de facturas: %w", err)
 	}
 	c.emailProcessor = invoiceemail.NewProcessor(c.emailNotificationRepo, c.invoiceRepo, c.invoiceFileService, c.pdfService, sender, c.cfg.InvoiceEmail.DeliveryLockTimeout)
 

@@ -47,16 +47,26 @@ func (r *PostgresInvoiceRepository) Create(inv *domain.Invoice) error {
 		if err := tx.Create(&m).Error; err != nil {
 			return err
 		}
-		inv.ID = m.ID
-		inv.CreatedAt = m.CreatedAt
-		for i := range inv.Items {
-			if i < len(m.Items) {
-				inv.Items[i].ID = m.Items[i].ID
-				inv.Items[i].InvoiceId = m.Items[i].InvoiceId
-			}
-		}
+		applyCreatedInvoiceSnapshot(inv, &m)
 		return nil
 	}))
+}
+
+// Return the exact numeric representation written to PostgreSQL. Immediate
+// signing can then reuse this snapshot instead of reloading the invoice.
+func applyCreatedInvoiceSnapshot(inv *domain.Invoice, stored *models.Invoice) {
+	inv.ID, inv.CreatedAt = stored.ID, stored.CreatedAt
+	inv.TipoCambio, inv.Subtotal = decimalFloat(stored.TipoCambio), decimalFloat(stored.Subtotal)
+	inv.Discount, inv.Total = decimalFloat(stored.Discount), decimalFloat(stored.Total)
+	for i := range inv.Items {
+		if i >= len(stored.Items) {
+			break
+		}
+		item := stored.Items[i]
+		inv.Items[i].ID, inv.Items[i].InvoiceId = item.ID, item.InvoiceId
+		inv.Items[i].Quantity, inv.Items[i].UnitPrice = decimalFloat(item.Quantity), decimalFloat(item.UnitPrice)
+		inv.Items[i].Discount, inv.Items[i].Subtotal = decimalFloat(item.Discount), decimalFloat(item.Subtotal)
+	}
 }
 
 // ListFiltered devuelve facturas paginadas según el filtro, omitiendo el
@@ -67,9 +77,18 @@ func (r *PostgresInvoiceRepository) ListFiltered(filter domain.InvoiceListFilter
 	}
 	query := r.db.Model(&models.Invoice{}).
 		Joins("JOIN points_of_sale AS invoice_pos ON invoice_pos.id = invoices.point_of_sale_id AND invoice_pos.tenant_id = invoices.tenant_id").
-		Where("invoices.tenant_id = ? AND invoices.point_of_sale_id = ? AND invoice_pos.tenant_id = ?", filter.TenantID, filter.PointOfSaleID, filter.TenantID)
-	if filter.Status != nil {
+		Where("invoices.tenant_id = ? AND invoice_pos.tenant_id = ?", filter.TenantID, filter.TenantID)
+	if filter.PointOfSaleID != "" {
+		query = query.Where("invoices.point_of_sale_id = ?", filter.PointOfSaleID)
+	}
+	if len(filter.Statuses) > 0 {
+		query = query.Where("invoices.status IN ?", filter.Statuses)
+	} else if filter.Status != nil {
 		query = query.Where("invoices.status = ?", string(*filter.Status))
+	}
+	if text := strings.TrimSpace(filter.Query); text != "" {
+		pattern := "%" + strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(text) + "%"
+		query = query.Where("(invoices.invoice_number::text ILIKE ? OR invoices.cuf ILIKE ? OR invoices.customer_name ILIKE ? OR invoices.customer_document_number ILIKE ?)", pattern, pattern, pattern, pattern)
 	}
 	if filter.From != nil {
 		query = query.Where("invoices.issue_date >= ?", *filter.From)
@@ -81,11 +100,14 @@ func (r *PostgresInvoiceRepository) ListFiltered(filter domain.InvoiceListFilter
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, repositoryError(err)
 	}
+	if filter.PointOfSaleID == "" {
+		query = query.Order("invoices.issue_date DESC")
+	}
 	var ms []models.Invoice
 	if err := query.
 		Omit("archivo").
 		Preload("Items").
-		Order("invoices.invoice_number DESC").
+		Order("invoices.invoice_number DESC, invoices.id DESC").
 		Limit(filter.Limit).Offset(filter.Offset).
 		Find(&ms).Error; err != nil {
 		return nil, 0, repositoryError(err)

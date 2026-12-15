@@ -20,7 +20,13 @@ type ContingencyRecoveryService struct {
 	invoices    *InvoiceUsecase
 	siat        *SiatUsecase
 	credentials ports.CredentialMaintainer
+	readiness   interface{ ForgetFailures(string) }
 	now         func() time.Time
+}
+
+// SetReadiness permite limpiar las fallas de preparación cuando el SIN vuelve.
+func (s *ContingencyRecoveryService) SetReadiness(r interface{ ForgetFailures(string) }) {
+	s.readiness = r
 }
 
 func NewContingencyRecoveryService(repo ports.ContingencyRecoveryRepository, invoices *InvoiceUsecase, siat *SiatUsecase, credentials ports.CredentialMaintainer) *ContingencyRecoveryService {
@@ -51,6 +57,14 @@ func (s *ContingencyRecoveryService) RunOnce(ctx context.Context) error {
 		cancel()
 		delay := 30 * time.Second
 		message := ""
+		if err == nil {
+			// El SIN confirmó comunicación y aceptó la regularización: las
+			// ventas nuevas de la empresa vuelven a intentar en línea.
+			s.invoices.siatHealth.Succeed(target.CompanyID)
+			if s.readiness != nil {
+				s.readiness.ForgetFailures(target.CompanyID)
+			}
+		}
 		if err != nil {
 			message = err.Error()
 			delay = recoveryBackoff(attempts)
@@ -103,7 +117,7 @@ func (s *ContingencyRecoveryService) recoverPointOfSale(ctx context.Context, tar
 		return err
 	}
 	for _, e := range events {
-		if !e.IsSynced && (e.CufdID == nil || current.ID == *e.CufdID) {
+		if !e.AwaitingManualRegistration() && !e.IsSynced && (e.CufdID == nil || current.ID == *e.CufdID) {
 			_, current, err = s.credentials.RefreshCufd(ctx, company, pos)
 			if err != nil {
 				return err
@@ -130,6 +144,11 @@ func (s *ContingencyRecoveryService) recoverPointOfSale(ctx context.Context, tar
 		return err
 	}
 	for _, e := range events {
+		// An explicit offline declaration is not evidence of a SIN outage.
+		// Wait for the user's actual reason instead of inventing reason 2.
+		if e.AwaitingManualRegistration() {
+			continue
+		}
 		if !e.IsSynced {
 			if e.EndDate == nil {
 				if err := s.probeOfflineEvent(ctx, target, current, e); err != nil {

@@ -37,6 +37,8 @@ spec:
               value: email-worker
             - name: INVOICE_EMAIL_ENABLED
               value: "true"
+            - name: EMAIL_PROVIDER
+              value: "${EMAIL_PROVIDER}"
             - name: AUTO_MIGRATE
               value: "false"
             - name: GOOGLE_CLOUD_PROJECT
@@ -58,7 +60,9 @@ spec:
             - name: SMTP_HOST
               value: "${SMTP_HOST}"
             - name: SMTP_PORT
-              value: "587"
+              value: "${SMTP_PORT}"
+            - name: SMTP_AUTH
+              value: "${SMTP_AUTH}"
             - name: EMAIL_FROM
               value: "${EMAIL_FROM}"
             - name: EMAIL_FROM_NAME

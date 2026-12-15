@@ -1,19 +1,19 @@
 apiVersion: serving.knative.dev/v1
 kind: Service
 metadata:
-  name: supay-beta
+  name: ${SERVICE_NAME}
   namespace: "${PROJECT_NUMBER}"
   labels:
     cloud.googleapis.com/location: "${REGION}"
   annotations:
-    run.googleapis.com/ingress: internal-and-cloud-load-balancing
+    run.googleapis.com/ingress: ${INGRESS}
 spec:
   template:
     metadata:
       annotations:
         autoscaling.knative.dev/minScale: "1"
-        autoscaling.knative.dev/maxScale: "10"
-        run.googleapis.com/cpu-throttling: "true"
+        autoscaling.knative.dev/maxScale: "${MAX_INSTANCES}"
+        run.googleapis.com/cpu-throttling: "false"
         run.googleapis.com/startup-cpu-boost: "true"
         run.googleapis.com/execution-environment: gen2
     spec:
@@ -35,8 +35,24 @@ spec:
               value: cloud
             - name: RUN_MODE
               value: both
-            - name: INVOICE_EMAIL_ENABLED
+            - name: CLOUD_PROVISIONING_AUDIENCE
+              value: "https://${API_HOST}"
+            - name: CLOUD_PROVISIONING_SERVICE_ACCOUNT
+              value: "${PROVISIONING_SERVICE_ACCOUNT}"
+            - name: CLOUD_METRICS_ENABLED
               value: "false"
+            - name: INVOICE_EMAIL_ENABLED
+              value: "${ENABLE_EMAIL}"
+            - name: GOOGLE_CLOUD_PROJECT
+              value: "${PROJECT_ID}"
+            - name: CLOUD_TASKS_LOCATION
+              value: "${REGION}"
+            - name: CLOUD_TASKS_INVOICE_EMAIL_QUEUE
+              value: invoice-emails
+            - name: EMAIL_WORKER_URL
+              value: "${EMAIL_WORKER_URL}"
+            - name: CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL
+              value: supay-email-tasks@${PROJECT_ID}.iam.gserviceaccount.com
             - name: AUTO_MIGRATE
               value: "false"
             - name: STORAGE_DRIVER
@@ -89,7 +105,7 @@ spec:
                   key: latest
           startupProbe:
             httpGet:
-              path: /health
+              path: /ready
               port: 8080
             initialDelaySeconds: 0
             periodSeconds: 5

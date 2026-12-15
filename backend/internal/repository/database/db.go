@@ -58,6 +58,11 @@ func OpenForMode(dsn, deploymentMode string) (*gorm.DB, error) {
 	if strings.TrimSpace(dsn) == "" {
 		return nil, errors.New("DATABASE_URL es obligatorio")
 	}
+	if strings.EqualFold(strings.TrimSpace(deploymentMode), "cloud") {
+		if err := validateCloudTLS(dsn); err != nil {
+			return nil, err
+		}
+	}
 	pool, err := poolConfigForMode(deploymentMode)
 	if err != nil {
 		return nil, fmt.Errorf("configuración del pool: %w", err)

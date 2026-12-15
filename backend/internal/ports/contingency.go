@@ -21,6 +21,14 @@ type ContingencyRecoveryRepository interface {
 	ArchiveNotRegistered(context.Context, *domain.Invoice) error
 }
 
+// UnsentAttemptArchiver archives a prepared online attempt whose request never
+// left this server (the connection to SIN could not be established). Only that
+// proof allows the sale to be re-signed offline right away instead of waiting
+// for SIN to confirm the original CUF was not registered.
+type UnsentAttemptArchiver interface {
+	ArchiveUnsentAttempt(context.Context, *domain.Invoice) error
+}
+
 // FiscalEventLookup reconciles a lost event-registration response before retrying.
 type FiscalEventLookup interface {
 	FindSignificantEvent(context.Context, FiscalEvent) (*FiscalEventResult, error)
@@ -39,4 +47,10 @@ type ContingencyInvoiceWindowReader interface {
 // ContingencyClaimStore serializes an offline claim with event closure.
 type ContingencyClaimStore interface {
 	ClaimContingencyEmission(context.Context, *domain.Invoice, string) (bool, error)
+}
+
+// ManualContingencyEventCloser freezes a caller-supplied interval without fiscal
+// date checks. The shared lease and event row lock still serialize emissions.
+type ManualContingencyEventCloser interface {
+	CloseEventForRegistration(context.Context, *domain.ContingencyEvent, time.Time) (bool, error)
 }

@@ -23,6 +23,12 @@ func RunServer(srv *http.Server) error {
 // cancelled. Using the same signal context as River keeps shutdown ordering
 // deterministic in RUN_MODE=both.
 func RunServerContext(ctx context.Context, srv *http.Server) error {
+	shutdownCtx, cancel := NewShutdownContext(ctx, 30*time.Second)
+	defer cancel()
+	return RunServerWithShutdownContext(ctx, srv, shutdownCtx)
+}
+
+func RunServerWithShutdownContext(ctx context.Context, srv *http.Server, shutdownCtx context.Context) error {
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- srv.ListenAndServe()
@@ -36,9 +42,8 @@ func RunServerContext(ctx context.Context, srv *http.Server) error {
 		return nil
 	case <-ctx.Done():
 		log.Println("Señal de apagado recibida, cerrando servidor...")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
+			_ = srv.Close()
 			log.Printf("Apagado forzado por timeout: %v", err)
 			return err
 		}

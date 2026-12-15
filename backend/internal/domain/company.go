@@ -29,6 +29,9 @@ var ErrCompanyNitConflict = errors.New("ya existe una empresa registrada con est
 var ErrCompanyHasDependencies = errors.New("no se puede eliminar: la empresa tiene puntos de venta, clientes o facturas asociados")
 
 type Company struct {
+	SandboxScenario       string          `json:"sandboxScenario,omitempty"`
+	WorkspaceAccountID    string          `json:"workspaceAccountId"`
+	Sandbox               bool            `json:"sandbox"`
 	ID                    string          `json:"id"`
 	AuthOrganizationID    string          `json:"authOrganizationId,omitempty"`
 	Nit                   string          `json:"nit"`

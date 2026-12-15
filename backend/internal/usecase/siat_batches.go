@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/brandsrx/supay/internal/domain"
-	"github.com/brandsrx/supay/internal/ports"
 	"log/slog"
 	"strings"
+
+	"github.com/brandsrx/supay/internal/domain"
+	"github.com/brandsrx/supay/internal/ports"
 )
 
 // Los documentos fiscales se construyen exclusivamente a partir de facturas

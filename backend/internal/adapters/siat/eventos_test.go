@@ -84,8 +84,8 @@ func TestRegistrarEventoSignificativo(t *testing.T) {
 		"<codigoAmbiente>2</codigoAmbiente>",
 		// Las fechas del evento deben viajar en hora local de Bolivia (UTC-4):
 		// 09:00Z -> 05:00-04:00 y 10:30Z -> 06:30-04:00.
-		"<fechaHoraInicioEvento>2026-08-14T05:00:00-04:00</fechaHoraInicioEvento>",
-		"<fechaHoraFinEvento>2026-08-14T06:30:00-04:00</fechaHoraFinEvento>",
+		"<fechaHoraInicioEvento>2026-08-14T05:00:00.000</fechaHoraInicioEvento>",
+		"<fechaHoraFinEvento>2026-08-14T06:30:00.000</fechaHoraFinEvento>",
 	} {
 		if !strings.Contains(gotBody, want) {
 			t.Errorf("el payload SOAP no contiene %q", want)
@@ -187,14 +187,6 @@ func TestRegistrarEventoSignificativoValidation(t *testing.T) {
 				FechaHoraInicioEvento: time.Now(), FechaHoraFinEvento: time.Now().Add(time.Hour),
 			},
 		},
-		{
-			name: "fin antes de inicio",
-			req: SolicitudEventoSignificativo{
-				CodigoAmbiente: AmbientePruebas, CodigoSistema: "SYS", Nit: "1",
-				Cuis: "CUIS", Cufd: "CUFD", CufdEvento: "CUFD-EVENTO", CodigoMotivoEvento: 1,
-				Descripcion: "d", FechaHoraInicioEvento: time.Now(), FechaHoraFinEvento: time.Now().Add(-time.Hour),
-			},
-		},
 	}
 
 	for _, tc := range cases {
@@ -245,5 +237,22 @@ func TestFindSignificantEventMatchesExactInterval(t *testing.T) {
 				t.Fatal("consulta de eventos sin CUFD vigente")
 			}
 		})
+	}
+}
+
+func TestSignificantEventDateOrderIsRejectedBySINNotLocally(t *testing.T) {
+	var body string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		body = string(data)
+		w.Header().Set("Content-Type", "application/xml")
+		io.WriteString(w, `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><registroEventoSignificativoResponse><RespuestaListaEventos><transaccion>false</transaccion><mensajesList><codigo>981</codigo><descripcion>Rango de fechas del evento significativo invalido</descripcion></mensajesList></RespuestaListaEventos></registroEventoSignificativoResponse></soap:Body></soap:Envelope>`)
+	}))
+	defer server.Close()
+	start := time.Date(2026, 11, 8, 16, 45, 0, 0, LaPaz)
+	end := time.Date(2026, 11, 8, 16, 35, 0, 0, LaPaz)
+	_, err := newTestService(t, server.URL).RegistrarEventoSignificativo(context.Background(), SolicitudEventoSignificativo{CodigoAmbiente: 2, CodigoSistema: "SYS-123", Nit: "1020304050", Cuis: "CUIS", Cufd: "CUFD", CufdEvento: "HISTORICAL", CodigoMotivoEvento: 5, Descripcion: "Prueba", FechaHoraInicioEvento: start, FechaHoraFinEvento: end})
+	if err == nil || !strings.Contains(err.Error(), "981") || !strings.Contains(body, "<fechaHoraInicioEvento>2026-11-08T16:45:00.000</fechaHoraInicioEvento>") || !strings.Contains(body, "<fechaHoraFinEvento>2026-11-08T16:35:00.000</fechaHoraFinEvento>") {
+		t.Fatalf("the exact interval never reached SIN or its rejection was lost: body=%s err=%v", body, err)
 	}
 }

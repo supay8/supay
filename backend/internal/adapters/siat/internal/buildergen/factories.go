@@ -1,6 +1,6 @@
 package main
 
-import "github.com/ron86i/go-siat/v2/pkg/models/invoices"
+import "github.com/supay8/go-siat/pkg/models/invoices"
 
 // Explicit constructor list: SDK upgrades fail to compile until reviewed.
 var factories = []any{

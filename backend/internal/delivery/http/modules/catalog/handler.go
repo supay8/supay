@@ -139,6 +139,7 @@ func (h *handler) listPerfilesDocumentoSector(w http.ResponseWriter, r *http.Req
 			"tipo_factura_documento":  p.TipoDocumentoResuelto(0),
 			"layout":                  p.Layout,
 			"soportado":               p.Soportado,
+			"experimental":            p.Experimental,
 			"campos_extra":            campos,
 		})
 	}
@@ -171,6 +172,7 @@ func (h *handler) getPerfilDocumentoSector(w http.ResponseWriter, r *http.Reques
 			"tipo_factura_documento":  p.TipoDocumentoResuelto(0),
 			"layout":                  p.Layout,
 			"soportado":               p.Soportado,
+			"experimental":            p.Experimental,
 			"campos_extra":            campos,
 		})
 		return

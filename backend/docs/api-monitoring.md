@@ -8,7 +8,8 @@ El panel **API** tiene tres vistas:
 
 - **Resumen:** solicitudes, éxito HTTP, errores 4xx/5xx, latencia p95, tráfico por
   hora o día, consumo por clave y endpoints más usados. Ventanas de 24 horas,
-  7 días o 30 días. Incluye claves revocadas y claves sin consumo.
+  7 días, 30 días o un período personalizado sin tope de duración. Incluye
+  claves revocadas y claves sin consumo.
 - **Solicitudes:** historial paginado con filtros por clave, estado HTTP, método,
   Request ID, endpoint o UUID del recurso. Exporta la página visible como CSV.
   El detalle permite copiar identificadores y abrir la factura relacionada.
@@ -41,8 +42,7 @@ respuesta, antes de persistir su propio metadato.
 
 El historial empieza con las nuevas solicitudes: no se reconstruyen peticiones
 anteriores desde `last_used_at`. El almacenamiento persiste en PostgreSQL; esta
-migración no elimina automáticamente metadatos antiguos. Las ventanas de
-consulta del panel están limitadas a los últimos 30 días.
+migración no elimina automáticamente metadatos antiguos.
 
 ## Endpoints
 
@@ -52,13 +52,18 @@ contexto autorizado. El panel los consulta con JWT y membresía de empresa.
 ```text
 GET /v1/api/usage?range=24h&keyId=<UUID opcional>
 GET /v1/api/requests?range=7d&keyId=<UUID>&status=4xx&method=POST&q=<búsqueda>&limit=25&offset=0
+GET /v1/api/usage?from=<YYYY-MM-DD>&to=<YYYY-MM-DD>
 ```
 
-`range`: `24h`, `7d`, `30d`. Límite máximo: 100 solicitudes por página. Se validan
-UUIDs, estados y métodos. El resumen calcula p50/p95 mediante percentiles de
-PostgreSQL en una lectura consistente. Los buckets diarios corresponden a
-Bolivia. Una respuesta HTTP exitosa no implica aceptación fiscal: la
-confirmación del SIAT sigue consultándose en facturas y lotes.
+`range`: `24h`, `7d`, `30d`. Para un período personalizado se envían juntos
+`from` y `to` en formato `YYYY-MM-DD`; ambos se interpretan como días calendario
+de Bolivia, incluyendo el día indicado en `to`. No hay un límite artificial de
+duración para el rango personalizado; el día final no puede estar en el futuro.
+Límite máximo: 100 solicitudes por página. Se validan UUIDs, estados y métodos.
+El resumen calcula p50/p95 mediante percentiles de PostgreSQL en una lectura
+consistente. Los buckets diarios corresponden a Bolivia. Una respuesta HTTP
+exitosa no implica aceptación fiscal: la confirmación del SIAT sigue
+consultándose en facturas y lotes.
 
 Los métodos opcionales del contrato `DashboardHost` son `getAPIUsage`,
 `listAPIRequests` y `getAPIBaseUrl`. Los hosts Cloud pueden implementarlos sin

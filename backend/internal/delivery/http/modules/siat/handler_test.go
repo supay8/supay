@@ -380,6 +380,9 @@ func TestSolicitarCUIS(t *testing.T) {
 	if resp.Cuis != "CUIS-123" {
 		t.Errorf("cuis=%q", resp.Cuis)
 	}
+	if _, err := time.Parse(time.RFC3339, resp.FechaVigencia); err != nil {
+		t.Errorf("fechaVigencia=%q no es RFC3339: %v", resp.FechaVigencia, err)
+	}
 }
 
 func TestSolicitarCUFD(t *testing.T) {
@@ -410,16 +413,23 @@ func TestSolicitarCUFD(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d, se esperaba 200", rec.Code)
 	}
-	var resp map[string]any
+	var resp struct {
+		Success       bool   `json:"success"`
+		Cufd          string `json:"cufd"`
+		FechaVigencia string `json:"fechaVigencia"`
+		CodigoControl string `json:"codigoControl"`
+	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("JSON inválido: %v", err)
 	}
-	if !resp["success"].(bool) {
+	if !resp.Success {
 		t.Error("success debe ser true")
 	}
-	data := resp["data"].(map[string]any)
-	if data["cufd"] != "CUFD-123" {
-		t.Errorf("cufd=%q", data["cufd"])
+	if resp.Cufd != "CUFD-123" || resp.CodigoControl != "CTRL-123" {
+		t.Errorf("cufd=%q control=%q", resp.Cufd, resp.CodigoControl)
+	}
+	if _, err := time.Parse(time.RFC3339, resp.FechaVigencia); err != nil {
+		t.Errorf("fechaVigencia=%q no es RFC3339: %v", resp.FechaVigencia, err)
 	}
 }
 
@@ -452,15 +462,20 @@ func TestRegistrarEventoSignificativo(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d, se esperaba 200", rec.Code)
 	}
-	var resp map[string]any
+	var resp struct {
+		Company struct {
+			ID string `json:"id"`
+		} `json:"company"`
+		Response struct {
+			Transaccion     bool   `json:"transaccion"`
+			CodigoRecepcion string `json:"codigoRecepcion"`
+		} `json:"response"`
+	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("JSON inválido: %v", err)
 	}
-	if !resp["success"].(bool) {
-		t.Error("success debe ser true")
-	}
-	if resp["codigo_recepcion"] != "RCPT-123" {
-		t.Errorf("codigo_recepcion=%q", resp["codigo_recepcion"])
+	if !resp.Response.Transaccion || resp.Response.CodigoRecepcion != "RCPT-123" {
+		t.Errorf("response=%+v", resp.Response)
 	}
 }
 
@@ -604,44 +619,6 @@ func TestValidarMasiva(t *testing.T) {
 
 	body := `{}`
 	req := httptest.NewRequest(http.MethodPost, "/siat/masiva/batch-1/validate", strings.NewReader(body))
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status=%d, se esperaba 200", rec.Code)
-	}
-	var resp map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("JSON inválido: %v", err)
-	}
-	if responseObjectID(resp, "company") != "comp-1" {
-		t.Errorf("company=%v", resp["company"])
-	}
-}
-
-func TestEnviarCompras(t *testing.T) {
-	svc := &mockSiatService{
-		enviarComprasFunc: func(ctx context.Context, companyID, posID string, body usecase.ComprasInput) (*usecase.ComprasResultado, error) {
-			if companyID != "comp-1" {
-				t.Fatalf("tenant=%q, se esperaba comp-1 desde contexto", companyID)
-			}
-			if posID != "pos-1" {
-				t.Fatalf("pos=%q, se esperaba pos-1", posID)
-			}
-			comp := &domain.Company{ID: "comp-1"}
-			pos := &domain.PointOfSale{ID: "pos-1"}
-			return &usecase.ComprasResultado{
-				Company:     comp,
-				PointOfSale: pos,
-				Response:    &ports.FiscalPurchaseResult{Transaccion: true, CodigoRecepcion: "RCPT-123"},
-			}, nil
-		},
-	}
-	h := newHandler(svc, nil)
-	r := newTestRouter(h)
-
-	body := `{"descripcion":"Compras del periodo","gestion":2026,"periodo":9}`
-	req := httptest.NewRequest(http.MethodPost, "/siat/compras/pos-1", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 
@@ -933,7 +910,6 @@ func TestSiatRequiresAuthenticatedTenant(t *testing.T) {
 		{http.MethodPost, "/siat/masiva/batch-1/validate", ""},
 		{http.MethodPost, "/siat/evento-significativo/pos-1", "{}"},
 		{http.MethodPost, "/siat/firma/pos-1", "{}"},
-		{http.MethodPost, "/siat/compras/pos-1", "{}"},
 		{http.MethodPost, "/siat/documento-ajuste/pos-1", "{}"},
 		{http.MethodPost, "/siat/setup/pos-1", ""},
 		{http.MethodPost, "/setup", `{"companyId":"comp-1","posId":"pos-1"}`},
@@ -969,7 +945,6 @@ func TestSiatRejectsForeignTenantAliases(t *testing.T) {
 		{http.MethodPost, "/siat/masiva/other-company/pos-1"},
 		{http.MethodPost, "/siat/evento-significativo/other-company/pos-1"},
 		{http.MethodPost, "/siat/firma/other-company/pos-1"},
-		{http.MethodPost, "/siat/compras/other-company/pos-1"},
 		{http.MethodPost, "/siat/documento-ajuste/other-company/pos-1"},
 		{http.MethodGet, "/catalogs/other-company"},
 		{http.MethodGet, "/catalogs/other-company/tipoMoneda"},
@@ -1140,7 +1115,6 @@ func TestSiatAcceptsMatchingTenantAliases(t *testing.T) {
 		{http.MethodPost, "/siat/masiva/comp-1/pos-1"},
 		{http.MethodPost, "/siat/evento-significativo/comp-1/pos-1"},
 		{http.MethodPost, "/siat/firma/comp-1/pos-1"},
-		{http.MethodPost, "/siat/compras/comp-1/pos-1"},
 		{http.MethodPost, "/siat/documento-ajuste/comp-1/pos-1"},
 		{http.MethodGet, "/catalogs/comp-1"},
 		{http.MethodGet, "/catalogs/comp-1/tipoMoneda"},
@@ -1169,5 +1143,42 @@ func TestSiatRejectsLegacyValidationRoutes(t *testing.T) {
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("ruta de validación técnica %s aún está expuesta: status=%d", operation, rec.Code)
 		}
+	}
+}
+
+func TestSyncPartialFailureUsesStandardProblemWithoutLeakingCause(t *testing.T) {
+	cause := &domain.OperationError{Cause: domain.NewConflictError("private upstream"), Reason: "SIAT_SYNC_REJECTED", Operation: "actividades", Message: "El SIAT no informó el motivo", Action: "Verifique el CUIS"}
+	svc := &mockSiatService{
+		buildSincronizacionResumenFunc: func(string, string, *usecase.SincronizacionResultado) *usecase.SincronizacionResumen {
+			return &usecase.SincronizacionResumen{Success: false, Errors: []usecase.SincronizacionOpError{{Operation: "actividades", Error: "private upstream", Cause: cause}}}
+		},
+	}
+	rec := httptest.NewRecorder()
+	rec.Header().Set("X-Request-ID", "partial-trace")
+	newTestRouter(newHandler(svc, nil)).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/siat/sincronizar/pos-1", nil))
+	if rec.Code != 200 {
+		t.Fatalf("status %d", rec.Code)
+	}
+	var result struct {
+		RequestID string `json:"requestId"`
+		Success   bool   `json:"success"`
+		Errors    []struct {
+			Error   string `json:"error"`
+			Problem struct {
+				Code, Reason, Operation, Message string
+				RequestID                        string `json:"requestId"`
+				Action                           string `json:"accion"`
+			} `json:"problem"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Success || result.RequestID != "partial-trace" || len(result.Errors) != 1 {
+		t.Fatalf("missing failure: %s", rec.Body.String())
+	}
+	p := result.Errors[0].Problem
+	if p.RequestID != "partial-trace" || p.Operation != "actividades" || p.Reason != "SIAT_SYNC_REJECTED" || p.Action != "Verifique el CUIS" || strings.Contains(rec.Body.String(), "private upstream") {
+		t.Fatalf("lost diagnostic: %s", rec.Body.String())
 	}
 }

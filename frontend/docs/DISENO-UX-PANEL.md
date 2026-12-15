@@ -1,3 +1,5 @@
+> Documento histórico de diseño inicial. Para las reglas actuales del panel de infraestructura, consultar [Sistema visual y experiencia](UX-SISTEMA-VISUAL.md). El código y los contratos vigentes prevalecen sobre los ejemplos de este documento.
+
 # Diseño UX — Panel de administración Supay (v0.2)
 
 > Documento de diseño para aprobación. **No es implementación**: describe pantallas,

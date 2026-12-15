@@ -19,11 +19,12 @@ let CompanyPage,
   SETTINGS_SECTIONS,
   isNavItemActive,
   findActiveNav
-let AppShell, ThemeProvider, TooltipProvider
+let DashboardRoutes, AppShell, ThemeProvider, TooltipProvider
 let useAuth
-let SiatTools
+let usageBuckets
+let SiatTools, SiatConnectionPage
 let LotesPage, ContingenciaPage
-let APIPage
+let APIPage, SandboxPage, WorkspaceSwitcher, CompanyScopeSync
 let root, client, router, container
 
 before(async () => {
@@ -76,6 +77,13 @@ before(async () => {
     unobserve() {}
     disconnect() {}
   }
+  // JSDOM does not perform layout; give chart containers a deterministic size.
+  const bounds = window.HTMLElement.prototype.getBoundingClientRect
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    if (this.classList.contains("recharts-responsive-container") || this.classList.contains("recharts-wrapper"))
+      return new window.DOMRect(0, 0, 800, 320)
+    return bounds.call(this)
+  }
   globalThis.PointerEvent = window.PointerEvent = window.MouseEvent
   window.HTMLElement.prototype.scrollIntoView = function () {}
   window.HTMLElement.prototype.getAnimations = () => []
@@ -107,9 +115,14 @@ before(async () => {
   ;({ DashboardHomePage } = await load("pages/dashboard-home-page.tsx"))
   ;({ SetupPage } = await load("pages/setup-page.tsx"))
   ;({ SiatTools } = await load("components/siat-tools.tsx"))
+  ;({ SiatConnectionPage } = await load("pages/siat-page.tsx"))
   ;({ LotesPage } = await load("pages/operation-pages.tsx"))
   ;({ ContingenciaPage } = await load("pages/contingencia-page.tsx"))
   ;({ APIPage } = await load("pages/api-page.tsx"))
+  ;({ usageBuckets } = await load("lib/api-usage.ts"))
+  ;({ SandboxPage } = await load("pages/sandbox-page.tsx"))
+  ;({ WorkspaceSwitcher } = await load("components/layout/workspace-switcher.tsx"))
+  ;({ CompanyScopeSync } = await load("components/company-scope-sync.tsx"))
   ;({ NAV_SECTIONS, SETTINGS_SECTIONS, isNavItemActive, findActiveNav } =
     await load("lib/nav-config.ts"))
   ;({ CompanyPage } = await load("pages/company-page.tsx"))
@@ -118,6 +131,7 @@ before(async () => {
   ))
   ;({ SettingsLayout } = await load("components/layout/settings-layout.tsx"))
   ;({ AppShell } = await load("components/layout/app-shell.tsx"))
+  ;({ DashboardRoutes } = await load("routing.tsx"))
   ;({ ThemeProvider } = await load("components/theme-provider.tsx"))
   ;({ TooltipProvider } = await load("components/ui/tooltip.tsx"))
 })
@@ -190,6 +204,7 @@ function makeHost(overrides = {}) {
     listInvoices: async () => ({ items: [invoice], total: 60 }),
     getInvoice: async () => invoice,
     listSectores: async () => [],
+    listApiKeys: async () => [],
     getActiveCertificate: async () => null,
     ...overrides,
   }
@@ -208,7 +223,8 @@ async function mount(
   Component,
   host = makeHost(),
   url = "/invoices",
-  navSections = NAV_SECTIONS
+  navSections = NAV_SECTIONS,
+  needsCompany = true
 ) {
   client = new QueryClient({
     defaultOptions: {
@@ -238,7 +254,7 @@ async function mount(
               DashboardExtensionsProvider,
               { value: { navSections, config: {} } },
               React.createElement(
-                CompanyReady,
+                needsCompany ? CompanyReady : React.Fragment,
                 null,
                 React.createElement(RouterProvider, { router })
               )
@@ -485,12 +501,13 @@ test("setup retry and revisiting saved location reuse existing branch and POS", 
 })
 
 function SettingsHarness() {
-  return React.createElement(
+  return React.createElement(ThemeProvider, { defaultTheme: "light" }, React.createElement(TooltipProvider, null, React.createElement(
     Routes,
     null,
     React.createElement(
       Route,
-      { element: React.createElement(SettingsLayout) },
+      { element: React.createElement(AppShell) },
+      React.createElement(Route, { element: React.createElement(SettingsLayout) },
       React.createElement(Route, {
         path: "/company",
         element: React.createElement(CompanyPage),
@@ -506,16 +523,18 @@ function SettingsHarness() {
         element: React.createElement(CompanyPreferencesPage, {
           section: "integration",
         }),
-      })
+      }))
     )
-  )
+  )))
 }
 
 test("sidebar contains daily tasks and one settings entry; settings deep links stay discoverable", async () => {
   const links = NAV_SECTIONS.flatMap((section) => section.items)
-  assert.equal(links.length, 8)
-  assert.ok(links.some(item => item.to === "/api"))
-  assert.equal(links.filter((item) => item.to.startsWith("/company")).length, 1)
+  assert.equal(links.length, 9)
+  assert.ok(links.some(item => item.to === "/sandbox"))
+  assert.equal(links.some(item => item.to === "/api"), false)
+  assert.equal(links.filter((item) => item.to === "/company").length, 1)
+  assert.equal(links.filter((item) => item.to === "/company/api-keys").length, 1)
   for (const destination of SETTINGS_SECTIONS.flatMap(
     (section) => section.items
   )) {
@@ -552,12 +571,12 @@ test("settings separates identity, fiscal configuration and integration without 
   assert.equal(document.getElementById("settings-env"), null)
   assert.equal(document.getElementById("settings-webhook"), null)
   assert.equal(
-    document.querySelectorAll('[aria-label="Áreas de configuración"] a').length,
-    3
+    document.querySelectorAll('[aria-label="Configuración de empresa"] a').length,
+    SETTINGS_SECTIONS.flatMap(section => section.items).filter(item => item.to !== "/company/api-keys").length
   )
   await click(
     document.querySelector(
-      '[aria-label="Áreas de configuración"] a[href="/company/fiscal"]'
+      '[aria-label="Configuración de empresa"] a[href="/company/fiscal"]'
     )
   )
   assert.ok(document.getElementById("settings-env"))
@@ -571,7 +590,7 @@ test("settings separates identity, fiscal configuration and integration without 
   assert.equal(Object.hasOwn(saved[0], "invoice_email_enabled"), false)
   await click(
     document.querySelector(
-      '[aria-label="Áreas de configuración"] a[href="/company/integration"]'
+      '[aria-label="Configuración de empresa"] a[href="/company/integration"]'
     )
   )
   assert.ok(document.getElementById("settings-webhook"))
@@ -686,60 +705,37 @@ test("mobile sidebar opens from the header and closes after following a link", a
   assert.equal(document.querySelector('[data-mobile="true"][data-open]'), null)
 })
 
-test("header breadcrumbs update with navigation, link back to settings, and Feedback opens", async () => {
+test("company navigation keeps activity, API keys and settings in the company scope", async () => {
   await mount(ShellHarness, makeHost(), "/company/siat")
+  const sidebar = document.querySelector('[data-slot="sidebar-container"]')
+  assert.equal(sidebar.querySelector('nav[aria-label="Navegación de empresa"]'), null)
+  assert.ok(sidebar.querySelector('a[href="/dashboard"]'))
+  assert.equal(sidebar.querySelector('a[href="/company/api-keys"]'), null)
+  assert.ok(sidebar.querySelector('nav[aria-label="Configuración de empresa"]'))
+  assert.equal(sidebar.querySelector("details"), null, "settings must replace company navigation")
+  assert.equal(document.querySelector('nav[aria-label="Navegación de cuenta"]'), null)
+  assert.equal(document.querySelector('nav[aria-label="Navegación global"]'), null)
   const header = document.querySelector("header")
-  let crumbs = header.querySelector('nav[aria-label="Ruta de navegación"]')
-  assert.equal(
-    crumbs.querySelector('[aria-current="page"]').textContent,
-    "Conexión SIAT"
-  )
-  const parent = crumbs.querySelector('a[href="/company"]')
-  assert.equal(parent.textContent, "Configuración")
-  await click(parent)
-  assert.equal(router.state.location.pathname, "/company")
-  crumbs = header.querySelector('nav[aria-label="Ruta de navegación"]')
-  assert.equal(
-    crumbs.querySelector('[aria-current="page"]').textContent,
-    "Datos generales"
-  )
-  await React.act(async () => {
-    await router.navigate("/invoices")
-  })
-  await settle()
-  assert.equal(
-    crumbs.querySelector('[aria-current="page"]').textContent,
-    "Facturas"
-  )
-  const feedback = header.querySelector('[aria-label="Enviar feedback"]')
-  assert.ok(feedback.textContent.includes("Feedback"))
-  await click(feedback)
+  await click(header.querySelector('[aria-label="Menú de usuario"]'))
+  await click([...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.includes("Feedback")))
   const dialog = document.querySelector('[role="dialog"]')
-  assert.ok(dialog)
-  assert.equal(
-    document.getElementById(dialog.getAttribute("aria-labelledby"))
-      ?.textContent,
-    "Enviar feedback"
-  )
+  assert.equal(document.getElementById(dialog.getAttribute("aria-labelledby"))?.textContent, "Enviar feedback")
 })
 
-test("mobile header retains route labels and a working Feedback button", async () => {
-  Object.defineProperty(window, "innerWidth", {
-    configurable: true,
-    value: 390,
-  })
+test("mobile header keeps workspace controls and opens settings through its single sidebar", async () => {
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 })
   await mount(ShellHarness, makeHost(), "/company/api-keys")
   const header = document.querySelector("header")
-  assert.equal(
-    header.querySelector(
-      'nav[aria-label="Ruta de navegación"] [aria-current="page"]'
-    ).textContent,
-    "API keys"
-  )
-  const feedback = header.querySelector('[aria-label="Enviar feedback"]')
-  assert.ok(feedback.textContent.includes("Feedback"))
-  await click(feedback)
-  assert.ok(document.querySelector('[role="dialog"]'))
+  assert.ok(header.querySelector('[aria-label="Espacio de trabajo"]'))
+  assert.ok(header.querySelector('[aria-label="Menú de usuario"]'))
+  await click(header.querySelector('[data-sidebar="trigger"]'))
+  const sidebar = document.querySelector('[data-mobile="true"]')
+  assert.ok(sidebar.querySelector('a[href="/company/api-keys"]'))
+  assert.equal(sidebar.querySelector('a[aria-current="page"]').getAttribute("href"), "/company/api-keys")
+  assert.equal(sidebar.querySelectorAll('a[aria-current="page"]').length, 1)
+  await click(sidebar.querySelector('a[href="/company"]'))
+  assert.equal(router.state.location.pathname, "/company")
+  assert.equal(header.querySelector('[data-sidebar="trigger"]').getAttribute("aria-expanded"), "false")
 })
 
 test("event form shows and submits historical CUFD with Bolivia dates and resets on POS change", async () => {
@@ -908,7 +904,8 @@ test("contingency audit identifies an invoice outside a registered interval with
 const apiOverview = {
   from: "2026-10-18T04:00:00Z", to: "2026-10-20T02:00:00Z", recorded_since: "2026-10-18T04:00:00Z",
   totals: { requests: 1200, successes: 1190, client_errors: 4, server_errors: 6, p50_ms: 31, p95_ms: 91, response_bytes: 15000 },
-  series: [{ at: "2026-10-19T04:00:00Z", requests: 1200, errors: 10 }],
+  series: [{ at: "2026-10-19T04:00:00Z", requests: 1200, errors: 10, successes: 1190, client_errors: 4, server_errors: 6, p50_ms: 31, p95_ms: 91 }],
+  invoice_statuses: [{ status: "ACCEPTED", count: 8 }, { status: "OFFLINE", count: 2 }],
   keys: [{ id: "key-a", name: "ERP principal", prefix: "sup_test_erp", active: true, requests: 1200, errors: 10, last_used_at: "2026-10-20T01:00:00Z" }],
   endpoints: [{ method: "POST", route: "/v1/invoices/emit", requests: 1200, errors: 10, p95_ms: 91 }],
 }
@@ -926,7 +923,7 @@ test("API overview filters keys and request history preserves filters, paginatio
   assert.ok(document.body.textContent.includes("Latencia p95"))
   assert.ok(document.body.textContent.includes("91 ms"))
   assert.ok(document.body.textContent.includes("no equivale a una factura aceptada"))
-  assert.ok(document.querySelector('svg[role="img"]'))
+  assert.ok(document.querySelector('svg[role="application"]'))
   await click(button("Solicitudes"))
   assert.equal(requestCalls.at(-1).range, "7d")
   await click(button("Siguiente"))
@@ -972,4 +969,389 @@ test("API monitor exposes storage errors without fabricating zero usage", async 
   }), "/api")
   assert.ok(document.body.textContent.includes("No se pudo cargar la información"))
   assert.equal(document.body.textContent.includes("Todavía no hay solicitudes registradas"), false)
+})
+
+
+test("sandbox prepares an integration without a certificate and saves scenarios only in its workspace", async () => {
+  const sandbox = { ...company, sandbox: true, workspace_account_id: company.id }
+  const calls = []
+  let prepared = false
+  await mount(SandboxPage, makeHost({
+    listMyCompanies: async () => [{ company: sandbox, role: "owner" }],
+    listBranches: async () => ({ items: [{ id: "branch-test", codigo_sucursal: 0 }], total: 1 }),
+    listPointsOfSale: async () => ({ items: prepared ? [{ ...pos, branch_id: "branch-test" }] : [], total: prepared ? 1 : 0 }),
+    createPointOfSale: async payload => { calls.push(["pos", payload]); prepared = true; return pos },
+    setupPointOfSale: async id => { calls.push(["setup", id]); return {} },
+    updateCompany: async (id, payload) => { calls.push(["settings", id, payload]); return sandbox },
+  }), "/sandbox")
+  assert.match(container.textContent, /sin NIT, token SIAT ni certificado/)
+  assert.equal(container.querySelector('input[type="file"]'), null)
+  await click(button("Preparar datos de prueba"))
+  assert.ok(calls.some(call => call[0] === "setup" && call[1] === pos.id))
+  assert.match(container.querySelector("pre").textContent, new RegExp(pos.id))
+  assert.match(container.querySelector("pre").textContent, /codigoProductoSin/)
+  await click(button("Guardar escenario"))
+  assert.deepEqual(calls.find(call => call[0] === "settings"), ["settings", sandbox.id, { sandbox_scenario: "accepted" }])
+})
+
+test("workspace selector changes the active tenant without rewriting a company or key", async () => {
+  const sandbox = { ...company, sandbox: true, workspace_account_id: company.id }
+  const live = { ...company, id: "live-tenant", sandbox: false, workspace_account_id: company.id }
+  const selections = []
+  let writes = 0
+  await mount(WorkspaceSwitcher, makeHost({
+    listMyCompanies: async () => [{ company: sandbox, role: "owner" }, { company: live, role: "owner" }],
+    setActiveCompanyId: id => selections.push(id),
+    updateCompany: async () => { writes += 1; return live },
+  }), "/sandbox")
+  assert.equal(button("Sandbox").getAttribute("aria-pressed"), "true")
+  await click(button("Real"))
+  assert.equal(selections.at(-1), live.id)
+  assert.equal(button("Real").getAttribute("aria-pressed"), "true")
+  await click(button("Sandbox"))
+  assert.equal(selections.at(-1), sandbox.id)
+  assert.equal(writes, 0)
+})
+
+
+function WorkspaceTrafficHarness() {
+  return React.createElement(React.StrictMode, null,
+    React.createElement(CompanyScopeSync),
+    React.createElement(ThemeProvider, { defaultTheme: "light" },
+      React.createElement(TooltipProvider, null,
+        React.createElement(Routes, null,
+          React.createElement(Route, { element: React.createElement(AppShell) },
+            React.createElement(Route, { path: "/invoices", element: React.createElement(InvoicesPage) }),
+            React.createElement(Route, { path: "/sandbox", element: React.createElement(SandboxPage) }),
+            React.createElement(Route, { path: "/dashboard", element: React.createElement(DashboardHomePage) })
+          )
+        )
+      )
+    )
+  )
+}
+
+for (const [initialRoute, expectedInvoiceReads] of [["/dashboard", 4], ["/invoices?page=2&q=Cliente", 2], ["/sandbox", 4]]) {
+test(`changing workspace from ${initialRoute} fetches each needed query once`, async () => {
+  const sandbox = { ...company, sandbox: true, workspace_account_id: company.id }
+  const live = { ...company, id: "live-tenant", sandbox: false, workspace_account_id: company.id }
+  let active = ""
+  const requests = []
+  const host = makeHost({
+    listMyCompanies: async () => [{ company: sandbox, role: "owner" }, { company: live, role: "owner" }],
+    setActiveCompanyId: id => { active = id },
+    listPointsOfSale: async id => { requests.push([active, "pos", id]); await new Promise(resolve => setTimeout(resolve, 10)); return { items: [], total: 0 } },
+    listInvoices: async params => { requests.push([active, "invoices", params]); await new Promise(resolve => setTimeout(resolve, 10)); return { items: [], total: 0 } },
+  })
+  await mount(WorkspaceTrafficHarness, host, initialRoute)
+  requests.length = 0
+  await click(button("Real"))
+  await settle(); await settle()
+  const points = requests.filter(r => r[1] === "pos")
+  assert.equal(points.length, 1)
+  assert.deepEqual(points[0], [live.id, "pos", live.id])
+  const invoices = requests.filter(r => r[1] === "invoices")
+  assert.equal(invoices.length, expectedInvoiceReads)
+  if (initialRoute.startsWith("/invoices")) {
+    assert.equal(router.state.location.pathname, "/invoices")
+    assert.equal(router.state.location.search, "?page=2&q=Cliente")
+    assert.equal(invoices.filter(r => r[2].offset === 20 && r[2].q === "Cliente").length, 1)
+  } else {
+    assert.equal(invoices.some(r => r[2].offset !== undefined), false, "outgoing invoice list was fetched under the new workspace")
+  }
+  assert.equal(invoices.every(r => r[0] === live.id), true)
+  assert.equal(client.getQueryCache().getAll().some(query => query.queryKey[1] === sandbox.id), false)
+  const settled = requests.length
+  await click(button("Real")); await settle()
+  assert.equal(requests.length, settled, "selecting the active workspace repeated its queries")
+})
+
+}
+
+
+for (const [status, expected] of [
+  ["PENDING", "Aún no tiene confirmación de emisión"],
+  ["SENDING", "Consulta su estado antes de volver a emitir"],
+  ["OFFLINE", "aceptación está pendiente"],
+  ["ACCEPTED", "confirmó la aceptación"],
+  ["REJECTED", "Revisa su respuesta en la pestaña SIAT"],
+]) {
+  test(`invoice detail explains fiscal certainty for ${status} and keeps identifiers collapsed`, async () => {
+    await mount(InvoicesPage, makeHost({ getInvoice: async () => ({ ...invoice, status }) }), "/invoices?invoice=invoice-1")
+    const state = document.querySelector('[aria-label="Estado fiscal"]')
+    assert.ok(state, "fiscal guidance must be visible in the summary")
+    assert.ok(state.textContent.includes(expected))
+    const identifiers = document.querySelector("details")
+    assert.equal(identifiers.open, false)
+    assert.ok(identifiers.querySelector("summary").textContent.includes("API / SDK"))
+    assert.ok(document.querySelector('[aria-label="Copiar invoiceId"]'))
+  })
+}
+
+for (const [sandbox, ambiente, expected] of [
+  [true, "PILOTO", "SIAT simulado"],
+  [false, "PILOTO", "SIAT Piloto"],
+  [false, "PRODUCCION", "SIAT Producción"],
+]) {
+  test(`header distinguishes sandbox=${sandbox} and SIAT ${ambiente}`, async () => {
+    await mount(ShellHarness, makeHost({ listMyCompanies: async () => [{ company: { ...company, sandbox, ambiente }, role: "owner" }] }), "/invoices")
+    assert.ok(document.querySelector("header").textContent.includes(expected))
+    assert.equal(document.querySelector('a[href="/invoices/new"]'), null, "infrastructure panel must not offer POS issuance")
+  })
+}
+
+
+test("mobile invoice cards show status and amount without a scrolling table and preserve filters", async () => {
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 })
+  await mount(InvoicesPage, makeHost(), "/invoices?status=REJECTED&page=2")
+  assert.equal(document.querySelector('table[aria-label="Facturas de la empresa"]'), null)
+  const list = document.querySelector('ul[aria-label="Facturas de la empresa"]')
+  assert.ok(list.textContent.includes("Rechazada"))
+  assert.match(list.textContent, /250/)
+  await click(list.querySelector('button[aria-label="Ver factura 42 de Cliente de prueba"]'))
+  assert.equal(new URLSearchParams(router.state.location.search).get("page"), "2")
+  assert.equal(new URLSearchParams(router.state.location.search).get("status"), "REJECTED")
+  assert.ok(document.querySelector('[role="dialog"]'))
+})
+
+
+test("SIAT screen does not infer credential validity or connectivity from stored CUIS and synced catalogs", async () => {
+  await mount(SiatConnectionPage, makeHost({ listMyCompanies: async () => [{ company: { ...company, created_at: "2026-10-10T12:00:00Z" }, role: "owner" }], getCatalogReadiness: async () => ({ ready: true, missing: [] }) }), "/company/siat")
+  const text = container.textContent.replace(/\s+/g, " ")
+  assert.ok(text.includes("Catálogos: sincronizados"))
+  assert.ok(text.includes("registrado"))
+  assert.ok(text.includes("Puntos de venta con CUIS"))
+  assert.equal(text.includes("listo para emitir"), false)
+  assert.equal(text.includes("vigente"), false)
+})
+
+
+test("settings side navigation exposes every destination and marks only the current route", async () => {
+  await mount(SettingsHarness, makeHost(), "/company/fiscal")
+  const nav = document.querySelector('nav[aria-label="Configuración de empresa"]')
+  const destinations = SETTINGS_SECTIONS.flatMap(section => section.items).filter(item => item.to !== "/company/api-keys")
+  assert.equal(nav.querySelectorAll("a").length, destinations.length)
+  for (const item of destinations) assert.ok(nav.querySelector(`a[href="${item.to}"]`))
+  assert.equal(nav.querySelectorAll('[aria-current="page"]').length, 1)
+  assert.equal(nav.querySelector('[aria-current="page"]').getAttribute("href"), "/company/fiscal")
+  assert.equal(document.querySelector('[aria-label="Áreas de configuración"]'), null)
+  await click(nav.querySelector('a[href="/company/integration"]'))
+  assert.equal(nav.querySelector('[aria-current="page"]').getAttribute("href"), "/company/integration")
+  await React.act(async () => { await router.navigate(-1) })
+  await settle()
+  assert.equal(nav.querySelector('[aria-current="page"]').getAttribute("href"), "/company/fiscal")
+})
+
+test("settings uses the main mobile drawer and closes it after choosing a destination", async () => {
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 })
+  await mount(SettingsHarness, makeHost(), "/company")
+  assert.equal(document.querySelector('nav[aria-label="Configuración de empresa"]'), null)
+  const trigger = document.querySelector('[data-sidebar="trigger"]')
+  await click(trigger)
+  const nav = document.querySelector('nav[aria-label="Configuración de empresa"]')
+  assert.ok(nav)
+  await click(nav.querySelector('a[href="/company/fiscal"]'))
+  assert.equal(router.state.location.pathname, "/company/fiscal")
+  assert.equal(trigger.getAttribute("aria-expanded"), "false")
+})
+
+
+function AccountCompanyRoutesHarness() {
+  return React.createElement(ThemeProvider, { defaultTheme: "light" }, React.createElement(TooltipProvider, null,
+    React.createElement(CompanyScopeSync), React.createElement(DashboardRoutes)))
+}
+
+test("account entry lists companies without fiscal controls or tenant reads; opening a company enters its own panel", async () => {
+  const live = { ...company, id: "live-1", workspace_account_id: company.id, sandbox: false }
+  const sandbox = { ...company, workspace_account_id: company.id, sandbox: true }
+  let reads = 0
+  const host = makeHost({ listMyCompanies: async () => [{ company: sandbox, role: "owner" }, { company: live, role: "owner" }],
+    listInvoices: async () => { reads++; return { items: [], total: 0 } } })
+  await mount(AccountCompanyRoutesHarness, host, "/", NAV_SECTIONS, false)
+  await settle(); await settle()
+  assert.equal(router.state.location.pathname, "/companies")
+  assert.equal(reads, 0)
+  assert.ok(document.querySelector('nav[aria-label="Navegación de cuenta"]'))
+  assert.equal(document.querySelector('[aria-label="Espacio de trabajo"]'), null)
+  assert.equal(document.querySelector('nav[aria-label="Navegación de empresa"]'), null)
+  const rows = document.querySelectorAll('table[aria-label="Mis empresas"] tbody tr')
+  assert.equal(rows.length, 1, "Sandbox and Real must be one company entry")
+  assert.ok(rows[0].textContent.includes("Sandbox"))
+  assert.ok(rows[0].textContent.includes("Real / Piloto"))
+  await click(document.querySelector('[aria-label="Entrar a Empresa de prueba"]'))
+  await settle(); await settle()
+  assert.equal(router.state.location.pathname, "/dashboard")
+  assert.ok(document.querySelector('nav[aria-label="Navegación de empresa"]'))
+  assert.equal(document.querySelector('nav[aria-label="Navegación de cuenta"]'), null)
+  assert.ok(document.querySelector('[aria-label="Espacio de trabajo"]'))
+  assert.ok(reads > 0)
+  await click(document.querySelector('[data-slot="sidebar-container"] a[href="/companies"]'))
+  assert.equal(router.state.location.pathname, "/companies")
+  assert.ok(document.querySelector('nav[aria-label="Navegación de cuenta"]'))
+  assert.equal(document.querySelector('[aria-label="Espacio de trabajo"]'), null)
+})
+
+test("personal profile and preferences remain accessible without a company", async () => {
+  let tenantReads = 0
+  await mount(AccountCompanyRoutesHarness, makeHost({ listMyCompanies: async () => [], listInvoices: async () => { tenantReads++; return { items: [], total: 0 } } }), "/account/profile", NAV_SECTIONS, false)
+  await settle(); await settle()
+  assert.equal(router.state.location.pathname, "/account/profile")
+  assert.ok(document.querySelector("#account-name"))
+  assert.equal(document.querySelector('[aria-label="Espacio de trabajo"]'), null)
+  const accountNav = document.querySelector('nav[aria-label="Navegación de cuenta"]')
+  await click(accountNav.querySelector('a[href="/account/settings"]'))
+  await settle()
+  assert.ok(container.textContent.includes("Apariencia"))
+  assert.equal(document.querySelector("#account-name"), null)
+  assert.equal(tenantReads, 0)
+})
+
+
+for (const [scope, path] of [["account", "/companies"], ["company", "/dashboard"]]) {
+  test(`${scope} header has one user dropdown in its left context`, async () => {
+    await mount(AccountCompanyRoutesHarness, makeHost(), path, NAV_SECTIONS, false)
+    await settle(); await settle()
+    const header = document.querySelector("header")
+    const buttons = header.querySelectorAll('[aria-label="Menú de usuario"]')
+    assert.equal(buttons.length, 1)
+    assert.ok(header.firstElementChild.contains(buttons[0]))
+    assert.equal(header.lastElementChild.contains(buttons[0]), false)
+    assert.equal((header.textContent.match(/Usuario/g) ?? []).length, 1)
+    await click(buttons[0])
+    assert.ok([...document.querySelectorAll('[role="menuitem"]')].some(item => item.textContent.includes("Mi cuenta")))
+  })
+}
+
+test("legacy API URL opens unified activity and preserves query filters; metrics are fetched once", async () => {
+  const usageCalls = []
+  const host = makeHost({
+    getAPIUsage: async params => { usageCalls.push(params); return apiOverview },
+    listAPIRequests: async () => ({ items: [apiRequest], total: 1 }),
+    listApiKeys: async () => [{ id: "key-a", name: "ERP principal", is_active: true }],
+  })
+  await mount(AccountCompanyRoutesHarness, host, "/api?range=7d&key=key-a", NAV_SECTIONS, false)
+  await settle(); await settle()
+  assert.equal(router.state.location.pathname, "/dashboard")
+  assert.equal(router.state.location.search, "?range=7d&key=key-a")
+  assert.equal(document.querySelectorAll("h1").length, 1)
+  assert.equal(document.querySelector("h1").textContent, "Actividad")
+  assert.ok(document.querySelector('[aria-label="Resumen de facturación"]'))
+  assert.ok(document.querySelector('svg[role="application"]'))
+  assert.deepEqual(usageCalls, [{ range: "7d", key_id: "key-a" }])
+  assert.equal(document.querySelector('nav[aria-label="Navegación de empresa"] a[href="/api"]'), null)
+  await click(button("Solicitudes"))
+  assert.equal(router.state.location.pathname, "/dashboard")
+  assert.equal(new URLSearchParams(router.state.location.search).get("range"), "7d")
+  assert.equal(new URLSearchParams(router.state.location.search).get("view"), "requests")
+  await React.act(async () => { await router.navigate(-1) })
+  await settle()
+  assert.ok(document.querySelector('[aria-label="Resumen de facturación"]'))
+})
+
+
+test("activity series uses Bolivia buckets and leaves missing latency as gaps", () => {
+  const filled = usageBuckets({ ...apiOverview, from: "2026-10-19T04:15:00Z", to: "2026-10-19T07:15:00Z", series: [{ at: "2026-10-19T05:00:00Z", requests: 2, errors: 1, p50_ms: 10, p95_ms: 30 }] }, "24h")
+  assert.equal(filled.length, 4)
+  assert.equal(filled[0].at, "2026-10-19T04:00:00.000Z")
+  assert.equal(filled[0].requests, 0)
+  assert.equal(filled[0].p95_ms, null)
+  assert.equal(filled[1].p95_ms, 30)
+  assert.equal(filled[3].p95_ms, null)
+})
+
+test("activity graphs expose true response times and fiscal distribution with keyboard exploration", async () => {
+  await mount(APIPage, makeHost({ getAPIUsage: async () => apiOverview, listAPIRequests: async () => ({ items: [], total: 0 }) }), "/dashboard?range=7d")
+  assert.equal(document.querySelectorAll('[aria-label="Métricas de actividad"] > div').length, 4)
+  assert.ok(document.querySelector('section[aria-label="Solicitudes y errores"]'))
+  const latency = document.querySelector('section[aria-label="Tiempo de respuesta"] svg[role="application"]')
+  assert.ok(latency, "Recharts exposes a keyboard-operable chart")
+  await React.act(async () => { latency.focus() })
+  await settle()
+  const tooltip = () => document.querySelector('section[aria-label="Tiempo de respuesta"] [role="status"]')
+  assert.match(tooltip().textContent, /Sin medición/)
+  assert.equal(tooltip().textContent.includes("0 ms"), false)
+  await React.act(async () => { latency.dispatchEvent(new window.KeyboardEvent("keydown", {key:"ArrowRight",bubbles:true})) })
+  await settle()
+  assert.match(tooltip().textContent, /91 ms/)
+  const p50 = document.querySelector('[aria-label="Mostrar p50 en Tiempo de respuesta"]')
+  await click(p50)
+  assert.equal(p50.getAttribute("aria-pressed"), "false")
+  const p95 = document.querySelector('[aria-label="Mostrar p95 en Tiempo de respuesta"]')
+  await click(p95)
+  assert.equal(p95.getAttribute("aria-pressed"), "true", "one series must remain visible")
+  const fiscal = document.querySelector('[aria-label="Resumen de facturación"]')
+  assert.ok(fiscal.querySelector('a[href="/invoices?status=ACCEPTED"]'))
+  assert.ok(fiscal.textContent.includes("80%"))
+  assert.ok(fiscal.textContent.includes("Toda la empresa"))
+  assert.equal(document.body.textContent.includes("Estado actual de facturación"), false, "the redundant fiscal metric cards are removed")
+})
+
+test("activity filters are secondary and ranking links retain the chosen period", async () => {
+  const calls = []
+  await mount(APIPage, makeHost({ getAPIUsage: async params => { calls.push(params); return apiOverview }, listAPIRequests: async () => ({ items: [], total: 0 }), listApiKeys: async () => [{ id: "key-a", name: "ERP principal", is_active: true }] }), "/dashboard?range=7d")
+  assert.equal(document.querySelector('[aria-label="API key de consumo"]'), null)
+  await click(document.querySelector('[aria-label="Filtrar actividad"]'))
+  const select = document.querySelector('[aria-label="API key de consumo"]')
+  await React.act(async () => { select.value = "key-a"; select.dispatchEvent(new window.Event("change", {bubbles:true})) })
+  await settle()
+  assert.equal(calls.at(-1).key_id, "key-a")
+  assert.equal(new URLSearchParams(router.state.location.search).get("range"), "7d")
+})
+
+test("empty activity never invents latency points or a success percentage", async () => {
+  const empty = {...apiOverview, totals: { requests:0, successes:0, client_errors:0, server_errors:0, p50_ms:null, p95_ms:null, response_bytes:0 }, series:[], keys:[], endpoints:[], invoice_statuses:[]}
+  await mount(APIPage, makeHost({ getAPIUsage: async () => empty, listAPIRequests: async () => ({ items: [], total: 0 }) }), "/dashboard")
+  assert.equal(document.querySelector('section[aria-label="Tiempo de respuesta"] svg'), null)
+  assert.ok(document.querySelector('section[aria-label="Tiempo de respuesta"]').textContent.includes("Sin mediciones"))
+  assert.equal(document.querySelector('[aria-label="Métricas de actividad"]').textContent.includes("100"), false)
+  assert.ok(document.querySelector('[aria-label="Resumen de facturación"]').textContent.includes("todavía no tiene facturas"))
+})
+
+
+test("company settings replaces the sidebar and browser history restores each context", async () => {
+  await mount(ShellHarness, makeHost(), "/dashboard")
+  let main = document.querySelector('nav[aria-label="Navegación de empresa"]')
+  assert.ok(main.querySelector('a[href="/company"]'))
+  assert.equal(document.querySelector('nav[aria-label="Configuración de empresa"]'), null)
+  await click(main.querySelector('a[href="/company"]'))
+  assert.equal(document.querySelector('nav[aria-label="Navegación de empresa"]'), null)
+  assert.ok(document.querySelector('nav[aria-label="Configuración de empresa"]'))
+  assert.equal(document.querySelector('[data-slot="sidebar-container"] details'), null)
+  await click(document.querySelector('[data-slot="sidebar-container"] a[href="/dashboard"]'))
+  main = document.querySelector('nav[aria-label="Navegación de empresa"]')
+  assert.ok(main)
+  await click(main.querySelector('a[href="/company/api-keys"]'))
+  main = document.querySelector('nav[aria-label="Navegación de empresa"]')
+  assert.equal(main.querySelectorAll('[aria-current="page"]').length, 1)
+  assert.equal(main.querySelector('[aria-current="page"]').getAttribute("href"), "/company/api-keys")
+  await React.act(async () => { await router.navigate(-2) })
+  await settle()
+  assert.equal(router.state.location.pathname, "/company")
+  assert.ok(document.querySelector('nav[aria-label="Configuración de empresa"]'))
+  await React.act(async () => { await router.navigate(2) })
+  await settle()
+  assert.equal(document.querySelector('nav[aria-label="Configuración de empresa"]'), null)
+  assert.ok(document.querySelector('nav[aria-label="Navegación de empresa"]'))
+})
+
+
+test("selecting a chart interval zooms both traffic and latency and reset restores the period", async () => {
+  const data = { ...apiOverview, from: "2026-10-17T04:00:00Z", to: "2026-10-22T04:00:00Z", series: [17, 18, 19, 20, 21].map((day, index) => ({ at: `2026-10-${day}T04:00:00Z`, requests: (index + 1) * 10, errors: index, successes: (index + 1) * 10 - index, p50_ms: 10 + index, p95_ms: 30 + index * 20 })) }
+  await mount(APIPage, makeHost({ getAPIUsage: async () => data, listAPIRequests: async () => ({ items: [], total: 0 }) }), "/dashboard?range=7d")
+  const traffic = document.querySelector('section[aria-label="Solicitudes y errores"]')
+  const latency = document.querySelector('section[aria-label="Tiempo de respuesta"]')
+  const dates = (chart) => [...chart.querySelectorAll(".recharts-cartesian-axis-tick-value")].map(node => node.textContent).join(" ")
+  assert.match(dates(traffic), /17/)
+  assert.match(dates(latency), /17/)
+  const start = traffic.querySelector('[role="slider"]')
+  assert.ok(start)
+  await React.act(async () => { start.focus(); start.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })) })
+  await settle()
+  assert.equal(dates(traffic).includes("17"), false)
+  assert.equal(dates(latency).includes("17"), false)
+  assert.match(dates(traffic), /18/)
+  assert.match(dates(latency), /18/)
+  await click(document.querySelector('[aria-label="Restablecer intervalo de Solicitudes y errores"]'))
+  assert.match(dates(traffic), /17/)
+  assert.match(dates(latency), /17/)
 })

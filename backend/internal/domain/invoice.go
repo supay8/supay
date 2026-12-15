@@ -40,7 +40,7 @@ type InvoiceItem struct {
 	Description       string  `json:"description"`
 	CodigoActividad   *string `json:"codigoActividad,omitempty"`
 	CodigoProductoSin *string `json:"codigoProductoSin,omitempty"`
-	UnitCode          *int    `json:"unitCode,omitempty"`
+	UnitCode          *int    `json:"unidadMedida,omitempty"`
 	Quantity          float64 `json:"quantity"`
 	UnitPrice         float64 `json:"unitPrice"`
 	Discount          float64 `json:"discount"`
@@ -100,13 +100,15 @@ type Invoice struct {
 	Events      []InvoiceEvent `json:"events,omitempty"`
 }
 
-// InvoiceListFilter acota el listado de facturas por punto de venta, estado y
+// InvoiceListFilter acota el listado de facturas de un tenant por POS opcional, estado y
 // rango de fecha de emisión, con paginación. El listado nunca devuelve los
 // campos pesados (xml/archivo).
 type InvoiceListFilter struct {
 	TenantID      string
 	PointOfSaleID string
 	Status        *InvoiceStatus
+	Statuses      []InvoiceStatus
+	Query         string
 	From          *time.Time
 	To            *time.Time
 	Limit         int

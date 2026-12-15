@@ -15,9 +15,6 @@ func NewBetterAuthMembershipRepository(db *gorm.DB) *BetterAuthMembershipReposit
 
 func (r *BetterAuthMembershipRepository) HasCompanyAccess(userID, companyID string) (bool, error) {
 	var count int64
-	err := r.db.Table("auth.members AS member").
-		Joins("JOIN tenants AS tenant ON tenant.auth_organization_id = member.organization_id AND tenant.is_active = true").
-		Where("member.user_id = ? AND tenant.id = ?", userID, companyID).
-		Count(&count).Error
+	err := r.db.Table("tenant_memberships").Where("provider = 'better_auth' AND user_id = ? AND tenant_id = ?", userID, companyID).Count(&count).Error
 	return count > 0, repositoryError(err)
 }

@@ -29,6 +29,8 @@ func (m *Module) SetPDFGenerator(generator interface {
 func (m *Module) PathPrefix() string { return "/invoices" }
 
 func (m *Module) RegisterRoutes(r chi.Router) {
+	r.Post("/", m.h.createV1)
+	r.Post("/{id}/emit", m.h.emit)
 	r.Post("/emit", m.h.emitV1)
 	r.Get("/", m.h.list)
 	r.Get("/sectors", m.h.sectores)
@@ -40,8 +42,10 @@ func (m *Module) RegisterRoutes(r chi.Router) {
 	r.Post("/{id}/annul/revert", m.h.revertAnnul)
 }
 
-// RegisterV1Routes exposes a single operation for invoice emission.
+// RegisterV1Routes supports drafts, emission by ID and direct emission.
 func (m *Module) RegisterV1Routes(r chi.Router) {
+	r.Post("/", m.h.createV1)
+	r.Post("/{id}/emit", m.h.emit)
 	r.Post("/emit", m.h.emitV1)
 	r.Get("/", m.h.list)
 	r.Get("/sectors", m.h.sectores)

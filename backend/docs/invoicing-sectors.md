@@ -1,10 +1,12 @@
 # Facturación multisector con go-siat
 
-La integración usa `github.com/ron86i/go-siat/v2 v2.1.1`. Fuentes revisadas:
+La integración usa `github.com/supay8/go-siat v1.0.0`. Fuentes revisadas:
 
-- [Código y documentación del SDK](https://github.com/ron86i/go-siat/tree/v2.1.1).
-- [Sectores, modalidades y fachadas](https://github.com/ron86i/go-siat/blob/v2.1.1/docs/es/explanation/sectores.md).
-- [Emisión y documentos de ajuste](https://github.com/ron86i/go-siat/blob/v2.1.1/docs/es/how-to/envio-facturas.md).
+- [Código y documentación del SDK](https://github.com/supay8/go-siat/tree/v1.0.0).
+- [Sectores, modalidades y fachadas](https://github.com/supay8/go-siat/blob/v1.0.0/docs/es/explanation/sectores.md).
+- [Emisión y documentos de ajuste](https://github.com/supay8/go-siat/blob/v1.0.0/docs/es/how-to/envio-facturas.md).
+
+El MVP prioriza los sectores 1, 2, 11, 13, 16, 17, 24 (`nota_credito_debito`), 28 y 34; los restantes perfiles se marcan como experimentales. El registro de compras/RCV queda fuera del MVP. Se conserva el flujo SIAT V2 existente y el esquema de base de datos.
 
 ## Elegir el perfil
 

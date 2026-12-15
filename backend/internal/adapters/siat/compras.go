@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ron86i/go-siat/v2/pkg/models"
+	"github.com/supay8/go-siat/pkg/models"
 )
 
 // MaxFacturasCompras es el límite de facturas por paquete expuesto por este adaptador.

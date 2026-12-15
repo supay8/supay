@@ -40,6 +40,8 @@ func createCompany(db *gorm.DB, c *domain.Company) error {
 	}
 	tenant := models.Company{
 		ID:                 uuid.NewString(),
+		Sandbox:            c.Sandbox,
+		WorkspaceParentID:  optionalString(c.WorkspaceAccountID),
 		AuthOrganizationID: optionalString(c.AuthOrganizationID),
 		Nit:                c.Nit,
 		BusinessName:       c.BusinessName,
@@ -50,7 +52,7 @@ func createCompany(db *gorm.DB, c *domain.Company) error {
 		PiePagina:          c.PiePagina,
 		UsuarioSiat:        c.UsuarioSiat,
 	}
-	settings, err := tenantSettings(nil, c.CertificateWebhookURL, c.InvoiceEmailEnabled)
+	settings, err := tenantSettings(nil, c.CertificateWebhookURL, c.InvoiceEmailEnabled, c.SandboxScenario)
 	if err != nil {
 		return err
 	}
@@ -69,6 +71,7 @@ func createCompany(db *gorm.DB, c *domain.Company) error {
 		return err
 	}
 
+	c.WorkspaceAccountID = workspaceAccountID(&tenant)
 	c.ID = tenant.ID
 	c.CreatedAt = tenant.CreatedAt
 	c.UpdatedAt = tenant.UpdatedAt
@@ -110,6 +113,9 @@ func toDomainCompany(dbModel *models.Company) *domain.Company {
 		modalidad = dbModel.Config.CodigoModalidad
 	}
 	return &domain.Company{
+		Sandbox:                dbModel.Sandbox,
+		SandboxScenario:        sandboxScenario(dbModel.Config.Settings),
+		WorkspaceAccountID:     workspaceAccountID(dbModel),
 		ID:                     dbModel.ID,
 		AuthOrganizationID:     stringValue(dbModel.AuthOrganizationID),
 		Nit:                    dbModel.Nit,
@@ -160,7 +166,7 @@ func (r *PostgresCompanyRepository) Update(c *domain.Company) error {
 	tenant.PiePagina = c.PiePagina
 	tenant.UsuarioSiat = c.UsuarioSiat
 
-	settings, err := tenantSettings(tenantConfig.Settings, c.CertificateWebhookURL, c.InvoiceEmailEnabled)
+	settings, err := tenantSettings(tenantConfig.Settings, c.CertificateWebhookURL, c.InvoiceEmailEnabled, c.SandboxScenario)
 	if err != nil {
 		return repositoryError(err)
 	}
@@ -186,12 +192,15 @@ func (r *PostgresCompanyRepository) Update(c *domain.Company) error {
 	return nil
 }
 
-func tenantSettings(raw datatypes.JSON, webhookURL string, emailEnabled bool) (datatypes.JSON, error) {
+func tenantSettings(raw datatypes.JSON, webhookURL string, emailEnabled bool, scenario ...string) (datatypes.JSON, error) {
 	settings := make(map[string]any)
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &settings); err != nil {
 			return nil, err
 		}
+	}
+	if len(scenario) > 0 {
+		settings["sandbox_scenario"] = scenario[0]
 	}
 	// Normaliza el formato legacy top-level al bloque canónico.
 	delete(settings, "certificate_webhook_url")
@@ -231,4 +240,19 @@ func invoiceEmailEnabled(raw json.RawMessage) bool {
 func (r *PostgresCompanyRepository) Delete(id string) error {
 	return repositoryError(r.db.Model(&models.Company{}).Where("id = ? AND is_active = true", id).
 		Update("is_active", false).Error)
+}
+
+func sandboxScenario(raw datatypes.JSON) string {
+	var s struct {
+		Scenario string `json:"sandbox_scenario"`
+	}
+	_ = json.Unmarshal(raw, &s)
+	return s.Scenario
+}
+
+func workspaceAccountID(c *models.Company) string {
+	if c.WorkspaceParentID != nil {
+		return *c.WorkspaceParentID
+	}
+	return c.ID
 }

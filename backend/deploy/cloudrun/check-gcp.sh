@@ -26,7 +26,7 @@ gcloud iam service-accounts describe "$runtime" --project "$PROJECT_ID" >/dev/nu
 missing=0
 for secret in \
   supay-database-url \
-  supay-backend-secret \
+  supay-migration-database-url \
   supay-encryption-key \
   supay-r2-account-id \
   supay-r2-access-key-id \
@@ -57,5 +57,5 @@ if [ "$missing" -ne 0 ]; then
   exit 1
 fi
 
-service_url=$(gcloud run services describe supay-beta --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)' 2>/dev/null || true)
+service_url=$(gcloud run services describe "${SERVICE_NAME:-supay-api}" --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)' 2>/dev/null || true)
 printf 'GCP preflight passed for %s (%s); service=%s\n' "$PROJECT_ID" "$account" "${service_url:-not deployed}"

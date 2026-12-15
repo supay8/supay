@@ -2,7 +2,9 @@ package siat
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"github.com/brandsrx/supay/internal/domain"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -264,8 +266,10 @@ func TestServiceSincronizarRechazado(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected rejection error, got nil")
 	}
-	if !strings.Contains(err.Error(), "rechazada") {
-		t.Fatalf("expected rejection error message, got: %v", err)
+	var diagnostic *domain.OperationError
+	var rejection *domain.SiatRejectionError
+	if !errors.As(err, &diagnostic) || diagnostic.Reason != "SIAT_SYNC_REJECTED" || diagnostic.Operation != "tipoPuntoVenta" || !errors.As(err, &rejection) || !strings.Contains(err.Error(), "no incluye un código") {
+		t.Fatalf("missing truthful sync diagnostic: %v", err)
 	}
 }
 
@@ -285,5 +289,24 @@ func TestServiceSincronizarValidation(t *testing.T) {
 	req.Cuis = "CUIS-TEST-001"
 	if _, err := svc.Sincronizar(context.Background(), req, SincronizacionOp("operacion-inexistente")); err == nil {
 		t.Fatalf("expected error for unknown operation")
+	}
+}
+
+func TestSynchronizationSOAPFaultIsNotAnEmptyFiscalRejection(t *testing.T) {
+	for _, op := range []SincronizacionOp{OpTipoPuntoVenta, OpTipoMoneda, OpTipoMetodoPago, OpActividades, OpProductosServicios, OpLeyendasFactura, OpActividadesDocumentoSector, OpFechaHora, OpVerificarComunicacion} {
+		t.Run(string(op), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/xml")
+				w.WriteHeader(http.StatusInternalServerError)
+				io.WriteString(w, `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault><faultcode>soap:Server</faultcode><faultstring>API KEY NO VALIDO</faultstring></soap:Fault></soap:Body></soap:Envelope>`)
+			}))
+			defer server.Close()
+			result, err := newTestService(t, server.URL).Sincronizar(context.Background(), SolicitudSincronizacion{Cuis: "CUIS-TEST-001"}, op)
+			var diagnostic *domain.OperationError
+			var rejection *domain.SiatRejectionError
+			if result != nil || !errors.As(err, &diagnostic) || diagnostic.Reason != "SIAT_AUTH_REJECTED" || diagnostic.Operation != string(op) || diagnostic.Field != "tokenDelegado" || !strings.Contains(err.Error(), "API KEY NO VALIDO") || errors.As(err, &rejection) {
+				t.Fatalf("SOAP authentication fault was lost or misclassified: result=%+v err=%v", result, err)
+			}
+		})
 	}
 }

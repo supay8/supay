@@ -3,12 +3,14 @@ package sync
 import (
 	"context"
 	"fmt"
+	"github.com/brandsrx/supay/internal/domain"
 	"reflect"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/ron86i/go-siat/v2/pkg/models"
+	goSiat "github.com/supay8/go-siat"
+	"github.com/supay8/go-siat/pkg/models"
 )
 
 // SincronizacionOp identifica una operación de sincronización de catálogos del SIAT.
@@ -251,7 +253,7 @@ func (s *Service) sincronizarParametrica(ctx context.Context, req SolicitudSincr
 			WithCodigoSucursal(req.CodigoSucursal).WithCodigoPuntoVenta(req.CodigoPuntoVenta).WithCuis(req.Cuis).Build())
 	}
 	if err != nil {
-		return nil, fmt.Errorf("siat sincronizar %s: %w", op, err)
+		return nil, synchronizationCallError(op, resp, err)
 	}
 
 	return toRespuestaParametrica(op, resp)
@@ -260,6 +262,9 @@ func (s *Service) sincronizarParametrica(ctx context.Context, req SolicitudSincr
 // toRespuestaParametrica normaliza una RespuestaListaParametricas del SDK. Se
 // usa reflexión porque el tipo concreto vive en un paquete interno del SDK.
 func toRespuestaParametrica(op SincronizacionOp, resp any) (*RespuestaSincronizacion, error) {
+	if err := synchronizationResponseError(op, resp); err != nil {
+		return nil, err
+	}
 	v := reflect.ValueOf(resp)
 	if v.Kind() == reflect.Pointer {
 		v = v.Elem()
@@ -327,7 +332,10 @@ func (s *Service) sincronizarActividades(ctx context.Context, req SolicitudSincr
 
 	resp, err := s.sdk.Sincronizacion().SincronizarActividades(ctx, request)
 	if err != nil {
-		return nil, fmt.Errorf("siat sincronizar actividades: %w", err)
+		return nil, synchronizationCallError(OpActividades, resp, err)
+	}
+	if err := synchronizationResponseError(OpActividades, resp); err != nil {
+		return nil, err
 	}
 	r := resp.Body.Content.RespuestaListaActividades
 	if !r.Transaccion {
@@ -360,7 +368,10 @@ func (s *Service) sincronizarProductosServicios(ctx context.Context, req Solicit
 
 	resp, err := s.sdk.Sincronizacion().SincronizarListaProductosServicios(ctx, request)
 	if err != nil {
-		return nil, fmt.Errorf("siat sincronizar productosServicios: %w", err)
+		return nil, synchronizationCallError(OpProductosServicios, resp, err)
+	}
+	if err := synchronizationResponseError(OpProductosServicios, resp); err != nil {
+		return nil, err
 	}
 	r := resp.Body.Content.RespuestaListaProductos
 	if !r.Transaccion {
@@ -389,7 +400,10 @@ func (s *Service) sincronizarLeyendasFactura(ctx context.Context, req SolicitudS
 
 	resp, err := s.sdk.Sincronizacion().SincronizarListaLeyendasFactura(ctx, request)
 	if err != nil {
-		return nil, fmt.Errorf("siat sincronizar leyendasFactura: %w", err)
+		return nil, synchronizationCallError(OpLeyendasFactura, resp, err)
+	}
+	if err := synchronizationResponseError(OpLeyendasFactura, resp); err != nil {
+		return nil, err
 	}
 	r := resp.Body.Content.RespuestaListaParametricasLeyendas
 	if !r.Transaccion {
@@ -425,7 +439,10 @@ func (s *Service) sincronizarActividadesDocumentoSector(ctx context.Context, req
 
 	resp, err := s.sdk.Sincronizacion().SincronizarListaActividadesDocumentoSector(ctx, request)
 	if err != nil {
-		return nil, fmt.Errorf("siat sincronizar actividadesDocumentoSector: %w", err)
+		return nil, synchronizationCallError(OpActividadesDocumentoSector, resp, err)
+	}
+	if err := synchronizationResponseError(OpActividadesDocumentoSector, resp); err != nil {
+		return nil, err
 	}
 	r := resp.Body.Content.RespuestaListaActividadesDocumentoSector
 	if !r.Transaccion {
@@ -458,7 +475,10 @@ func (s *Service) sincronizarFechaHora(ctx context.Context, req SolicitudSincron
 
 	resp, err := s.sdk.Sincronizacion().SincronizarFechaHora(ctx, request)
 	if err != nil {
-		return nil, fmt.Errorf("siat sincronizar fechaHora: %w", err)
+		return nil, synchronizationCallError(OpFechaHora, resp, err)
+	}
+	if err := synchronizationResponseError(OpFechaHora, resp); err != nil {
+		return nil, err
 	}
 	r := resp.Body.Content.RespuestaFechaHora
 	if !r.Transaccion {
@@ -472,7 +492,10 @@ func (s *Service) sincronizarVerificarComunicacion(ctx context.Context) (*Respue
 	request := models.NewVerificarComunicacionSincronizacionBuilder().Build()
 	resp, err := s.sdk.Sincronizacion().VerificarComunicacion(ctx, request)
 	if err != nil {
-		return nil, fmt.Errorf("siat sincronizar verificarComunicacion: %w", err)
+		return nil, synchronizationCallError(OpVerificarComunicacion, resp, err)
+	}
+	if err := synchronizationResponseError(OpVerificarComunicacion, resp); err != nil {
+		return nil, err
 	}
 	r := resp.Body.Content.Return
 	if !r.Transaccion {
@@ -482,7 +505,7 @@ func (s *Service) sincronizarVerificarComunicacion(ctx context.Context) (*Respue
 }
 
 func errSincronizacionRechazada(op SincronizacionOp) error {
-	return fmt.Errorf("siat sincronizar %s: operación rechazada por el SIAT", op)
+	return &domain.OperationError{Cause: &domain.SiatRejectionError{Operation: string(op)}, Reason: "SIAT_SYNC_REJECTED", Operation: string(op), Message: fmt.Sprintf("El SIAT rechazó la sincronización de %s. La respuesta del servicio no incluye un código ni una descripción del motivo.", op), Action: "Verifique la vigencia de las credenciales, el CUIS y la configuración de ambiente y sistema. Conserve la referencia de diagnóstico; la causa específica no fue informada por el SIAT."}
 }
 
 func parseCodigoInt(raw string) int {
@@ -491,4 +514,49 @@ func parseCodigoInt(raw string) int {
 		return 0
 	}
 	return n
+}
+
+// synchronizationCallError conserva el diagnóstico específico del SOAP Fault
+// (p.ej. token delegado rechazado) cuando el SDK devuelve el sobre junto con
+// el error de la llamada.
+func synchronizationCallError(op SincronizacionOp, resp any, err error) error {
+	if v := reflect.ValueOf(resp); v.Kind() == reflect.Pointer && !v.IsNil() {
+		if faultErr := synchronizationResponseError(op, resp); faultErr != nil {
+			return faultErr
+		}
+	}
+	return fmt.Errorf("siat sincronizar %s: %w", op, err)
+}
+
+// Versiones anteriores del SDK devolvían el sobre con Body.Fault y error nil,
+// incluso en HTTP 500. Se inspecciona antes de leer un Content vacío.
+func synchronizationResponseError(op SincronizacionOp, resp any) error {
+	v := reflect.ValueOf(resp)
+	if v.Kind() == reflect.Pointer {
+		v = v.Elem()
+	}
+	if !v.IsValid() || v.Kind() != reflect.Struct {
+		return fmt.Errorf("siat sincronizar %s: respuesta vacía", op)
+	}
+	body := v.FieldByName("Body")
+	if !body.IsValid() || body.Kind() != reflect.Struct {
+		return fmt.Errorf("siat sincronizar %s: respuesta inesperada", op)
+	}
+	fault := body.FieldByName("Fault")
+	if !fault.IsValid() || fault.Kind() != reflect.Pointer || fault.IsNil() {
+		return nil
+	}
+	cause, ok := fault.Interface().(error)
+	if !ok {
+		return fmt.Errorf("siat sincronizar %s: SOAP Fault inesperado", op)
+	}
+	text := fault.Elem().FieldByName("FaultString")
+	if text.IsValid() && strings.EqualFold(strings.TrimSpace(text.String()), "API KEY NO VALIDO") {
+		return &domain.OperationError{Cause: goSiat.NewAuthError(cause.Error()), Reason: "SIAT_AUTH_REJECTED", Operation: string(op), Field: "tokenDelegado",
+			Message: fmt.Sprintf("El SIAT rechazó el token delegado al sincronizar %s: API KEY NO VALIDO.", op),
+			Action:  "Actualice el token delegado de la empresa con uno válido para el ambiente y sistema configurados en el SIN y vuelva a sincronizar."}
+	}
+	return &domain.OperationError{Cause: goSiat.NewSiatError(0, cause.Error()), Reason: "SIAT_SYNC_SOAP_FAULT", Operation: string(op),
+		Message: fmt.Sprintf("El servicio de sincronización del SIAT devolvió un error SOAP al consultar %s.", op),
+		Action:  "Conserve la referencia de diagnóstico para revisar el error del servicio antes de repetir la sincronización."}
 }

@@ -273,30 +273,30 @@ test("v1 serializes nested invoice fields while preserving arbitrary fiscal data
   assert.deepEqual(invoice.siat_mensajes, [{ codigo: 1, descripcion: "OK" }])
 })
 
-test("company invoice overview aggregates required POS queries, pages, filters and sorts", async () => {
+test("company invoice overview delegates filtering and paging to one authenticated server request", async () => {
   const calls = []
-  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async url => {
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async (url, options) => {
     const parsed = new URL(url)
     calls.push(parsed)
-    if (parsed.pathname === "/v1/pos") {
-      assert.equal(parsed.searchParams.get("companyId"), "c")
-      return Response.json({ items: [{ id: "p1" }, { id: "p2" }] })
-    }
-    const pos = parsed.searchParams.get("posId")
-    assert.ok(pos)
-    assert.equal(parsed.searchParams.get("status"), null)
-    const offset = Number(parsed.searchParams.get("offset"))
-    const item = { id: `${pos}-${offset}`, posId: pos, invoiceNumber: offset + 1, issueDate: pos === "p2" ? "2026-10-10" : "2026-10-09", status: offset ? "CANCELLED" : "OFFLINE", customer: { name: "Ada" }, total: 10 }
-    return Response.json({ items: [item], total: pos === "p1" ? 2 : 1, limit: 1, offset })
+    assert.equal(parsed.pathname, "/v1/invoices")
+    assert.equal(parsed.searchParams.get("posId"), null)
+    assert.equal(parsed.searchParams.get("status"), "OFFLINE,ACCEPTED")
+    assert.equal(parsed.searchParams.get("q"), "ada")
+    assert.equal(parsed.searchParams.get("from"), "2026-10-01T04:00:00.000Z")
+    assert.equal(parsed.searchParams.get("to"), "2026-10-11T03:59:59.999Z")
+    assert.equal(parsed.searchParams.get("limit"), "1")
+    assert.equal(parsed.searchParams.get("offset"), "0")
+    assert.equal(options.headers["X-Company-ID"], "c")
+    return Response.json({ items: [{ id: "p2-0", posId: "p2", invoiceNumber: 1, issueDate: "2026-10-10", status: "OFFLINE", customer: { name: "Ada" }, total: 10 }], total: 2, limit: 1, offset: 0 })
   } })
   host.setActiveCompanyId("c")
-  const result = await host.listInvoices({ status: ["OFFLINE", "ACCEPTED"], q: "ada", limit: 1, offset: 0 })
+  const result = await host.listInvoices({ status: ["OFFLINE", "ACCEPTED"], q: "ada", from: "2026-10-01", to: "2026-10-10", limit: 1, offset: 0 })
   assert.equal(result.total, 2)
   assert.equal(result.items[0].id, "p2-0")
-  assert.equal(calls.length, 4)
+  assert.equal(calls.length, 1)
 })
 
-test("v1 SIAT routes use batch IDs, surface partial failures and submit purchases metadata", async () => {
+test("v1 SIAT routes use batch IDs, surface partial failures and exclude purchases from MVP", async () => {
   const calls = []
   let fail = false
   const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async (url, options) => {
@@ -312,11 +312,9 @@ test("v1 SIAT routes use batch IDs, surface partial failures and submit purchase
   await host.enviarMasiva("p", { invoice_ids: ["i"] })
   await host.validarMasiva("internal-batch")
   const purchase = { descripcion: "Octubre", tipo_compra: 1, archivo: "base64", hash_archivo: "sha256", cantidad_facturas: 1, gestion: 2026, periodo: 10, fecha_envio: "2026-10-10T00:00:00Z" }
-  await host.enviarCompras("p", purchase)
-  assert.deepEqual(calls.map(c => c.path), ["/v1/siat/packages/p", "/v1/siat/packages/internal-batch/validate", "/v1/siat/sync/p", "/v1/siat/events/p", "/v1/siat/bulk/p", "/v1/siat/bulk/internal-batch/validate", "/v1/siat/purchases/p"])
+  await assert.rejects(host.enviarCompras("p", purchase), { code: "OUT_OF_MVP_SCOPE" })
+  assert.deepEqual(calls.map(c => c.path), ["/v1/siat/packages/p", "/v1/siat/packages/internal-batch/validate", "/v1/siat/sync/p", "/v1/siat/events/p", "/v1/siat/bulk/p", "/v1/siat/bulk/internal-batch/validate"])
   assert.deepEqual(JSON.parse(calls[0].options.body), { invoiceIds: ["i"] })
-  assert.equal(JSON.parse(calls[6].options.body).hashArchivo, "sha256")
-  assert.equal(JSON.parse(calls[6].options.body).invoiceIds, undefined)
   fail = true
   await assert.rejects(host.enviarPaquete("p", { invoice_ids: ["i"] }), { code: "SIAT_REJECTED" })
 })
@@ -326,6 +324,35 @@ test("API errors retain field, corrective action and existing invoice identity",
     code: "SIAT_UNAVAILABLE", message: "No se pudo emitir", field: "items[].sku", accion: "Consulte la factura", invoiceId: "created-invoice", sugerencias: ["No duplicar"],
   } }, { status: 503 }) })
   await assert.rejects(host.getInvoice("i"), error => error.code === "SIAT_UNAVAILABLE" && error.invoiceId === "created-invoice" && error.field === "items[].sku" && error.action === "Consulte la factura")
+})
+
+test("standard problem preserves diagnosis, observations and request reference for UI and support", async () => {
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async () => Response.json({ error: {
+    code: "SIAT_REJECTED", reason: "SIAT_SYNC_REJECTED", operation: "actividades", message: "No se pudo sincronizar actividades",
+    requestId: "trace-42", retryable: false, accion: "Revise el CUIS", sugerencias: ["Compruebe el ambiente"], details: [{ code: 914, message: "CUFD inválido" }],
+  } }, { status: 422 }) })
+  await assert.rejects(host.getInvoice("i"), error => {
+    assert.equal(error.summary, "No se pudo sincronizar actividades")
+    assert.equal(error.requestId, "trace-42")
+    assert.equal(error.reason, "SIAT_SYNC_REJECTED")
+    assert.equal(error.retryable, false)
+    assert.deepEqual(error.observations, [{ code: 914, message: "CUFD inválido" }])
+    for (const text of ["[914] CUFD inválido", "Revise el CUIS", "Compruebe el ambiente", "trace-42", "actividades"]) assert.ok(error.message.includes(text))
+    return true
+  })
+})
+
+test("non-JSON proxy failures retain the request reference without showing the HTML response", async () => {
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async () => new Response("<html>private upstream error</html>", { status: 502, headers: { "X-Request-ID": "proxy-42" } }) })
+  await assert.rejects(host.getInvoice("i"), error => error.status === 502 && error.requestId === "proxy-42" && error.message.includes("HTTP 502") && !error.message.includes("private upstream"))
+})
+
+test("HTTP 200 partial sync failure preserves each operation problem instead of discarding its cause", async () => {
+  const host = createSelfHostedHost({ baseUrl: "https://api.test", fetchImpl: async () => Response.json({ success: false, requestId: "sync-42", errors: [
+    { operation: "actividades", error: "legacy", problem: { code: "SIAT_REJECTED", reason: "SIAT_SYNC_REJECTED", operation: "actividades", message: "El SIN no informó el motivo", accion: "Verifique el CUIS", requestId: "sync-42" } },
+    { operation: "productosServicios", error: "Catálogo de productos rechazado" },
+  ] }) })
+  await assert.rejects(host.sincronizar("pos-1"), error => error.requestId === "sync-42" && error.message.includes("El SIN no informó el motivo") && error.message.includes("productosServicios") && error.message.includes("Verifique el CUIS") && !error.message.includes("legacy"))
 })
 
 test("catalogs and certificates use camelCase responses and multipart stays intact", async () => {
@@ -474,12 +501,14 @@ test("API monitoring host preserves tenant auth and maps usage, key filters and 
   const calls = []
   const host = createSelfHostedHost({ baseUrl: "https://api.test/proxy", apiKey: "sup_test_x_secret", fetchImpl: async (url, init) => {
     calls.push({ url: new URL(url), init })
-    return calls.length === 1 ? Response.json({ totals: { requests: 2, p95Ms: 24 }, recordedSince: "2026-10-19T00:00:00Z" })
+    return calls.length === 1 ? Response.json({ totals: { requests: 2, p95Ms: 24 }, series: [{ at: "2026-10-19T00:00:00Z", requests: 2, errors: 0, p50Ms: 12, p95Ms: 24 }], invoiceStatuses: [{ status: "ACCEPTED", count: 1 }], recordedSince: "2026-10-19T00:00:00Z" })
       : Response.json({ items: [{ requestId: "req-test", apiKeyId: "key-1", resourceId: "invoice-1", durationMs: 24 }], total: 1 })
   } })
   assert.equal(host.getAPIBaseUrl(), "https://api.test/proxy/v1")
   const usage = await host.getAPIUsage({ range: "7d", key_id: "key-1" })
   assert.equal(usage.totals.p95_ms, 24)
+  assert.equal(usage.series[0].p95_ms, 24)
+  assert.equal(usage.invoice_statuses[0].count, 1)
   assert.equal(calls[0].url.pathname, "/proxy/v1/api/usage")
   assert.equal(calls[0].url.searchParams.get("keyId"), "key-1")
   assert.equal(calls[0].init.headers["X-API-Key"], "sup_test_x_secret")
@@ -489,4 +518,28 @@ test("API monitoring host preserves tenant auth and maps usage, key filters and 
   assert.equal(calls[1].url.searchParams.get("offset"), "25")
   assert.equal(calls[1].url.searchParams.get("q"), "invoice-1")
   assert.equal(calls[1].url.searchParams.get("status"), "4xx")
+})
+
+test("invoice list fetches one bounded server page even for a large workspace history", async () => {
+  const calls = []
+  const host = createSelfHostedHost({
+    baseUrl: "https://api.test",
+    fetchImpl: async (url) => {
+      const request = new URL(url)
+      calls.push(request)
+      assert.ok(calls.length <= 3, "client is walking the entire invoice history")
+      if (request.pathname.endsWith("/pos")) return Response.json({ items: [{ id: "pos-a" }], total: 1 })
+      return Response.json({ items: [{ id: "invoice-40", invoiceNumber: 40, status: "PENDING", issueDate: "2026-11-07T12:00:00Z" }], total: 500000, limit: 5, offset: 40 })
+    },
+  })
+  host.setActiveCompanyId("workspace-live")
+  const page = await host.listInvoices({ status: ["PENDING", "SENDING"], q: "Cliente", limit: 5, offset: 40 })
+  assert.equal(calls.length, 1, "one list request must never enumerate POS or historical pages")
+  assert.equal(calls[0].pathname, "/v1/invoices")
+  assert.equal(calls[0].searchParams.get("status"), "PENDING,SENDING")
+  assert.equal(calls[0].searchParams.get("q"), "Cliente")
+  assert.equal(calls[0].searchParams.get("limit"), "5")
+  assert.equal(calls[0].searchParams.get("offset"), "40")
+  assert.equal(page.total, 500000)
+  assert.equal(page.items.length, 1)
 })

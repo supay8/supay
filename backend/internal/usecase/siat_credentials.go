@@ -2,6 +2,8 @@ package usecase
 
 import (
 	"context"
+	"log/slog"
+	"strings"
 
 	"github.com/brandsrx/supay/internal/domain"
 	"github.com/brandsrx/supay/internal/ports"
@@ -52,6 +54,7 @@ func (uc *SiatUsecase) SolicitarCUFD(ctx context.Context, companyID, posID strin
 // SetupResultado es la respuesta de POST /setup: credenciales resueltas,
 // resultado de la sincronización y readiness final.
 type SetupResultado struct {
+	RequestID string `json:"requestId,omitempty"`
 	// Cuis es la respuesta del SIAT solo cuando se solicitó uno nuevo;
 	// nil cuando el punto de venta ya tenía CUIS.
 	Cuis       *ports.CuisResult        `json:"cuis,omitempty"`
@@ -90,6 +93,7 @@ func (uc *SiatUsecase) Setup(ctx context.Context, companyID, posID string) (*Set
 	}
 	out.Operations = syncRes.Operations
 	out.Errors = syncRes.Errors
+	uc.assignActividadPrincipal(companyID, company)
 
 	cufd, err := uc.credentials.EnsureCufd(ctx, company, pointOfSale)
 	if err != nil {
@@ -101,4 +105,48 @@ func (uc *SiatUsecase) Setup(ctx context.Context, companyID, posID string) (*Set
 		out.Readiness = readiness
 	}
 	return out, nil
+}
+
+// assignActividadPrincipal completa la actividad principal de la empresa con
+// la que el propio SIAT marca como principal (tipoActividad "P") en el catálogo
+// recién sincronizado, o con la única actividad si solo hay una. Nunca
+// reemplaza una actividad ya configurada.
+func (uc *SiatUsecase) assignActividadPrincipal(companyID string, company *domain.Company) {
+	if uc.actividadRepo == nil || uc.companyRepo == nil || company == nil {
+		return
+	}
+	if company.CodigoActividad != nil && strings.TrimSpace(*company.CodigoActividad) != "" {
+		return
+	}
+	items, err := uc.actividadRepo.List(companyID)
+	if err != nil || len(items) == 0 {
+		return
+	}
+	principal := ""
+	for _, it := range items {
+		if strings.EqualFold(strings.TrimSpace(it.TipoActividad), "P") {
+			principal = strings.TrimSpace(it.CodigoCaeb)
+			break
+		}
+	}
+	if principal == "" && len(items) == 1 {
+		principal = strings.TrimSpace(items[0].CodigoCaeb)
+	}
+	if principal == "" {
+		return
+	}
+	fresh, err := uc.companyRepo.GetByID(companyID)
+	if err != nil || fresh == nil {
+		return
+	}
+	if fresh.CodigoActividad != nil && strings.TrimSpace(*fresh.CodigoActividad) != "" {
+		company.CodigoActividad = fresh.CodigoActividad
+		return
+	}
+	fresh.CodigoActividad = &principal
+	if err := uc.companyRepo.Update(fresh); err != nil {
+		slog.Warn("no se pudo asignar la actividad principal sincronizada", "company_id", companyID, "error", err)
+		return
+	}
+	company.CodigoActividad = &principal
 }

@@ -30,7 +30,7 @@ func hermeticDatabase(t *testing.T) *gorm.DB {
 	return db
 }
 func selfHostedConfig(t *testing.T) config.Config {
-	return config.Config{RunMode: config.RunModeWeb, Port: "8080", JWTSecret: strings.Repeat("s", 32), JWTIssuer: "test", JWTAccessTTL: time.Hour, StorageDriver: "local", StoragePath: t.TempDir(), StorageSigningSecret: strings.Repeat("s", 32), StoragePresignTTL: time.Minute, SiatSandbox: true}
+	return config.Config{RunMode: config.RunModeWeb, Port: "8080", JWTSecret: strings.Repeat("s", 32), JWTIssuer: "test", JWTAccessTTL: time.Hour, StorageDriver: "local", StoragePath: t.TempDir(), StorageSigningSecret: strings.Repeat("s", 32), StoragePresignTTL: time.Minute}
 }
 func TestSelfHostedFactoryComposesWithoutExternalCalls(t *testing.T) {
 	application, err := NewSelfHostedApp(selfHostedConfig(t), WithDatabase(hermeticDatabase(t)))
@@ -92,6 +92,7 @@ func TestFactoryRejectsInvalidModesAndMissingDatabase(t *testing.T) {
 
 func TestCloudFactoryComposesWithoutExternalCalls(t *testing.T) {
 	cfg := selfHostedConfig(t)
+	cfg.CloudProvisioning = config.CloudProvisioningConfig{Audience: "https://api.example.invalid", ServiceAccount: "supay-cloud@project.iam.gserviceaccount.com"}
 	cfg.JWTSecret = ""
 	cfg.StorageDriver = "r2"
 	cfg.R2 = config.R2Config{Bucket: "test", AccessKeyID: "test", SecretAccessKey: "test", Endpoint: "https://storage.example.invalid"}

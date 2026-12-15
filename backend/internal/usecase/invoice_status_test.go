@@ -275,6 +275,8 @@ func TestSiatEstadoToDomain(t *testing.T) {
 		{906, domain.InvoiceRejected, true},
 		{909, domain.InvoiceRejected, true},
 		{905, domain.InvoiceCancelled, true},
+		{690, domain.InvoiceAccepted, true},
+		{691, domain.InvoiceCancelled, true},
 		{0, "", false},
 		{999, "", false},
 	}

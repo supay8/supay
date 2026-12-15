@@ -10,10 +10,13 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	deliveryHttp "github.com/brandsrx/supay/internal/delivery/http"
 	"github.com/brandsrx/supay/internal/domain"
+	"github.com/brandsrx/supay/internal/ports"
 	"github.com/brandsrx/supay/internal/usecase"
 	"github.com/go-chi/chi/v5"
 	"gorm.io/gorm"
@@ -60,9 +63,20 @@ func newHandler(siatUC siatService, pdfService pdfGenerator) *handler {
 }
 
 type siatCuisResponse struct {
-	Success       bool   `json:"success"`
-	Cuis          string `json:"cuis"`
-	FechaVigencia string `json:"fechaVigencia"`
+	Success       bool                  `json:"success"`
+	Cuis          string                `json:"cuis"`
+	FechaVigencia string                `json:"fechaVigencia"`
+	Mensajes      []ports.FiscalMessage `json:"mensajes,omitempty"`
+}
+
+type siatCufdResponse struct {
+	Success       bool                  `json:"success"`
+	Cufd          string                `json:"cufd"`
+	FechaVigencia string                `json:"fechaVigencia"`
+	CodigoControl string                `json:"codigoControl"`
+	Direccion     string                `json:"direccion,omitempty"`
+	CodigoQR      *string               `json:"codigoQr,omitempty"`
+	Mensajes      []ports.FiscalMessage `json:"mensajes,omitempty"`
 }
 
 func (h *handler) solicitarCUIS(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +96,8 @@ func (h *handler) solicitarCUIS(w http.ResponseWriter, r *http.Request) {
 	deliveryHttp.WriteJSON(w, http.StatusOK, siatCuisResponse{
 		Success:       res.Success,
 		Cuis:          res.Data.Codigo,
-		FechaVigencia: res.Data.FechaVigencia.String(),
+		FechaVigencia: res.Data.FechaVigencia.Format(time.RFC3339),
+		Mensajes:      res.Data.Mensajes,
 	})
 }
 
@@ -99,13 +114,14 @@ func (h *handler) solicitarCUFD(w http.ResponseWriter, r *http.Request) {
 		deliveryHttp.RespondError(w, err)
 		return
 	}
-	deliveryHttp.WriteJSON(w, http.StatusOK, map[string]any{
-		"success": res.Response.Transaccion,
-		"data": map[string]any{
-			"cufd":           res.Response.Codigo,
-			"fecha_vigencia": res.Response.FechaVigencia.Format("2006-01-02 15:04:05"),
-			"codigo_control": res.Response.CodigoControl,
-		},
+	deliveryHttp.WriteJSON(w, http.StatusOK, siatCufdResponse{
+		Success:       res.Response.Transaccion,
+		Cufd:          res.Response.Codigo,
+		FechaVigencia: res.Response.FechaVigencia.Format(time.RFC3339),
+		CodigoControl: res.Response.CodigoControl,
+		Direccion:     res.Response.Direccion,
+		CodigoQR:      res.Response.CodigoQR,
+		Mensajes:      res.Response.Mensajes,
 	})
 }
 
@@ -137,10 +153,7 @@ func (h *handler) registrarEventoSignificativo(w http.ResponseWriter, r *http.Re
 		deliveryHttp.RespondError(w, err)
 		return
 	}
-	deliveryHttp.WriteJSON(w, http.StatusOK, map[string]any{
-		"success":          true,
-		"codigo_recepcion": res.Response.CodigoRecepcion,
-	})
+	deliveryHttp.WriteJSON(w, http.StatusOK, res)
 }
 
 func (h *handler) enviarPaquete(w http.ResponseWriter, r *http.Request) {
@@ -155,6 +168,7 @@ func (h *handler) enviarPaquete(w http.ResponseWriter, r *http.Request) {
 
 	res, err := h.siatUC.EnviarPaquete(r.Context(), companyID, chi.URLParam(r, "posId"), usecase.PaqueteInput{FacturaIDs: body.InvoiceIDs})
 	if err != nil {
+		log.Println(err)
 		deliveryHttp.RespondError(w, err)
 		return
 	}
@@ -296,6 +310,8 @@ func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
 		deliveryHttp.RespondError(w, err)
 		return
 	}
+	res.RequestID = w.Header().Get("X-Request-ID")
+	describeSyncFailures(w, res.Errors)
 	deliveryHttp.WriteJSON(w, http.StatusOK, res)
 }
 
@@ -317,11 +333,25 @@ func (h *handler) sincronizar(w http.ResponseWriter, r *http.Request) {
 		slog.Error("error en sincronización de catálogos", "error", err)
 	}
 	resumen := h.siatUC.BuildSincronizacionResumen(companyID, posID, res)
+	resumen.RequestID = w.Header().Get("X-Request-ID")
+	describeSyncFailures(w, resumen.Errors)
 	status := http.StatusOK
 	if !resumen.Success && err != nil {
-		status = http.StatusForbidden
+		status = http.StatusBadGateway
 	}
 	deliveryHttp.WriteJSON(w, status, resumen)
+}
+
+type siatSinProductResponse struct {
+	ID                string    `json:"id"`
+	CompanyID         string    `json:"companyId"`
+	CodigoProductoSin int64     `json:"codigoProductoSin"`
+	CodigoActividad   string    `json:"codigoActividad"`
+	Descripcion       string    `json:"descripcion"`
+	Active            bool      `json:"active"`
+	SyncedAt          time.Time `json:"syncedAt"`
+	CreatedAt         time.Time `json:"createdAt"`
+	UpdatedAt         time.Time `json:"updatedAt"`
 }
 
 func (h *handler) listSinProducts(w http.ResponseWriter, r *http.Request) {
@@ -336,7 +366,21 @@ func (h *handler) listSinProducts(w http.ResponseWriter, r *http.Request) {
 		deliveryHttp.RespondError(w, err)
 		return
 	}
-	deliveryHttp.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "limit": limit, "offset": offset, "total": total})
+	out := make([]siatSinProductResponse, 0, len(items))
+	for _, item := range items {
+		out = append(out, siatSinProductResponse{
+			ID:                item.ID,
+			CompanyID:         item.CompanyID,
+			CodigoProductoSin: item.CodigoProductoSin,
+			CodigoActividad:   strconv.FormatInt(item.CodigoActividad, 10),
+			Descripcion:       item.Descripcion,
+			Active:            item.Active,
+			SyncedAt:          item.SyncedAt,
+			CreatedAt:         item.CreatedAt,
+			UpdatedAt:         item.UpdatedAt,
+		})
+	}
+	deliveryHttp.WriteJSON(w, http.StatusOK, map[string]any{"items": out, "limit": limit, "offset": offset, "total": total})
 }
 
 func (h *handler) listActivitesDocumentSectors(w http.ResponseWriter, r *http.Request) {
@@ -489,4 +533,18 @@ func (h *handler) downloadPDF(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"factura-%s.pdf\"", invoiceID))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
+}
+
+func describeSyncFailures(w http.ResponseWriter, failures []usecase.SincronizacionOpError) {
+	for i := range failures {
+		failure := &failures[i]
+		cause := failure.Cause
+		if cause == nil {
+			cause = domain.NewConflictError(failure.Error)
+		}
+		problem := deliveryHttp.DescribeError(w, cause)
+		problem.Operation = failure.Operation
+		failure.Error = problem.Message
+		failure.Problem = problem
+	}
 }

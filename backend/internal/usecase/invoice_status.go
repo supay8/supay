@@ -230,11 +230,17 @@ func (uc *InvoiceUsecase) validateMotivoAnulacion(companyID string, codigoMotivo
 // siatEstadoToDomain mapea el CodigoEstado de una respuesta de verificación del
 // SIAT al estado de dominio local, según el catálogo mensajesServicios:
 // 902 RECEPCION RECHAZADA, 904 RECEPCION OBSERVADA, 905 ANULACION CONFIRMADA,
-// 907 REVERSION DE ANULACION CONFIRMADA, 908 RECEPCION VALIDADA.
+// 907 REVERSION DE ANULACION CONFIRMADA, 908 RECEPCION VALIDADA; y los
+// estados de verificacionEstadoFactura 690 VALIDA y 691 ANULADA.
 func siatEstadoToDomain(codigoEstado int) (domain.InvoiceStatus, bool) {
 	switch codigoEstado {
-	case 908, 907:
+	// verificacionEstadoFactura responde 690 (factura válida) y 691 (factura
+	// anulada), códigos distintos a los de recepción/anulación (9xx); se
+	// observaron así en el piloto tras emitir, anular y revertir.
+	case 908, 907, 690:
 		return domain.InvoiceAccepted, true
+	case 691:
+		return domain.InvoiceCancelled, true
 	case 904:
 		return domain.InvoiceObserved, true
 	case 902, 906, 909:

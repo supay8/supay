@@ -29,22 +29,28 @@ func run() (err error) {
 
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
+	shutdownCtx, cancelShutdown := app.NewShutdownContext(ctx, cfg.ShutdownTimeout())
+	defer cancelShutdown()
 	application, err := app.NewApp(cfg)
 	if err != nil {
 		return fmt.Errorf("inicializar aplicación: %w", err)
 	}
 	defer func() { err = errors.Join(err, application.Close()) }()
 
+	// Web-only installs also maintain prerequisites. On-demand preparation
+	// still works if the scheduler is disabled or the process was asleep.
+	if cfg.RunMode.RunsAPI() || cfg.RunMode.RunsWorker() {
+		stopMaintenance := app.StartMaintenanceScheduler(ctx, application.MaintenanceService(), cfg.Maintenance)
+		defer stopMaintenance()
+	}
 	if cfg.RunMode.RunsWorker() {
 		stopContingency := app.StartContingencyRecovery(ctx, application.ContingencyRecovery())
 		defer stopContingency()
-		stopMaintenance := app.StartMaintenanceScheduler(ctx, application.MaintenanceService(), cfg.Maintenance)
-		defer stopMaintenance()
 		stopReaper := app.StartStaleEmissionReaper(ctx, application.InvoiceRepo())
 		defer stopReaper()
 
 		queue := application.EmissionQueue()
-		stopQueue, err := app.StartEmissionQueue(ctx, queue, cfg.Queue.Enabled, cfg.Queue.SoftStopTimeout)
+		stopQueue, err := app.StartEmissionQueueWithShutdown(ctx, queue, cfg.Queue.Enabled, cfg.Queue.SoftStopTimeout, shutdownCtx)
 		if err != nil {
 			return fmt.Errorf("iniciar cola de emisión: %w", err)
 		}
@@ -53,9 +59,7 @@ func run() (err error) {
 				log.Printf("cola de emisión: apagado incompleto: %v", err)
 			}
 		}
-		// El servidor HTTP puede tardar más que la ventana de Cloud Run en
-		// drenar. Iniciar el soft-stop de River apenas llega SIGTERM garantiza
-		// que la cola dispone de sus 10 segundos completos en paralelo.
+		// HTTP and River drain concurrently within the same shutdown budget.
 		go func() {
 			<-ctx.Done()
 			stopQueueLogged()
@@ -70,7 +74,7 @@ func run() (err error) {
 	}
 
 	log.Printf("Servidor escuchando en el puerto :%s (RUN_MODE=%s)", cfg.Port, cfg.RunMode)
-	if err := app.RunServerContext(ctx, application.Server()); err != nil {
+	if err := app.RunServerWithShutdownContext(ctx, application.Server(), shutdownCtx); err != nil {
 		return fmt.Errorf("iniciar servidor: %w", err)
 	}
 	return nil

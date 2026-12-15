@@ -9,3 +9,6 @@ firma_digital/
 /output/
 /storage/
 tmp/
+
+# Local Cloud Run release checks
+deploy/cloudrun/__pycache__/

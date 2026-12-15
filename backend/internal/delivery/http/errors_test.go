@@ -13,6 +13,7 @@ import (
 	"github.com/brandsrx/supay/internal/models"
 	"github.com/brandsrx/supay/internal/ports"
 	"github.com/brandsrx/supay/internal/usecase"
+	goSiat "github.com/supay8/go-siat"
 	"gorm.io/gorm"
 )
 
@@ -255,6 +256,39 @@ func TestTenantMiddlewareEnvelope(t *testing.T) {
 		handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status=%d", rec.Code)
+		}
+	})
+}
+
+func TestSINTokenFaultHasTargetedNonRetryableDiagnostic(t *testing.T) {
+	err := &domain.OperationError{Cause: goSiat.NewAuthError("API KEY NO VALIDO"), Reason: "SIAT_AUTH_REJECTED", Operation: "tipoMoneda", Field: "tokenDelegado", Message: "El SIAT rechazó el token delegado: API KEY NO VALIDO.", Action: "Actualice el token delegado de la empresa."}
+	status, body := classifyError(err)
+	body = enrichError(status, body)
+	if status != http.StatusBadGateway || body.Code != CodeSiatUnavailable || body.Reason != "SIAT_AUTH_REJECTED" || body.Retryable || body.Field != "tokenDelegado" || body.Operation != "tipoMoneda" || !strings.Contains(body.Message, "API KEY NO VALIDO") {
+		t.Fatalf("incorrect upstream authentication diagnostic: status=%d body=%+v", status, body)
+	}
+	encoded, _ := json.Marshal(body)
+	if strings.Contains(string(encoded), "contingencia") || strings.Contains(string(encoded), "X-API-Key") || strings.Contains(string(encoded), "Bearer") {
+		t.Fatalf("SIN authentication was confused with contingency or application authentication: %s", encoded)
+	}
+}
+
+func TestSiatRejectionExposesSIATReason(t *testing.T) {
+	t.Run("token rechazado en CUIS", func(t *testing.T) {
+		siatErr := goSiat.NewAuthError("el SIAT rechazó las credenciales: API KEY NO VALIDO")
+		siatErr.Details = map[string]any{"faultstring": "API KEY NO VALIDO"}
+		status, body := classifyError(fmt.Errorf("siat cuis: %w", siatErr))
+		body = enrichError(status, body)
+		if status != http.StatusBadGateway || body.Reason != "SIAT_AUTH_REJECTED" || body.Field != "tokenDelegado" || body.Retryable || !strings.Contains(body.Message, "API KEY NO VALIDO") {
+			t.Fatalf("status=%d body=%+v", status, body)
+		}
+	})
+	t.Run("mensajes del SIAT llegan como detalles", func(t *testing.T) {
+		siatErr := goSiat.NewSiatError(904, "[904] CUIS INVALIDO")
+		siatErr.Mensajes = []goSiat.MensajeServicio{{Codigo: 904, Descripcion: "CUIS INVALIDO"}}
+		status, body := classifyError(fmt.Errorf("siat cufd: %w", siatErr))
+		if status != http.StatusBadGateway || body.Code != CodeSiatRejected || len(body.Details) != 1 || body.Details[0].Code != 904 || !strings.Contains(body.Message, "904") {
+			t.Fatalf("status=%d body=%+v", status, body)
 		}
 	})
 }

@@ -110,6 +110,9 @@ func (uc *AuthUsecase) CreateCompany(userID string, req RegisterCompanyRequest) 
 	if _, err := uc.Me(userID); err != nil {
 		return nil, err
 	}
+	if req.Sandbox {
+		return nil, domain.NewBadRequestError("el sandbox es personal; use POST /auth/sandbox")
+	}
 	company, err := uc.companies.prepareRegistration(req)
 	if err != nil {
 		return nil, err

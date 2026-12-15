@@ -27,6 +27,7 @@ type SiatUsecase struct {
 	catalogRepo        ports.CatalogRepository
 	sinProductRepo     ports.SinProductRepository
 	syncStateRepo      ports.CatalogSyncStateRepository
+	certificateRepo    ports.CertificateRepository
 	contingencyRepo    ports.ContingencyEventRepository
 	sentPackageRepo    ports.SentPackageRepository
 	actividadRepo      ports.SiatActividadRepository
@@ -43,6 +44,10 @@ type SiatUsecase struct {
 }
 
 func (uc *SiatUsecase) SetFileService(files *InvoiceFileService) { uc.fileService = files }
+
+func (uc *SiatUsecase) SetCertificateRepository(repo ports.CertificateRepository) {
+	uc.certificateRepo = repo
+}
 
 func (uc *SiatUsecase) SetEmailDispatcher(dispatcher ports.InvoiceEmailTaskDispatcher) {
 	uc.emailDispatcher = dispatcher
@@ -112,7 +117,7 @@ func (uc *SiatUsecase) resolveService(ctx context.Context, companyID string) (po
 	if uc.siatProvider != nil && companyID != "" {
 		if svc, err := uc.siatProvider.GetForCompany(ctx, companyID); err == nil {
 			return svc, nil
-		} else if uc.siatService == nil {
+		} else {
 			return nil, err
 		}
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"mime"
 	"net/http"
 	"strconv"
@@ -24,6 +23,7 @@ import (
 // usecase. El handler depende de la interfaz para facilitar tests con mocks.
 type invoiceService interface {
 	Create(ctx context.Context, req usecase.CreateInvoiceRequest) (*domain.Invoice, error)
+	CreateSimplified(ctx context.Context, req usecase.MinimalInvoiceRequest) (*domain.Invoice, error)
 	EmitSimplified(ctx context.Context, req usecase.MinimalInvoiceRequest) (*domain.Invoice, error)
 	GetByID(ctx context.Context, id string) (*domain.Invoice, error)
 	ListInvoices(filter domain.InvoiceListFilter) ([]*domain.Invoice, int64, error)
@@ -50,6 +50,34 @@ func decodeMinimalInvoice(r *http.Request) (usecase.MinimalInvoiceRequest, error
 	return req, nil
 }
 
+// createV1 persists a draft without submitting the invoice to the SIN.
+func (h *handler) createV1(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := deliveryHttp.RequireTenant(w, r)
+	if !ok {
+		return
+	}
+	req, err := decodeMinimalInvoice(r)
+	if err != nil {
+		deliveryHttp.RespondValidation(w, "payload JSON inválido: "+err.Error())
+		return
+	}
+	inv, err := h.uc.CreateSimplified(r.Context(), req)
+	if err != nil {
+		if inv != nil && inv.ID != "" {
+			w.Header().Set("Location", "/v1/invoices/"+inv.ID)
+			deliveryHttp.RespondErrorWithInvoiceID(w, err, inv.ID)
+		} else {
+			deliveryHttp.RespondError(w, err)
+		}
+		return
+	}
+	if !h.respondIfOwned(w, inv, tenantID) {
+		return
+	}
+	w.Header().Set("Location", "/v1/invoices/"+inv.ID)
+	deliveryHttp.WriteJSON(w, http.StatusCreated, toInvoiceDTO(inv, parseIncludes(r.URL.Query().Get("include"))))
+}
+
 func (h *handler) emitV1(w http.ResponseWriter, r *http.Request) {
 	if _, ok := deliveryHttp.RequireTenant(w, r); !ok {
 		return
@@ -61,8 +89,6 @@ func (h *handler) emitV1(w http.ResponseWriter, r *http.Request) {
 	}
 	inv, err := h.uc.EmitSimplified(r.Context(), req)
 	if err != nil {
-		log.Println("---------")
-		log.Println(err)
 		if inv != nil && inv.ID != "" {
 			w.Header().Set("Location", "/v1/invoices/"+inv.ID)
 			deliveryHttp.RespondErrorWithInvoiceID(w, err, inv.ID)
@@ -154,7 +180,7 @@ func (h *handler) attachRequestedXML(ctx context.Context, inv *domain.Invoice, i
 	return nil
 }
 
-// list expone GET /invoices: listado paginado por punto de venta con filtros
+// list expone GET /invoices: listado paginado del tenant con POS y filtros
 // opcionales de estado y rango de emisión. Nunca devuelve xml/archivo; para
 // el XML usá GET /invoices/{id}.
 func (h *handler) list(w http.ResponseWriter, r *http.Request) {
@@ -164,16 +190,20 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	pointOfSaleID := query.Get("posId")
-	if pointOfSaleID == "" {
-		deliveryHttp.RespondValidation(w, "posId es obligatorio")
-		return
+	filter := domain.InvoiceListFilter{TenantID: tenantID, PointOfSaleID: pointOfSaleID, Limit: usecase.InvoiceListDefaultLimit, Query: query.Get("q")}
+	var statuses []domain.InvoiceStatus
+	for _, raw := range query["status"] {
+		if raw == "" {
+			continue
+		}
+		for _, value := range strings.Split(raw, ",") {
+			statuses = append(statuses, domain.InvoiceStatus(strings.TrimSpace(value)))
+		}
 	}
-
-	filter := domain.InvoiceListFilter{TenantID: tenantID, PointOfSaleID: pointOfSaleID}
-
-	if status := query.Get("status"); status != "" {
-		st := domain.InvoiceStatus(strings.TrimSpace(status))
-		filter.Status = &st
+	if len(statuses) == 1 {
+		filter.Status = &statuses[0]
+	} else {
+		filter.Statuses = statuses
 	}
 	if from := query.Get("from"); from != "" {
 		t, err := time.Parse(time.RFC3339, from)
@@ -196,6 +226,9 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		if err != nil || limit < 1 {
 			deliveryHttp.RespondValidation(w, "limit debe ser un entero mayor a cero")
 			return
+		}
+		if limit > usecase.InvoiceListMaxLimit {
+			limit = usecase.InvoiceListMaxLimit
 		}
 		filter.Limit = limit
 	}
@@ -416,7 +449,8 @@ func (h *handler) sectores(w http.ResponseWriter, r *http.Request) {
 		dto := sectorDTO{
 			Codigo:             p.Codigo,
 			Nombre:             p.Nombre,
-			Estado:             estadoSectorBeta(p.Soportado),
+			Estado:             estadoSectorMVP(p),
+			Experimental:       p.Experimental,
 			TipoDocumento:      p.TipoDocumentoResuelto(0),
 			Operacion:          p.Operacion.String(),
 			Fachada:            p.Facade.String(),

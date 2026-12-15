@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"errors"
 	"strings"
 
 	"github.com/brandsrx/supay/internal/domain"
@@ -54,32 +53,26 @@ func (r *PostgresAuthRepository) GetUserByID(id string) (*domain.User, error) {
 
 func (r *PostgresAuthRepository) HasCompanyAccess(userID, companyID string) (bool, error) {
 	var count int64
-	err := r.db.Table("user_tenants AS ut").
-		Joins("JOIN users AS u ON u.id = ut.user_id AND u.is_active = true").
-		Joins("JOIN tenants AS t ON t.id = ut.tenant_id AND t.is_active = true AND t.auth_organization_id IS NULL").
-		Where("ut.user_id = ? AND ut.tenant_id = ?", userID, companyID).
-		Count(&count).Error
+	err := r.db.Table("tenant_memberships").Where("provider = 'jwt' AND user_id = ? AND tenant_id = ?", userID, companyID).Count(&count).Error
 	return count > 0, repositoryError(err)
 }
 
 func (r *PostgresAuthRepository) ListCompanies(userID string) ([]domain.UserCompany, error) {
-	var memberships []models.UserTenant
-	if err := r.db.Model(&models.UserTenant{}).
-		Joins("JOIN tenants AS t ON t.id = user_tenants.tenant_id AND t.is_active = true AND t.auth_organization_id IS NULL").
-		Where("user_id = ?", userID).Order("user_tenants.created_at ASC").Find(&memberships).Error; err != nil {
+	var rows []struct {
+		TenantID string
+		Role     string
+	}
+	if err := r.db.Table("tenant_memberships").Where("provider = 'jwt' AND user_id = ?", userID).Order("tenant_id").Find(&rows).Error; err != nil {
 		return nil, repositoryError(err)
 	}
-	result := make([]domain.UserCompany, 0, len(memberships))
-	companyRepo := &PostgresCompanyRepository{db: r.db}
-	for _, membership := range memberships {
-		company, err := companyRepo.GetByID(membership.TenantID)
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			continue
-		}
+	result := make([]domain.UserCompany, 0, len(rows))
+	repo := &PostgresCompanyRepository{db: r.db}
+	for _, row := range rows {
+		company, err := repo.GetByID(row.TenantID)
 		if err != nil {
-			return nil, repositoryError(err)
+			return nil, err
 		}
-		result = append(result, domain.UserCompany{Company: company, Role: membership.Role})
+		result = append(result, domain.UserCompany{Company: company, Role: row.Role})
 	}
 	return result, nil
 }

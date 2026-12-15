@@ -31,7 +31,15 @@ const THEME_OPTIONS = [
   { value: "system", label: "Sistema", icon: Monitor },
 ] as const
 
-export function SidebarUserMenu() {
+export function SidebarUserMenu({
+  compact = false,
+  showName = false,
+  align,
+}: {
+  compact?: boolean
+  showName?: boolean
+  align?: "start" | "end"
+}) {
   const navigate = useNavigate()
   const { theme, setTheme } = useTheme()
   const { user, activeCompany, logout } = useAuth()
@@ -66,31 +74,48 @@ export function SidebarUserMenu() {
         render={
           <button
             type="button"
-            className="flex w-full items-center justify-between gap-2 overflow-hidden rounded-md p-2 text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+            className={
+              compact
+                ? showName
+                  ? "flex h-9 min-w-0 shrink-0 items-center gap-2 rounded-md px-1.5 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+                  : "flex size-8 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                : "flex w-full items-center justify-between gap-2 overflow-hidden rounded-md p-2 text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+            }
             aria-label="Menú de usuario"
           />
         }
       >
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-xs font-semibold text-primary">
+          <div
+            className={`flex h-8 w-8 shrink-0 items-center justify-center ${compact ? "rounded-full" : "rounded-md"} bg-primary/10 text-xs font-semibold text-primary`}
+          >
             {avatarInitials}
           </div>
-          <div className="flex min-w-0 flex-col">
-            <span className="truncate text-sm leading-tight font-medium text-foreground">
-              {name}
-            </span>
-            <span className="truncate text-xs text-muted-foreground">
-              {email || roleLabel}
-            </span>
-          </div>
+          {!compact && (
+            <div className="flex min-w-0 flex-col">
+              <span className="truncate text-sm leading-tight font-medium text-foreground">
+                {name}
+              </span>
+              <span className="truncate text-xs text-muted-foreground">
+                {email || roleLabel}
+              </span>
+            </div>
+          )}
         </div>
-        <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground/50" />
+        {compact && showName && (
+          <span className="hidden max-w-32 truncate text-[13px] font-medium sm:inline">
+            {name}
+          </span>
+        )}
+        {(!compact || showName) && (
+          <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground/50" />
+        )}
       </DropdownMenuTrigger>
 
       {/* Se usa el ancho del trigger para que el menú encaje perfecto en el sidebar */}
       <DropdownMenuContent
-        side="top"
-        align="start"
+        side={compact ? "bottom" : "top"}
+        align={align ?? (compact ? "end" : "start")}
         className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-56 rounded-lg"
       >
         {/* Encabezado del Dropdown (Patrón Vercel / Linear) */}
@@ -114,7 +139,7 @@ export function SidebarUserMenu() {
 
         <DropdownMenuGroup>
           <DropdownMenuItem
-            onClick={() => navigate("/account")}
+            onClick={() => navigate("/account/profile")}
             className="cursor-pointer"
           >
             <User className="mr-2 h-4 w-4 text-muted-foreground" />

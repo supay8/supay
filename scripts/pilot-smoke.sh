@@ -17,14 +17,18 @@ api_url=${API_URL%/}
 api_key=${SMOKE_API_KEY:-}
 
 if [ -z "$api_key" ]; then
-  : "${BACKEND_SECRET:?SMOKE_API_KEY or BACKEND_SECRET is required}"
+  : "${PROVISIONING_ID_TOKEN:?SMOKE_API_KEY or a Google PROVISIONING_ID_TOKEN is required}"
   : "${SMOKE_BOOTSTRAP_JSON:?SMOKE_BOOTSTRAP_JSON is required when bootstrapping a company}"
   bootstrap_response=$(curl --fail --silent --show-error \
-    -X POST "$api_url/internal/companies" \
-    -H "X-Backend-Token: $BACKEND_SECRET" \
+    -X POST "$api_url/v1/internal/companies" \
+    -H "Authorization: Bearer $PROVISIONING_ID_TOKEN" \
     -H 'Content-Type: application/json' \
     --data "$SMOKE_BOOTSTRAP_JSON")
-  api_key=$(printf '%s' "$bootstrap_response" | jq -er '.api_key')
+  api_key=$(printf '%s' "$bootstrap_response" | jq -r '.apiKey // empty')
+  if [ -z "$api_key" ]; then
+    printf 'Company already provisioned; create/select an API key with an authorized member and set SMOKE_API_KEY.\n' >&2
+    exit 1
+  fi
   printf 'Bootstrap created company %s; store the returned API key securely.\n' \
     "$(printf '%s' "$bootstrap_response" | jq -r '.company.id // .company_id // "(unknown)"')"
 fi

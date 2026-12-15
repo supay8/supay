@@ -1,6 +1,11 @@
 import * as React from "react"
-import { Navigate, Route, Routes, Outlet } from "react-router-dom"
+import { Navigate, Route, Routes, Outlet, useLocation } from "react-router-dom"
 import { SettingsLayout } from "./components/layout/settings-layout"
+import { AccountShell } from "./components/layout/account-shell"
+import {
+  AccountActivityPage,
+  AccountNotificationsPage,
+} from "./pages/account-overview-pages"
 import { AppShell } from "./components/layout/app-shell"
 import { PlaceholderPage } from "./pages/placeholder-page"
 import { Button } from "./components/ui/button"
@@ -17,13 +22,14 @@ export interface DashboardRoute {
 const InvoicesPage = React.lazy(() =>
   import("./pages/invoices-page").then((m) => ({ default: m.InvoicesPage }))
 )
-const DashboardHomePage = React.lazy(() =>
-  import("./pages/dashboard-home-page").then((m) => ({
-    default: m.DashboardHomePage,
-  }))
+const SandboxPage = React.lazy(() =>
+  import("./pages/sandbox-page").then((m) => ({ default: m.SandboxPage }))
 )
 const SetupPage = React.lazy(() =>
   import("./pages/setup-page").then((m) => ({ default: m.SetupPage }))
+)
+const NewCompanyPage = React.lazy(() =>
+  import("./pages/setup-page").then((m) => ({ default: m.NewCompanyPage }))
 )
 const CompanyPage = React.lazy(() =>
   import("./pages/company-page").then((m) => ({ default: m.CompanyPage }))
@@ -64,9 +70,6 @@ const ContingenciaPage = React.lazy(() =>
 const LotesPage = React.lazy(() =>
   import("./pages/operation-pages").then((m) => ({ default: m.LotesPage }))
 )
-const ComprasPage = React.lazy(() =>
-  import("./pages/operation-pages").then((m) => ({ default: m.ComprasPage }))
-)
 const SignupPage = React.lazy(() =>
   import("./pages/signup-page").then((m) => ({ default: m.SignupPage }))
 )
@@ -90,6 +93,12 @@ const CertificatePage = React.lazy(() =>
 const AccountPage = React.lazy(() =>
   import("./pages/account-page").then((m) => ({ default: m.AccountPage }))
 )
+
+/** Preserve bookmarks, request filters and SDK-resource links after the merge. */
+function LegacyActivityRedirect() {
+  const { search, hash } = useLocation()
+  return <Navigate to={`/dashboard${search}${hash}`} replace />
+}
 
 function RouteLoader() {
   return (
@@ -127,6 +136,22 @@ function CompanyGate({ children }: { children: React.ReactNode }) {
   // Ya no hace falta evaluar isLoading si ProtectedRoute ya lo hizo, pero es más seguro dejarlo.
   if (isLoading || companiesLoading) return <RouteLoader />
   if (!hasCompany) return <Navigate to="/companies" replace />
+  return <>{children}</>
+}
+
+/** En el sandbox, las pantallas de credenciales reales del SIN llevan a /sandbox. */
+function RealCompanyOnly({ children }: { children: React.ReactNode }) {
+  const { activeCompany } = useAuth()
+  if (activeCompany?.company.sandbox) return <Navigate to="/sandbox" replace />
+  return <>{children}</>
+}
+
+function SandboxGate({ children }: { children: React.ReactNode }) {
+  const { activeCompany, companiesLoading, isLoading } = useAuth()
+  if (isLoading || companiesLoading) return <RouteLoader />
+  if (!activeCompany?.company.sandbox) {
+    return <Navigate to="/companies" replace />
+  }
   return <>{children}</>
 }
 
@@ -175,16 +200,58 @@ export function DashboardRoutes({
         />
       </Route>
 
-      {/* Selector de Compañías (Protegida, sin AppShell aún) */}
-      <Route element={<SuspenseLayout />}>
-        <Route
-          path="/companies"
-          element={
-            <ProtectedRoute>
-              <CompaniesPage />
-            </ProtectedRoute>
-          }
-        />
+      <Route
+        element={
+          <ProtectedRoute>
+            <AccountShell />
+          </ProtectedRoute>
+        }
+      >
+        <Route element={<SuspenseLayout />}>
+          <Route path="/" element={<Navigate to="/companies" replace />} />
+          <Route path="/companies" element={<CompaniesPage />} />
+          <Route path="/companies/new" element={<NewCompanyPage />} />
+          <Route
+            path="/account"
+            element={<Navigate to="/account/profile" replace />}
+          />
+          <Route
+            path="/account/profile"
+            element={<AccountPage section="profile" />}
+          />
+          <Route
+            path="/account/settings"
+            element={<AccountPage section="settings" />}
+          />
+          <Route
+            path="/account/security"
+            element={<AccountPage section="security" />}
+          />
+          <Route path="/account/activity" element={<AccountActivityPage />} />
+          <Route
+            path="/account/notifications"
+            element={<AccountNotificationsPage />}
+          />
+        </Route>
+      </Route>
+
+      <Route
+        element={
+          <ProtectedRoute>
+            <AppShell />
+          </ProtectedRoute>
+        }
+      >
+        <Route element={<SuspenseLayout />}>
+          <Route
+            path="/sandbox"
+            element={
+              <SandboxGate>
+                <SandboxPage />
+              </SandboxGate>
+            }
+          />
+        </Route>
       </Route>
 
       {/* Rutas del Dashboard Principal (Protegidas, con AppShell y CompanyGate) */}
@@ -201,11 +268,9 @@ export function DashboardRoutes({
             Esto hace que la barra lateral (AppShell) cargue de inmediato 
             y solo muestre el spinner en el contenido principal. */}
         <Route element={<SuspenseLayout />}>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard" element={<DashboardHomePage />} />
-          <Route path="/api" element={<APIPage />} />
+          <Route path="/dashboard" element={<APIPage />} />
+          <Route path="/api" element={<LegacyActivityRedirect />} />
           <Route path="/setup" element={<SetupPage />} />
-          <Route path="/account" element={<AccountPage />} />
           <Route path="/invoices" element={<InvoicesPage />} />
           <Route
             path="/invoices/new"
@@ -216,21 +281,21 @@ export function DashboardRoutes({
             <Route path="/company" element={<CompanyPage />} />
             <Route
               path="/company/fiscal"
-              element={<CompanyPreferencesPage section="siat" />}
+              element={<RealCompanyOnly><CompanyPreferencesPage section="siat" /></RealCompanyOnly>}
             />
             <Route
               path="/company/integration"
-              element={<CompanyPreferencesPage section="integration" />}
+              element={<RealCompanyOnly><CompanyPreferencesPage section="integration" /></RealCompanyOnly>}
             />
             <Route path="/company/api-keys" element={<ApiKeysPage />} />
-            <Route path="/company/certificates" element={<CertificatePage />} />
+            <Route path="/company/certificates" element={<RealCompanyOnly><CertificatePage /></RealCompanyOnly>} />
             <Route path="/company/branches" element={<BranchesPage />} />
             <Route
               path="/company/points-of-sale"
               element={<PointsOfSalePage />}
             />
             <Route path="/company/sectors" element={<SectorsPage />} />
-            <Route path="/company/siat" element={<SiatConnectionPage />} />
+            <Route path="/company/siat" element={<RealCompanyOnly><SiatConnectionPage /></RealCompanyOnly>} />
             <Route path="/products" element={<ProductsPage />} />
             <Route path="/catalogs" element={<CatalogsPage />} />
           </Route>
@@ -239,7 +304,6 @@ export function DashboardRoutes({
             element={<ContingenciaPage />}
           />
           <Route path="/operation/lotes" element={<LotesPage />} />
-          <Route path="/operation/compras" element={<ComprasPage />} />
 
           {/* Extra routes injected by host (Cloud) */}
           {extraRoutes.map((r) => (

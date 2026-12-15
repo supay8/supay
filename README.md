@@ -484,7 +484,7 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 node --test tests/paquetes_vi.test.mjs tests/paquetes_vi_validacion.test.mjs
 ```
 
-* El CI (`.github/workflows/ci.yml`) ejecuta en cada PR `go test -race`, `go vet` y `golangci-lint` para el backend, y typecheck, lint y build para el frontend, además de construir las imágenes de Docker Compose.
+* El CI (`.github/workflows/ci.yml`) ejecuta en cada PR `go test -race`, `go vet` y `golangci-lint` para el backend, y typecheck, lint, tests y build para el frontend, además de construir las imágenes de Docker Compose.
 * El adaptador SIAT tiene **sandbox** determinístico (`internal/adapters/siat/sandbox`) para CI sin credenciales reales.
 * Las suites live crean facturas reales en PILOTO y guardan `tests/artifacts/`; ese directorio está en `.gitignore` porque contiene identificadores fiscales.
 

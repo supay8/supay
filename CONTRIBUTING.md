@@ -41,7 +41,7 @@ golangci-lint run        # valida la dirección de dependencias entre capas
 Frontend (desde la raíz):
 
 ```bash
-pnpm typecheck && pnpm lint && pnpm build
+pnpm typecheck && pnpm lint && pnpm test && pnpm build
 ```
 
 El CI (`.github/workflows/ci.yml`) ejecuta lo mismo y construye las imágenes de Docker.

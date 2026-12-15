@@ -62,8 +62,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
-      # TODO: reactivar `pnpm test` cuando se actualicen los tests de UI
-      # (frontend/tests/dashboard-ux.test.mjs quedó desfasado tras el rediseño del panel).
+      - run: pnpm test
       - run: pnpm build
 
   docker:

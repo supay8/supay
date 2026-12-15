@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -103,7 +104,11 @@ func testCertificateUpdateReplacesP12StorageRef(t *testing.T, driver string) {
 	oldRef := cert.P12StorageRef
 	prefix := "memory://companies/company-1/cert/"
 	if driver == "local" {
-		prefix = filepath.Join(base, "companies", "company-1", "cert") + string(filepath.Separator)
+		// La ref local es una clave relativa a STORAGE_PATH, no una ruta del host.
+		prefix = "companies/company-1/cert/"
+		if _, err := os.Stat(filepath.Join(base, oldRef)); err != nil {
+			t.Fatalf("el archivo debe existir bajo STORAGE_PATH: %v", err)
+		}
 	}
 	if !strings.HasPrefix(oldRef, prefix) {
 		t.Fatalf("unexpected create path: %q", oldRef)

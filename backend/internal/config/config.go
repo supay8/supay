@@ -272,8 +272,7 @@ func Load() Config {
 	if rawStorageDriver != "" {
 		storageDriver = parseStorageDriver(rawStorageDriver)
 	}
-	// STORAGE_LOCAL_PATH es la ruta del storage local de archivos. Mantener
-	// STORAGE_PATH como fallback conserva compatibilidad con instalaciones viejas.
+	// STORAGE_PATH es la raíz del storage local: certificados .p12 cifrados, XML y PDF.
 	storagePath := strings.TrimSpace(os.Getenv("STORAGE_PATH"))
 	if storagePath == "" && strings.ToLower(storageDriver) == "local" {
 		storagePath = "./storage"

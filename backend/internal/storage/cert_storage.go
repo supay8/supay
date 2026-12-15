@@ -110,30 +110,39 @@ func (s *LocalCertStorage) Put(_ context.Context, key string, data []byte) (stri
 		_ = os.Remove(tmp)
 		return "", err
 	}
-	return path, nil
+	// La ref es la clave relativa a STORAGE_PATH, no una ruta absoluta: así el
+	// certificado sigue siendo localizable si el directorio cambia de ubicación
+	// (otro host, bind mount de Docker, etc.).
+	return filepath.ToSlash(filepath.Clean(strings.TrimPrefix(strings.TrimSpace(key), "/"))), nil
+}
+
+// candidates lista dónde puede estar un ref: clave relativa (actual), ruta
+// absoluta legada y, para refs legadas de otro host, su sufijo "companies/...".
+func (s *LocalCertStorage) candidates(ref string) []string {
+	ref = strings.TrimSpace(ref)
+	out := []string{s.fullPath(strings.TrimPrefix(ref, "r2://"))}
+	if filepath.IsAbs(ref) {
+		out = append(out, ref)
+		if i := strings.Index(ref, "/companies/"); i >= 0 {
+			out = append(out, s.fullPath(ref[i+1:]))
+		}
+	}
+	return out
 }
 
 func (s *LocalCertStorage) Get(_ context.Context, ref string) ([]byte, error) {
-	// ref puede ser key o path absoluto
-	candidates := []string{ref, s.fullPath(ref), s.fullPath(strings.TrimPrefix(ref, "r2://"))}
-	for _, p := range candidates {
+	for _, p := range s.candidates(ref) {
 		if data, err := os.ReadFile(p); err == nil {
 			return data, nil
 		}
 	}
-	// intentar leer ref tal cual si es path absoluto
-	if data, err := os.ReadFile(ref); err == nil {
-		return data, nil
-	}
-	return nil, fmt.Errorf("cert local storage: no encontrado %q", ref)
+	return nil, fmt.Errorf("%w: %q no existe bajo STORAGE_PATH (%s); suba el certificado de nuevo o revise que STORAGE_PATH apunte al volumen correcto", domain.ErrCertificateUnavailable, ref, s.basePath)
 }
 
 func (s *LocalCertStorage) Delete(_ context.Context, ref string) error {
-	candidates := []string{ref, s.fullPath(ref)}
-	for _, p := range candidates {
+	for _, p := range s.candidates(ref) {
 		_ = os.Remove(p)
 	}
-	_ = os.Remove(ref)
 	return nil
 }
 

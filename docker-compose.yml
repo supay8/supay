@@ -57,7 +57,10 @@ services:
       DEPLOYMENT_MODE: ${DEPLOYMENT_MODE:-selfhosted}
       RUN_MODE: both
       PORT: "8080"
-      STORAGE_LOCAL_PATH: /app/data/files
+      # Certificados .p12 cifrados, XML y PDF viven bajo STORAGE_PATH. Debe apuntar
+      # al bind mount ./storage; si backend/.env trae una ruta del host, dentro del
+      # contenedor no existe y la emisión falla.
+      STORAGE_PATH: /app/storage
       # Self-hosted usa una sola réplica y conserva la migración automática.
       # Para profile cloud establezca AUTO_MIGRATE=false y ejecute supay-migrate.
       AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
@@ -68,7 +71,6 @@ services:
         condition: service_healthy
     volumes:
       - ./storage:/app/storage
-      - filedata:/app/data/files
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/health"]
       interval: 10s
@@ -123,5 +125,4 @@ services:
 
 volumes:
   pgdata:
-  filedata:
   miniodata:

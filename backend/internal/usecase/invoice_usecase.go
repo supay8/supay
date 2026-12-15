@@ -35,7 +35,20 @@ type InvoiceUsecase struct {
 	fileService          *InvoiceFileService
 	emailDispatcher      ports.InvoiceEmailTaskDispatcher
 	allowCustomIssueDate bool
+	siatHealth           *SiatHealth
+	emissionTimeout      time.Duration
 }
+
+// SetContingencyPolicy configura cuánto puede esperar una venta al SIN antes
+// de pasar a contingencia y el detector de caídas compartido por la empresa.
+// emissionTimeout <= 0 deja la emisión con el timeout general del cliente SIAT.
+func (uc *InvoiceUsecase) SetContingencyPolicy(health *SiatHealth, emissionTimeout time.Duration) {
+	uc.siatHealth = health
+	uc.emissionTimeout = emissionTimeout
+}
+
+// SiatHealth expone el detector de caídas para que la recuperación lo cierre.
+func (uc *InvoiceUsecase) SiatHealth() *SiatHealth { return uc.siatHealth }
 
 func (uc *InvoiceUsecase) SetFiscalReadiness(r ports.FiscalReadiness) { uc.fiscalReadiness = r }
 
@@ -678,7 +691,10 @@ func (uc *InvoiceUsecase) Create(ctx context.Context, req CreateInvoiceRequest) 
 	return inv, nil
 }
 
-func (uc *InvoiceUsecase) ensureCatalogReadiness(companyID, pointOfSaleID string) error {
+// ensureCatalogReadiness exige los catálogos críticos sincronizados. Con
+// allowStale (SIN caído) basta con una sincronización exitosa previa: un
+// catálogo de hace más de 24h es mejor que no poder vender.
+func (uc *InvoiceUsecase) ensureCatalogReadiness(companyID, pointOfSaleID string, allowStale bool) error {
 	if uc.syncStateRepo == nil {
 		return nil
 	}
@@ -689,7 +705,9 @@ func (uc *InvoiceUsecase) ensureCatalogReadiness(companyID, pointOfSaleID string
 	ready := make(map[string]bool, len(states))
 	diagnostic := make(map[string]string, len(states))
 	for _, state := range states {
-		ready[state.Operation] = catalogStateUsable(state, time.Now(), catalogSyncMaxAge)
+		ready[state.Operation] = catalogStateUsable(state, time.Now(), catalogSyncMaxAge) ||
+			// FAILED conserva synced_at del último éxito: los datos locales siguen ahí.
+			(allowStale && (state.Status == "SUCCESS" || state.Status == "FAILED") && state.SyncedAt != nil)
 		switch {
 		case state.Status == "EMPTY":
 			diagnostic[state.Operation] = "la sincronización no obtuvo registros"
@@ -915,16 +933,31 @@ func (uc *InvoiceUsecase) resolveDocumentoSector(companyID, actividad string) (i
 }
 
 func (uc *InvoiceUsecase) prepareFiscalReadiness(ctx context.Context, companyID, posID string) error {
+	// En una caída del SIN la venta se arma con lo que el punto de venta ya
+	// tiene: no se espera al SIN y se aceptan catálogos locales con más de 24h.
+	outage := false
 	if uc.fiscalReadiness != nil {
 		active, err := uc.activeContingency(ctx, posID)
 		if err != nil {
 			return err
 		}
-		if active == nil {
-			if err := uc.fiscalReadiness.EnsureReady(ctx, companyID, posID); err != nil {
-				return err
+		degraded, _ := uc.siatHealth.Degraded(companyID)
+		outage = uc.contingencyRepo != nil && (active != nil || degraded)
+		if !outage {
+			prepCtx, cancel := uc.withEmissionTimeout(ctx)
+			done := uc.siatHealth.Begin(companyID)
+			err := uc.fiscalReadiness.EnsureReady(prepCtx, companyID, posID)
+			done()
+			cancel()
+			if err != nil {
+				if !isSIATOutage(err) || uc.contingencyRepo == nil {
+					return err
+				}
+				uc.siatHealth.Fail(companyID, "preparación fiscal: "+err.Error())
+				slog.Warn("preparación fiscal: SIN no disponible; la venta seguirá en contingencia", "tenant_id", companyID, "point_of_sale_id", posID, "error", err)
+				outage = true
 			}
 		}
 	}
-	return uc.ensureCatalogReadiness(companyID, posID)
+	return uc.ensureCatalogReadiness(companyID, posID, outage)
 }

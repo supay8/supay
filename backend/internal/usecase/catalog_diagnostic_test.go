@@ -80,7 +80,7 @@ func TestCatalogReadinessExplainsMissingFailedAndExpiredSync(t *testing.T) {
 			stub.states = []*domain.CatalogSyncState{tc.state}
 		}
 		uc.syncStateRepo = stub
-		err := uc.ensureCatalogReadiness("company", "pos")
+		err := uc.ensureCatalogReadiness("company", "pos", false)
 		var diagnostic *domain.OperationError
 		if !errors.As(err, &diagnostic) || diagnostic.Reason != "CATALOG_NOT_READY" || !strings.Contains(diagnostic.Message, tc.want) || diagnostic.Field != "catalogs.actividades" {
 			t.Fatalf("missing %s: %v", tc.want, err)

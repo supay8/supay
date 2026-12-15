@@ -87,7 +87,22 @@ func (uc *InvoiceUsecase) ProcessEmission(ctx context.Context, tenantID, id stri
 	if err != nil {
 		return nil, err
 	}
-	if active != nil && inv.Archivo == "" {
+	// fresh: no existe un intento online previo cuyo CUF pudiera estar en el SIN.
+	fresh := inv.Archivo == ""
+	// degraded: el SIN está caído o lento para esta empresa. La venta no lo
+	// espera: sale en contingencia con las credenciales locales vigentes.
+	degraded := false
+	if active == nil && fresh && uc.contingencyRepo != nil {
+		if down, reason := uc.siatHealth.Degraded(tenantID); down {
+			if err := uc.useLocalContingencyCredentials(inv); err == nil {
+				degraded = true
+				slog.Info("emisión: SIN degradado, venta directa a contingencia", "invoice_id", inv.ID, "reason", reason)
+			} else {
+				slog.Warn("emisión: SIN degradado sin credenciales locales; se intenta el SIN", "invoice_id", inv.ID, "error", err)
+			}
+		}
+	}
+	if active != nil && fresh {
 		if inv.PointOfSale.Cuis == nil || (inv.PointOfSale.CuisExpiresAt != nil && !inv.PointOfSale.CuisExpiresAt.After(time.Now())) {
 			return nil, domain.NewConflictError("el punto de venta no conserva un CUIS utilizable para contingencia")
 		}
@@ -104,19 +119,27 @@ func (uc *InvoiceUsecase) ProcessEmission(ctx context.Context, tenantID, id stri
 		inv.CufdId, inv.CufdRecord = cufd.ID, *cufd
 		inv.ContingencyEventId = &active.ID
 		inv.EmissionType = "OFFLINE"
-	} else if inv.Archivo == "" {
-		if uc.fiscalReadiness != nil {
-			if err := uc.fiscalReadiness.EnsureReady(ctx, tenantID, inv.PointOfSaleId); err != nil {
+	} else if fresh && !degraded {
+		// La preparación (CUIS/CUFD/catálogos) puede necesitar al SIN. Está
+		// acotada por el mismo presupuesto que la emisión: si el SIN no
+		// contesta, la venta sigue en contingencia en vez de fallar.
+		if err := uc.prepareOnlineEmission(ctx, tenantID, inv); err != nil {
+			if !isSIATOutage(err) || uc.contingencyRepo == nil {
 				return nil, err
 			}
-		}
-		if err := uc.prepareCredentialsForEmission(ctx, inv); err != nil {
-			return nil, err
+			if localErr := uc.useLocalContingencyCredentials(inv); localErr != nil {
+				slog.Error("emisión: SIN no disponible y sin credenciales locales para contingencia", "invoice_id", inv.ID, "siat_error", err, "local_error", localErr)
+				return nil, fmt.Errorf("%w: %v", ErrSiatNoDisponible, localErr)
+			}
+			uc.siatHealth.Fail(tenantID, "preparación fiscal: "+err.Error())
+			slog.Warn("emisión: SIN no disponible durante la preparación; venta en contingencia", "invoice_id", inv.ID, "error", err)
+			degraded = true
 		}
 	}
+	offline := fresh && (active != nil || degraded)
 	// Claim atómico PENDING->SENDING: evita emisiones duplicadas concurrentes.
 	var claimed bool
-	if active != nil && inv.Archivo == "" {
+	if active != nil && fresh {
 		if store, ok := uc.invoiceRepo.(ports.ContingencyClaimStore); ok {
 			claimed, err = store.ClaimContingencyEmission(ctx, inv, active.ID)
 		} else {
@@ -145,11 +168,18 @@ func (uc *InvoiceUsecase) ProcessEmission(ctx context.Context, tenantID, id stri
 	}
 
 	var req *ports.FiscalDocument
-	if active != nil && inv.Archivo == "" {
+	if offline {
 		// Existing fiscal context only; the offline builder cannot renew credentials.
 		req, err = uc.buildOfflineSolicitudFactura(inv)
 	} else {
-		req, err = uc.buildSolicitudFactura(ctx, inv)
+		buildCtx, cancel := uc.withEmissionTimeout(ctx)
+		req, err = uc.buildSolicitudFactura(buildCtx, inv)
+		cancel()
+		if err != nil && fresh && isSIATOutage(err) && uc.contingencyRepo != nil && uc.useLocalContingencyCredentials(inv) == nil {
+			uc.siatHealth.Fail(tenantID, "credenciales: "+err.Error())
+			offline = true
+			req, err = uc.buildOfflineSolicitudFactura(inv)
+		}
 	}
 	if err != nil {
 		rollback()
@@ -160,29 +190,53 @@ func (uc *InvoiceUsecase) ProcessEmission(ctx context.Context, tenantID, id stri
 		rollback()
 		return nil, err
 	}
-	if active != nil && inv.Archivo == "" {
-		offline, err := uc.processOfflineContingency(ctx, inv, svc, *req)
+	if offline {
+		out, err := uc.processOfflineContingency(ctx, inv, svc, *req)
 		if err != nil {
 			rollback()
 		}
-		return offline, err
+		return out, err
 	}
-	result, err := uc.dispatchInvoiceEmission(ctx, inv, svc, *req)
+	dispatchCtx, cancelDispatch := uc.withEmissionTimeout(ctx)
+	done := uc.siatHealth.Begin(tenantID)
+	result, err := uc.dispatchInvoiceEmission(dispatchCtx, inv, svc, *req)
+	done()
+	cancelDispatch()
 	if err != nil {
+		if isSIATOutage(err) {
+			uc.siatHealth.Fail(tenantID, "emisión: "+err.Error())
+		}
 		var dispatched *emissionDispatchError
 		if errors.As(err, &dispatched) {
+			if fresh && requestNeverSent(err) {
+				out, archived, contingencyErr := uc.offlineAfterUnsentAttempt(ctx, inv, svc, *req)
+				if contingencyErr == nil {
+					return out, nil
+				}
+				slog.Error("emisión: no se pudo pasar a contingencia un intento no enviado",
+					"invoice_id", inv.ID, "siat_error", err, "contingency_error", contingencyErr)
+				if archived {
+					rollback()
+					return nil, fmt.Errorf("activar contingencia: %w", contingencyErr)
+				}
+			}
 			return uc.preserveUncertainEmission(ctx, inv, err)
 		}
 		if isSIATConnectivityError(err) {
-			offline, contingencyErr := uc.processOfflineContingency(ctx, inv, svc, *req)
+			out, contingencyErr := uc.processOfflineContingency(ctx, inv, svc, *req)
 			if contingencyErr == nil {
-				return offline, nil
+				return out, nil
 			}
 			slog.Error("emisión: no se pudo activar contingencia offline",
 				"invoice_id", inv.ID, "siat_error", err, "contingency_error", contingencyErr)
 		}
 		rollback()
 		return nil, fmt.Errorf("error de emisión: %w", err)
+	}
+	if isSIATUnavailableResponse(result.CodigoEstado, result.Mensajes) {
+		uc.siatHealth.Fail(tenantID, fmt.Sprintf("SIN no disponible: código %d", result.CodigoEstado))
+	} else {
+		uc.siatHealth.Succeed(tenantID)
 	}
 	if !result.Transaccion {
 		unavailable := isSIATUnavailableResponse(result.CodigoEstado, result.Mensajes)
@@ -194,9 +248,9 @@ func (uc *InvoiceUsecase) ProcessEmission(ctx context.Context, tenantID, id stri
 			if inv.Archivo != "" {
 				return uc.preserveUncertainEmission(ctx, inv, errors.New("HTTP 503: SIAT no disponible"))
 			}
-			offline, contingencyErr := uc.processOfflineContingency(ctx, inv, svc, *req)
+			out, contingencyErr := uc.processOfflineContingency(ctx, inv, svc, *req)
 			if contingencyErr == nil {
-				return offline, nil
+				return out, nil
 			}
 			rollback()
 			return nil, fmt.Errorf("%w: activar contingencia: %v", ErrSiatNoDisponible, contingencyErr)
@@ -253,3 +307,25 @@ func (uc *InvoiceUsecase) ProcessEmission(ctx context.Context, tenantID, id stri
 
 var _ ports.InvoiceEmitter = (*InvoiceUsecase)(nil)
 var _ ports.InvoiceEmissionProcessor = (*InvoiceUsecase)(nil)
+
+// prepareOnlineEmission deja CUIS, CUFD y catálogos listos para emitir en
+// línea, dentro del presupuesto de espera de la emisión.
+func (uc *InvoiceUsecase) prepareOnlineEmission(ctx context.Context, tenantID string, inv *domain.Invoice) error {
+	prepCtx, cancel := uc.withEmissionTimeout(ctx)
+	defer cancel()
+	done := uc.siatHealth.Begin(tenantID)
+	defer done()
+	if uc.fiscalReadiness != nil {
+		if err := uc.fiscalReadiness.EnsureReady(prepCtx, tenantID, inv.PointOfSaleId); err != nil {
+			return err
+		}
+	}
+	return uc.prepareCredentialsForEmission(prepCtx, inv)
+}
+
+func (uc *InvoiceUsecase) withEmissionTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
+	if uc.emissionTimeout <= 0 {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, uc.emissionTimeout)
+}

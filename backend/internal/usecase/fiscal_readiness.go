@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -199,6 +200,18 @@ func (s *FiscalReadinessService) SetCuisPolicy(lead, fallback time.Duration) {
 	}
 	if fallback > 0 {
 		s.cuisFallback = fallback
+	}
+}
+
+// ForgetFailures descarta las fallas recientes de preparación de la empresa:
+// el SIN volvió a responder y la próxima venta debe reintentar enseguida.
+func (s *FiscalReadinessService) ForgetFailures(companyID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key := range s.failures {
+		if strings.HasPrefix(key, companyID+":") {
+			delete(s.failures, key)
+		}
 	}
 }
 

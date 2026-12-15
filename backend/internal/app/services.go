@@ -82,6 +82,10 @@ func configureServices(c *App) {
 		c.pdfService, c.cfg.AllowCustomIssueDate, c.siatProvider,
 	)
 	c.invoiceUsecase.SetContingencyRepository(c.contingencyRepo)
+	c.invoiceUsecase.SetContingencyPolicy(
+		usecase.NewSiatHealth(c.cfg.SiatInfra.OutageCooldown, c.cfg.SiatInfra.SlowThreshold),
+		c.cfg.SiatInfra.EmissionTimeout,
+	)
 	c.invoiceUsecase.SetFileService(c.invoiceFileService)
 	if c.cfg.InvoiceEmail.Enabled {
 		c.invoiceUsecase.SetEmailDispatcher(c.emailDispatcher)
@@ -102,6 +106,7 @@ func configureServices(c *App) {
 	c.invoiceUsecase.SetFiscalReadiness(c.fiscalReadiness)
 	c.maintenanceService.SetFiscalPreparation(c.fiscalReadiness)
 	c.contingencyRecovery = usecase.NewContingencyRecoveryService(postgres.NewPostgresContingencyRecoveryRepository(c.db), c.invoiceUsecase, c.siatUsecase, c.credentialService)
+	c.contingencyRecovery.SetReadiness(c.fiscalReadiness)
 	if c.cfg.InvoiceEmail.Enabled {
 		c.siatUsecase.SetEmailDispatcher(c.emailDispatcher)
 	}

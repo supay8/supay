@@ -111,6 +111,15 @@ type SiatInfraConfig struct {
 	CodigoAmbiente int
 	CodigoSistema  string
 	Timeout        time.Duration
+	// EmissionTimeout es lo máximo que una venta espera al SIN (preparación +
+	// recepción) antes de pasar a contingencia. Menor o igual que Timeout.
+	EmissionTimeout time.Duration
+	// SlowThreshold: si una emisión en curso supera este tiempo, las demás
+	// ventas de la empresa salen en contingencia sin hacer fila.
+	SlowThreshold time.Duration
+	// OutageCooldown: tras una falla del SIN, cuánto tiempo las ventas nuevas
+	// van directo a contingencia antes de volver a intentar en línea.
+	OutageCooldown time.Duration
 	TraceId        string
 	UserAgent      string
 	Modalidad      int // default fallback, override por certificado/empresa
@@ -216,6 +225,16 @@ func Load() Config {
 		TraceId:        strings.TrimSpace(os.Getenv("SIAT_TRACE_ID")),
 		UserAgent:      strings.TrimSpace(os.Getenv("SIAT_USER_AGENT")),
 		Modalidad:      modalidad,
+	}
+
+	if siatInfra.EmissionTimeout <= 0 || (siatInfra.Timeout > 0 && siatInfra.EmissionTimeout > siatInfra.Timeout) {
+		siatInfra.EmissionTimeout = min(6*time.Second, siatInfra.Timeout)
+	}
+	if siatInfra.SlowThreshold <= 0 || siatInfra.SlowThreshold > siatInfra.EmissionTimeout {
+		siatInfra.SlowThreshold = siatInfra.EmissionTimeout / 2
+	}
+	if siatInfra.OutageCooldown <= 0 {
+		siatInfra.OutageCooldown = time.Minute
 	}
 
 	// Compatibilidad: SIAT legado desde env solo para advertencia, no bloquea arranque

@@ -23,7 +23,7 @@ docker compose --profile selfhosted up --build
 # PDF queda en ./storage/pdfs/{id}.pdf tras POST /invoices/{id}/emit
 ```
 
-`docker-compose.yml` ya configura `AUTO_MIGRATE=true` para la única réplica, escucha internamente en `8080` y publica `8081` por defecto. También mapea `./storage:/app/storage` y `filedata:/app/data/files`.
+`docker-compose.yml` ya configura `AUTO_MIGRATE=true` para la única réplica, escucha internamente en `8080` y publica `8081` por defecto. También mapea `./storage:/app/storage` y fija `STORAGE_PATH=/app/storage` (certificados `.p12` cifrados, XML y PDF).
 
 ## R2 opcional
 

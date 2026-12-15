@@ -114,7 +114,7 @@ flowchart LR
     SIAT --- Creds
 ```
 
-**Principios clave (ver [`backend/PLAN.md`](./backend/PLAN.md)):**
+**Principios clave (ver [`backend/docs/architecture.md`](./backend/docs/architecture.md)):**
 
 * **Multi-tenancy por diseño** — el tenant se resuelve desde la credencial: `X-API-Key` para integraciones o `Bearer JWT` + membresía validada contra `X-Company-ID` para el dashboard. Toda query filtra por empresa; nunca se mezclan datos entre tenants.
 * **SIAT como adaptador externo** — el dominio no importa `go-siat`. El puerto `FiscalService` (`internal/ports/fiscal.go`) es la única frontera; el adaptador (`internal/adapters/siat`) es reemplazable y hay un `sandbox` determinístico para tests/CI.
@@ -285,7 +285,7 @@ SIAT_BASE_URL=https://pilotosiatservicios.impuestos.gob.bo/v2
 # Storage / deploy
 DEPLOYMENT_MODE=selfhosted   # selfhosted | cloud
 STORAGE_DRIVER=local         # local | r2
-STORAGE_LOCAL_PATH=./data/files
+STORAGE_PATH=./storage          # certificados .p12 cifrados, XML y PDF
 STORAGE_SIGNING_SECRET=un-secreto-aleatorio-de-al-menos-32-caracteres
 STORAGE_PRESIGN_TTL=5m
 # STORAGE_PUBLIC_URL=https://api.example.com (para enlaces locales absolutos)
@@ -298,9 +298,9 @@ AUTO_MIGRATE=true
 
 `GET /v1/invoices/{id}/xml` y `/pdf` requieren pertenecer a la empresa de la factura; una factura ajena devuelve 404. Los enlaces temporales locales apuntan a `/storage/download` y expiran por defecto en cinco minutos. R2 usa URLs prefirmadas de S3. No registre estas URLs en logs. El bucket R2 debe ser privado.
 
-En Self-Hosted, `docker-compose.yml` monta el volumen `filedata` en `/app/data/files`. Respalde el volumen junto con PostgreSQL; por ejemplo, detenga la API y copie el contenido de `filedata` a su sistema de backups antes de reanudarla. Restaurar solo la base de datos deja metadatos sin archivos. Para probar el contrato S3 localmente: `docker compose --profile storage-test up -d minio minio-init` y después `MINIO_ENDPOINT=http://localhost:9000 MINIO_ACCESS_KEY=minioadmin MINIO_SECRET_KEY=minioadmin MINIO_BUCKET=supay-test go test ./internal/storage -run TestMinIO`. MinIO no reproduce todas las particularidades de R2. La prueba real solo se activa con `R2_INTEGRATION_TEST=1` y las variables `R2_*`.
+En Self-Hosted, `docker-compose.yml` monta `./storage` en `/app/storage` y fija `STORAGE_PATH=/app/storage` dentro del contenedor (sobrescribe lo que diga `backend/.env`). Ahí viven los certificados `.p12` cifrados, XML y PDF: respalde `./storage` junto con PostgreSQL. Restaurar solo la base de datos deja metadatos sin archivos y los certificados dejan de ser legibles (la API responde `409 CERTIFICATE_UNAVAILABLE`; vuelva a subir el certificado). Para probar el contrato S3 localmente: `docker compose --profile storage-test up -d minio minio-init` y después `MINIO_ENDPOINT=http://localhost:9000 MINIO_ACCESS_KEY=minioadmin MINIO_SECRET_KEY=minioadmin MINIO_BUCKET=supay-test go test ./internal/storage -run TestMinIO`. MinIO no reproduce todas las particularidades de R2. La prueba real solo se activa con `R2_INTEGRATION_TEST=1` y las variables `R2_*`.
 
-Con Compose, edite `backend/.env` (que define `STORAGE_LOCAL_PATH=/app/data/files`); para R2 cambie allí `STORAGE_DRIVER=r2` y complete las credenciales. El servicio `api` no reemplaza esas variables.
+Con Compose, edite `backend/.env`; para R2 cambie allí `STORAGE_DRIVER=r2` y complete las credenciales. El servicio `api` solo sobrescribe `STORAGE_PATH`, `DATABASE_URL`, `PORT`, `RUN_MODE` y `DEPLOYMENT_MODE`.
 
 > `ENCRYPTION_KEY` cifra tokens y P12 en reposo (AES-GCM). Sin ella la API arranca pero advierte y el multi-tenant seguro queda deshabilitado.
 
@@ -372,7 +372,7 @@ SMOKE_INVOICE_JSON='...' \
 POSTGRES_PASSWORD=... BACKUP_DIR=./backups/postgres ./scripts/self-hosted-backup.sh
 ```
 
-Respaldar solo la base deja metadatos sin archivos: copiar también el volumen `filedata` (o el bucket R2). Ver [`docs/SELF_HOSTED.md`](./docs/SELF_HOSTED.md).
+Respaldar solo la base deja metadatos sin archivos: copiar también `./storage` (o el bucket R2). Ver [`docs/SELF_HOSTED.md`](./docs/SELF_HOSTED.md).
 
 ---
 
@@ -484,7 +484,7 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 node --test tests/paquetes_vi.test.mjs tests/paquetes_vi_validacion.test.mjs
 ```
 
-* La cobertura se reporta en CI (`.github/workflows/backend-ci.yml` ejecuta `go test -race`, `go vet`, verificación de SDK generado y `golangci-lint`); el objetivo sigue en `PLAN.md` (Fase 12).
+* El CI (`.github/workflows/ci.yml`) ejecuta en cada PR `go test -race`, `go vet` y `golangci-lint` para el backend, y typecheck, lint y build para el frontend, además de construir las imágenes de Docker Compose.
 * El adaptador SIAT tiene **sandbox** determinístico (`internal/adapters/siat/sandbox`) para CI sin credenciales reales.
 * Las suites live crean facturas reales en PILOTO y guardan `tests/artifacts/`; ese directorio está en `.gitignore` porque contiene identificadores fiscales.
 
@@ -507,7 +507,7 @@ La aceptación de la API/SIAT no equivale a la homologación oficial: el contado
 
 ## 📊 Estado del proyecto
 
-Basado en [`backend/PLAN.md`](./backend/PLAN.md) (14 fases). Resumen honesto:
+Resumen honesto:
 
 | Área | Estado | Notas |
 |---|---|---|
@@ -527,8 +527,8 @@ Basado en [`backend/PLAN.md`](./backend/PLAN.md) (14 fases). Resumen honesto:
 | Observabilidad | 🟢 | Prometheus `/metrics` + Grafana + logs JSON sin PII |
 | Storage `local`/`r2` | 🟢 | `DEPLOYMENT_MODE` + `docker-compose` profiles |
 | Dashboard React | 🟢 | `@supay/dashboard` + host `frontend` |
-| Cobertura >70% | 🟡 | Reportada en CI; objetivo en `PLAN.md` Fase 12 |
-| SDK TypeScript | 🔴 | Pendiente (Fase 13) |
+| Cobertura >70% | 🟡 | Objetivo; aún no se mide en CI |
+| SDK TypeScript | 🔴 | Pendiente |
 | Homologación SIN | 🔴 | Etapa VI ejecutada en PILOTO; no homologado — pendiente contador oficial |
 
 > ⚠️ **Importante:** Supay aún **no está homologado por el SIN**. Es software experimental en desarrollo activo.
@@ -588,13 +588,9 @@ git push origin feature/nueva-funcionalidad
 * [`backend/docs/better-auth-cloud.md`](./backend/docs/better-auth-cloud.md) — contrato Better Auth en cloud
 * [`backend/docs/observability.md`](./backend/docs/observability.md) — métricas, logs y dashboards
 * [`backend/docs/sdk-facturacion-una-factura.md`](./backend/docs/sdk-facturacion-una-factura.md) — emisión en una sola operación
-* [`backend/docs/beta-scope.md`](./backend/docs/beta-scope.md) — alcance congelado de la beta
 * [`backend/docs/homologacion-etapa-vi.md`](./backend/docs/homologacion-etapa-vi.md) — suite y evidencia de homologación
 * [`docs/SELF_HOSTED.md`](./docs/SELF_HOSTED.md) y [`docs/beta-selfhosted.md`](./docs/beta-selfhosted.md) — despliegue self-hosted
-* [`docs/beta-cloud.md`](./docs/beta-cloud.md) y [`docs/beta-launch-checklist.md`](./docs/beta-launch-checklist.md) — beta cloud y checklist de lanzamiento
-* [`docs/pilot-beta-runbook.md`](./docs/pilot-beta-runbook.md) — operación del piloto
-* [`backend/PLAN.md`](./backend/PLAN.md) — plan maestro multi-tenant y roadmap por fases
-* [`backend/ARCHITECURE.md`](./backend/ARCHITECURE.md) — análisis sectorial verificable (Supay V2)
+* [`SECURITY.md`](./SECURITY.md) y [`CONTRIBUTING.md`](./CONTRIBUTING.md) — reporte de vulnerabilidades y guía de contribución
 
 ---
 

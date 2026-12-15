@@ -23,7 +23,7 @@ export function PlaceholderPage({ title, description }: PlaceholderPageProps) {
         <EmptyTitle>{title}</EmptyTitle>
         <EmptyDescription>
           {description ??
-            "Pantalla definida en el diseño (docs/DISENO-PANTALLAS-GESTION.md), pendiente de implementación."}
+            "Esta pantalla aún no está implementada."}
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent></EmptyContent>

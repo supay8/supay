@@ -77,6 +77,6 @@ golangci-lint run
 
 `.golangci.yml` utiliza depguard v2 para impedir las dependencias hacia infraestructura desde el núcleo y hacia adaptadores desde delivery. `internal/architecture` también verifica la dirección de imports, la ubicación de contratos y la ausencia de `log.Fatal*`/`os.Exit` internos con `go test`.
 
-El workflow `.github/workflows/backend-ci.yml` ejecuta estas comprobaciones y la generación reproducible. Levanta PostgreSQL 16 y define `TEST_DATABASE_URL` para ejecutar las pruebas transaccionales de repositorio y River, además de las pruebas con fakes y servidores HTTP locales. `testutil.LockPostgres` protege la base compartida entre paquetes mediante un advisory lock de sesión hasta terminar la limpieza de cada prueba.
+El workflow `.github/workflows/ci.yml` ejecuta estas comprobaciones. Levanta PostgreSQL 16 y define `TEST_DATABASE_URL` para ejecutar las pruebas transaccionales de repositorio y River, además de las pruebas con fakes y servidores HTTP locales. `testutil.LockPostgres` protege la base compartida entre paquetes mediante un advisory lock de sesión hasta terminar la limpieza de cada prueba.
 
 Para ejecutarlas localmente, `TEST_DATABASE_URL` debe apuntar a una base desechable: el helper aplica migraciones y trunca tablas. R2 y SIAT real siguen necesitando sus variables y recursos externos.

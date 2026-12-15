@@ -1,6 +1,14 @@
 package domain
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+// ErrCertificateUnavailable indica que el .p12 de la empresa está registrado pero
+// no se puede leer del storage (volumen mal montado, ref de otro host, archivo
+// borrado). Es una falla de configuración, no de conectividad con el SIN.
+var ErrCertificateUnavailable = errors.New("certificado no disponible en el storage")
 
 // CertificateStatus indica el estado de un certificado digital.
 type CertificateStatus string

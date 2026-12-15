@@ -86,6 +86,9 @@ func classifyError(err error) (int, errorBody) {
 		}
 		return status, body
 	}
+	if errors.Is(err, domain.ErrCertificateUnavailable) {
+		return http.StatusConflict, errorBody{Code: CodeConflict, Reason: "CERTIFICATE_UNAVAILABLE", Message: "El certificado digital de la empresa no está disponible en el almacenamiento del servidor.", Action: "Suba el certificado .p12 nuevamente desde el panel y verifique que STORAGE_PATH apunte al volumen de certificados. Luego reintente la emisión."}
+	}
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) {
 		switch pg.Code {

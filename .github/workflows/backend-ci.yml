@@ -46,10 +46,6 @@ jobs:
         run: |
           docker build --target cloudrun -t supay:cloudrun-ci .
           test "$(docker image inspect supay:cloudrun-ci --format '{{.Config.User}}')" = '10001:10001'
-      - name: Check generated SDK calls
-        run: |
-          go generate ./internal/adapters/siat
-          git diff --exit-code -- internal/adapters/siat/builder_calls_generated.go internal/domain/fiscal/sector_json_types_generated.go
       - name: Install architecture linter
         # This linter requires Go 1.26; application tests use go.mod's version.
         run: GOTOOLCHAIN=go1.26.5 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2

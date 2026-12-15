@@ -47,6 +47,35 @@ func isSIATConnectivityError(err error) bool {
 	return false
 }
 
+// isSIATOutage reconoce una falla del SIN (red, timeout o código de
+// indisponibilidad) frente a un rechazo fiscal real, que nunca abre contingencia.
+func isSIATOutage(err error) bool {
+	if isSIATConnectivityError(err) {
+		return true
+	}
+	var rejection *domain.SiatRejectionError
+	if errors.As(err, &rejection) {
+		messages := make([]ports.FiscalMessage, 0, len(rejection.Messages))
+		for _, m := range rejection.Messages {
+			messages = append(messages, ports.FiscalMessage{Codigo: m.Code, Descripcion: m.Message})
+		}
+		return isSIATUnavailableResponse(0, messages)
+	}
+	return false
+}
+
+// requestNeverSent prueba que la solicitud no salió de este servidor: la
+// conexión con el SIN no llegó a establecerse (DNS, conexión rechazada, red
+// inalcanzable). Un timeout o un corte a mitad de la respuesta NO lo prueban.
+func requestNeverSent(err error) bool {
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return true
+	}
+	var opErr *net.OpError
+	return errors.As(err, &opErr) && opErr.Op == "dial"
+}
+
 func (uc *InvoiceUsecase) processOfflineContingency(
 	ctx context.Context,
 	inv *domain.Invoice,
@@ -138,6 +167,52 @@ func (uc *InvoiceUsecase) prepareOfflineForEvent(ctx context.Context, inv *domai
 		}
 	}
 	return inv, nil
+}
+
+// offlineAfterUnsentAttempt re-firma offline una venta cuyo intento online
+// nunca llegó al SIN. El intento queda archivado (no se borra) y el cliente
+// recibe desde ya el CUF definitivo de contingencia.
+func (uc *InvoiceUsecase) offlineAfterUnsentAttempt(ctx context.Context, inv *domain.Invoice, svc ports.FiscalSingle, req ports.FiscalDocument) (*domain.Invoice, bool, error) {
+	archiver, ok := uc.invoiceRepo.(ports.UnsentAttemptArchiver)
+	if !ok || uc.contingencyRepo == nil {
+		return nil, false, errors.New("contingencia para intentos no enviados no configurada")
+	}
+	localCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := archiver.ArchiveUnsentAttempt(localCtx, inv); err != nil {
+		return nil, false, fmt.Errorf("archivar intento online no enviado: %w", err)
+	}
+	inv.Cuf, inv.Xml, inv.XmlHash = nil, nil, nil
+	inv.Archivo, inv.HashArchivo = "", ""
+	req.XML, req.Cuf, req.Archivo, req.HashArchivo = "", "", "", ""
+	out, err := uc.processOfflineContingency(ctx, inv, svc, req)
+	return out, true, err
+}
+
+// useLocalContingencyCredentials prepara una venta en contingencia sin tocar
+// el SIN: exige el CUIS y el CUFD que el punto de venta ya tiene vigentes.
+func (uc *InvoiceUsecase) useLocalContingencyCredentials(inv *domain.Invoice) error {
+	pos := inv.PointOfSale
+	now := time.Now()
+	if pos.Cuis == nil || strings.TrimSpace(*pos.Cuis) == "" || (pos.CuisExpiresAt != nil && !pos.CuisExpiresAt.After(now)) {
+		return domain.NewConflictError("el SIN no está disponible y el punto de venta no conserva un CUIS vigente para contingencia")
+	}
+	if uc.cufdRepo == nil {
+		return errors.New("repositorio de CUFD no configurado")
+	}
+	cufd, err := uc.cufdRepo.GetActiveByPos(inv.PointOfSaleId)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return err
+	}
+	at := inv.IssueDate
+	if at.IsZero() {
+		at = now
+	}
+	if cufd == nil || cufd.ID == "" || cufd.Cufd == "" || cufd.ControlCode == "" || !cufdMatchesCuis(cufd, &pos) || at.Before(cufd.ValidFrom) || !at.Before(cufd.ValidTo) {
+		return domain.NewConflictError("el SIN no está disponible y el punto de venta no tiene un CUFD vigente para contingencia")
+	}
+	inv.CufdId, inv.CufdRecord = cufd.ID, *cufd
+	return nil
 }
 
 func (uc *InvoiceUsecase) openConnectivityContingency(inv *domain.Invoice) (*domain.ContingencyEvent, error) {

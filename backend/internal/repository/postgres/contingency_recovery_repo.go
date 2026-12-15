@@ -127,7 +127,24 @@ func (r *PostgresContingencyRecoveryRepository) closeEvent(ctx context.Context, 
 	return closed, repositoryError(err)
 }
 func (r *PostgresContingencyRecoveryRepository) ArchiveNotRegistered(ctx context.Context, inv *domain.Invoice) error {
-	return repositoryError(r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return archiveOnlineAttempt(ctx, r.db, inv, "SIAT_NOT_REGISTERED", fmt.Sprintf("SIN returned 924 for CUF %s", derefString(inv.Cuf)))
+}
+
+// ArchiveUnsentAttempt archives a prepared online attempt whose request never
+// reached SIN (connection could not be established), so it can be re-signed offline.
+func (r *PostgresInvoiceRepository) ArchiveUnsentAttempt(ctx context.Context, inv *domain.Invoice) error {
+	return archiveOnlineAttempt(ctx, r.db, inv, "SIAT_UNREACHABLE", fmt.Sprintf("connection to SIN could not be established for CUF %s", derefString(inv.Cuf)))
+}
+
+func derefString(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func archiveOnlineAttempt(ctx context.Context, db *gorm.DB, inv *domain.Invoice, eventType, reason string) error {
+	return repositoryError(db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var current models.Invoice
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id=? AND id=? AND status='SENDING' AND cuf=?", inv.CompanyId, inv.ID, inv.Cuf).First(&current).Error; err != nil {
 			return err
@@ -157,7 +174,7 @@ func (r *PostgresContingencyRecoveryRepository) ArchiveNotRegistered(ctx context
 		if err := tx.Delete(&file).Error; err != nil {
 			return err
 		}
-		if err := tx.Create(&models.InvoiceEvent{InvoiceId: inv.ID, TenantID: inv.CompanyId, Type: "SIAT_NOT_REGISTERED", Message: fmt.Sprintf("SIN returned 924 for CUF %s; original XML archived at %s", *inv.Cuf, file.StorageKey)}).Error; err != nil {
+		if err := tx.Create(&models.InvoiceEvent{InvoiceId: inv.ID, TenantID: inv.CompanyId, Type: eventType, Message: fmt.Sprintf("%s; original XML archived at %s", reason, file.StorageKey)}).Error; err != nil {
 			return err
 		}
 		return tx.Model(&current).Updates(map[string]any{"cuf": nil, "xml_hash": nil, "archivo": "", "hash_archivo": ""}).Error
@@ -165,6 +182,7 @@ func (r *PostgresContingencyRecoveryRepository) ArchiveNotRegistered(ctx context
 }
 
 var _ ports.ContingencyRecoveryRepository = (*PostgresContingencyRecoveryRepository)(nil)
+var _ ports.UnsentAttemptArchiver = (*PostgresInvoiceRepository)(nil)
 
 func (r *PostgresInvoiceRepository) ClaimContingencyEmission(ctx context.Context, inv *domain.Invoice, eventID string) (bool, error) {
 	claimed := false

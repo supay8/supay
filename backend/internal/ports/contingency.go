@@ -21,6 +21,14 @@ type ContingencyRecoveryRepository interface {
 	ArchiveNotRegistered(context.Context, *domain.Invoice) error
 }
 
+// UnsentAttemptArchiver archives a prepared online attempt whose request never
+// left this server (the connection to SIN could not be established). Only that
+// proof allows the sale to be re-signed offline right away instead of waiting
+// for SIN to confirm the original CUF was not registered.
+type UnsentAttemptArchiver interface {
+	ArchiveUnsentAttempt(context.Context, *domain.Invoice) error
+}
+
 // FiscalEventLookup reconciles a lost event-registration response before retrying.
 type FiscalEventLookup interface {
 	FindSignificantEvent(context.Context, FiscalEvent) (*FiscalEventResult, error)

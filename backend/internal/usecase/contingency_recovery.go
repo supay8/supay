@@ -20,7 +20,13 @@ type ContingencyRecoveryService struct {
 	invoices    *InvoiceUsecase
 	siat        *SiatUsecase
 	credentials ports.CredentialMaintainer
+	readiness   interface{ ForgetFailures(string) }
 	now         func() time.Time
+}
+
+// SetReadiness permite limpiar las fallas de preparación cuando el SIN vuelve.
+func (s *ContingencyRecoveryService) SetReadiness(r interface{ ForgetFailures(string) }) {
+	s.readiness = r
 }
 
 func NewContingencyRecoveryService(repo ports.ContingencyRecoveryRepository, invoices *InvoiceUsecase, siat *SiatUsecase, credentials ports.CredentialMaintainer) *ContingencyRecoveryService {
@@ -51,6 +57,14 @@ func (s *ContingencyRecoveryService) RunOnce(ctx context.Context) error {
 		cancel()
 		delay := 30 * time.Second
 		message := ""
+		if err == nil {
+			// El SIN confirmó comunicación y aceptó la regularización: las
+			// ventas nuevas de la empresa vuelven a intentar en línea.
+			s.invoices.siatHealth.Succeed(target.CompanyID)
+			if s.readiness != nil {
+				s.readiness.ForgetFailures(target.CompanyID)
+			}
+		}
 		if err != nil {
 			message = err.Error()
 			delay = recoveryBackoff(attempts)

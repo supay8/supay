@@ -152,26 +152,36 @@ export function isSandboxHiddenRoute(pathname: string): boolean {
 }
 
 /** Secciones de configuración visibles para la empresa activa. */
-export function settingsSectionsFor(sandbox: boolean): NavSection[] {
-  if (!sandbox) return SETTINGS_SECTIONS
-  return SETTINGS_SECTIONS.map((section) => ({
+export function settingsSectionsFor(
+  sandbox: boolean,
+  sections: NavSection[] = SETTINGS_SECTIONS
+): NavSection[] {
+  if (!sandbox) return sections
+  return sections.map((section) => ({
     ...section,
     items: section.items.filter((item) => !SANDBOX_HIDDEN_ROUTES.has(item.to)),
   })).filter((section) => section.items.length > 0)
 }
 
-export function findSettingsSection(pathname: string): NavSection | undefined {
+export function findSettingsSection(
+  pathname: string,
+  sections: NavSection[] = SETTINGS_SECTIONS
+): NavSection | undefined {
   const normalized = pathname.replace(/\/+$/, "") || "/"
-  return SETTINGS_SECTIONS.find((section) =>
+  return sections.find((section) =>
     section.items.some((item) => item.to === normalized)
   )
 }
 
-export function isNavItemActive(pathname: string, to: string): boolean {
+export function isNavItemActive(
+  pathname: string,
+  to: string,
+  settings: NavSection[] = SETTINGS_SECTIONS
+): boolean {
   const normalized = pathname.replace(/\/+$/, "") || "/"
   return (
     normalized === to ||
-    (to === "/company" && !!findSettingsSection(normalized))
+    (to === "/company" && !!findSettingsSection(normalized, settings))
   )
 }
 

@@ -27,9 +27,11 @@ function Kbd({ children }: { children: React.ReactNode }) {
 
 export function NavigationSearch() {
   const [open, setOpen] = useState(false)
-  const [isMac, setIsMac] = useState(false)
+  const [isMac] = useState(
+    () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform)
+  )
   const navigate = useNavigate()
-  const { navSections } = useDashboardExtensions()
+  const { navSections, settingsNavSections } = useDashboardExtensions()
   const { activeCompany } = useAuth()
   const sandbox = Boolean(activeCompany?.company.sandbox)
   const hasSettings = navSections.some((section) =>
@@ -41,7 +43,7 @@ export function NavigationSearch() {
   const searchSections = hasSettings
     ? [
         ...navSections,
-        ...settingsSectionsFor(sandbox).map((section) => ({
+        ...settingsSectionsFor(sandbox, settingsNavSections).map((section) => ({
           ...section,
           label: `Configuración · ${section.label}`,
           items: section.items.filter((item) => !visibleRoutes.has(item.to)),
@@ -50,8 +52,6 @@ export function NavigationSearch() {
     : navSections
 
   useEffect(() => {
-    setIsMac(/Mac|iPhone|iPad/i.test(navigator.platform))
-
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault()

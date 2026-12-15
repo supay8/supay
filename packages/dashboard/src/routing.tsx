@@ -11,12 +11,18 @@ import { PlaceholderPage } from "./pages/placeholder-page"
 import { Button } from "./components/ui/button"
 import { Spinner } from "./components/ui/spinner"
 import { useAuth } from "./auth-context"
+import { useDashboardExtensions } from "./dashboard-context"
+import { groupRoutesByScope, type DashboardRouteScope } from "./lib/route-scopes"
 
 export interface DashboardRoute {
   path: string
   element: React.ReactNode
+  /** Dónde se monta; "company" (con AppShell y empresa activa) por defecto. */
+  scope?: DashboardRouteScope
   hidden?: boolean
 }
+
+export type { DashboardRouteScope }
 
 // Lazy loading centralizado (se mantiene igual, es la mejor forma para bundlers)
 const InvoicesPage = React.lazy(() =>
@@ -161,6 +167,12 @@ export function DashboardRoutes({
   extraRoutes?: DashboardRoute[]
 }) {
   const { sessionError, logout } = useAuth()
+  const { pages } = useDashboardExtensions()
+  const LoginComponent = pages?.login ?? LoginPage
+  const SignupComponent = pages?.signup ?? SignupPage
+  const scoped = groupRoutesByScope(extraRoutes)
+  const renderRoutes = (routes: DashboardRoute[]) =>
+    routes.map((r) => <Route key={r.path} path={r.path} element={r.element} />)
   if (sessionError)
     return (
       <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center gap-4 p-6">
@@ -186,7 +198,7 @@ export function DashboardRoutes({
           path="/login"
           element={
             <PublicOnlyRoute>
-              <LoginPage />
+              <LoginComponent />
             </PublicOnlyRoute>
           }
         />
@@ -194,10 +206,11 @@ export function DashboardRoutes({
           path="/signup"
           element={
             <PublicOnlyRoute>
-              <SignupPage />
+              <SignupComponent />
             </PublicOnlyRoute>
           }
         />
+        {renderRoutes(scoped.public)}
       </Route>
 
       <Route
@@ -232,6 +245,7 @@ export function DashboardRoutes({
             path="/account/notifications"
             element={<AccountNotificationsPage />}
           />
+          {renderRoutes(scoped.account)}
         </Route>
       </Route>
 
@@ -298,6 +312,7 @@ export function DashboardRoutes({
             <Route path="/company/siat" element={<RealCompanyOnly><SiatConnectionPage /></RealCompanyOnly>} />
             <Route path="/products" element={<ProductsPage />} />
             <Route path="/catalogs" element={<CatalogsPage />} />
+            {renderRoutes(scoped.settings)}
           </Route>
           <Route
             path="/operation/contingencia"
@@ -306,9 +321,7 @@ export function DashboardRoutes({
           <Route path="/operation/lotes" element={<LotesPage />} />
 
           {/* Extra routes injected by host (Cloud) */}
-          {extraRoutes.map((r) => (
-            <Route key={r.path} path={r.path} element={r.element} />
-          ))}
+          {renderRoutes(scoped.company)}
 
           <Route
             path="*"

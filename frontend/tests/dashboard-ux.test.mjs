@@ -121,7 +121,7 @@ before(async () => {
   ;({ APIPage } = await load("pages/api-page.tsx"))
   ;({ usageBuckets } = await load("lib/api-usage.ts"))
   ;({ SandboxPage } = await load("pages/sandbox-page.tsx"))
-  ;({ WorkspaceSwitcher } = await load("components/layout/workspace-switcher.tsx"))
+  ;({ OrganizationSwitcher: WorkspaceSwitcher } = await load("components/layout/organization-switcher.tsx"))
   ;({ CompanyScopeSync } = await load("components/company-scope-sync.tsx"))
   ;({ NAV_SECTIONS, SETTINGS_SECTIONS, isNavItemActive, findActiveNav } =
     await load("lib/nav-config.ts"))

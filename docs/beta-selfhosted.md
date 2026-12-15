@@ -2,8 +2,7 @@
 
 > Audiencia: devs/terceros que ejecutan sin asumir contexto del proyecto.
 > Alcance: **beta cerrada, 1 tenant, sectores base (1, 8, 11, 24/47/48), solo PILOTO SIAT.**
-> Tiempo estimado: **medio día** (ver §9). Doc hermano cloud: `beta-cloud.md`.
-> Índice general: `beta-launch-checklist.md`.
+> Tiempo estimado: **medio día** (ver §9). 
 
 ## 0. Qué es este modo
 
@@ -11,7 +10,7 @@
   (obligatoria para SIAT SOAP). Storage `local` en disco. Una sola réplica con
   `AUTO_MIGRATE=true`. Web + workers River en un contenedor (`RUN_MODE=both`).
 - La imagen corre como **root a propósito** (`backend/Dockerfile:19-20`) para que los
-  bind mounts (`./storage`, `filedata`) sigan escribibles. No cambiar.
+  bind mounts (`./storage`) sigan escribibles. No cambiar.
 
 ## 1. Pre-requisitos
 
@@ -46,7 +45,7 @@ docker compose logs api | tail -20     # "Migraciones completadas." + "Servidor 
 ```
 
 Puertos y volúmenes (`docker-compose.yml:43-50`): `${PORT:-8081}:8080`,
-`./storage:/app/storage`, `filedata:/app/data/files`, `pgdata` (postgres).
+`./storage:/app/storage`, `pgdata` (postgres).
 La API escucha internamente en `8080` y publica `8081`.
 
 ## 3. Variables de entorno (las 5 obligatorias)
@@ -89,7 +88,7 @@ curl -s -X PATCH "$BASE/v1/companies/$CID" -H "X-API-Key: $API_KEY" \
   -d '{"token_delegado":"<TOKEN-DELEGADO>",
        "certificate_webhook_url":"https://<host>/webhooks/cert",
        "invoice_email_enabled":false}' | jq .
-# invoice_email_enabled=false en beta (email es función cloud, ver beta-cloud.md).
+# invoice_email_enabled=false en beta (email es función cloud).
 
 # 4.3. Sucursal (company_id + name obligatorios)
 BRANCH=$(curl -s -X POST "$BASE/v1/branches/" -H "X-API-Key: $API_KEY" \

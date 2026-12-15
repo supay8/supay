@@ -8,6 +8,7 @@ import { FeedbackProvider } from "../feedback/feedback-provider"
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -22,6 +23,7 @@ import {
 } from "../ui/sidebar"
 import { Button } from "../ui/button"
 import { useAuth } from "../../auth-context"
+import { useDashboardExtensions } from "../../dashboard-context"
 import { isNavItemActive } from "../../lib/nav-config"
 import type { NavSection } from "../../lib/nav-config"
 
@@ -34,12 +36,13 @@ function NavigationItems({
 }) {
   const { pathname } = useLocation()
   const { isMobile, setOpenMobile } = useSidebar()
+  const { settingsNavSections } = useDashboardExtensions()
   return (
     <SidebarMenu>
       {section.items.map((item) => {
         const active = exact
           ? pathname.replace(/\/+$/, "") === item.to
-          : isNavItemActive(pathname, item.to)
+          : isNavItemActive(pathname, item.to, settingsNavSections)
         return (
           <SidebarMenuItem key={item.to}>
             <SidebarMenuButton
@@ -74,6 +77,7 @@ function ContextNavigation({
   sandbox: boolean
 }) {
   const navigation = useSidebarNavigation(scope)
+  const { slots } = useDashboardExtensions()
   const { isMobile, setOpenMobile } = useSidebar()
   const sections = sandbox
     ? navigation.sections
@@ -130,6 +134,11 @@ function ContextNavigation({
           ))}
         </nav>
       </SidebarContent>
+      {slots?.sidebarFooter && (
+        <SidebarFooter className="border-t border-sidebar-border group-data-[collapsible=icon]:hidden">
+          {slots.sidebarFooter}
+        </SidebarFooter>
+      )}
       <SidebarRail />
     </Sidebar>
   )

@@ -2,7 +2,10 @@ package storage
 
 import (
 	"context"
+	"errors"
+	"github.com/brandsrx/supay/internal/domain"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/brandsrx/supay/internal/config"
@@ -46,7 +49,7 @@ func TestLocalCertStoragePutGetDelete(t *testing.T) {
 		t.Fatalf("Get after Delete should fail")
 	}
 	// file should be gone
-	if _, err := os.Stat(ref); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, ref)); !os.IsNotExist(err) {
 		t.Fatalf("file should be deleted, stat err %v", err)
 	}
 }
@@ -150,4 +153,29 @@ func contains(s, substr string) bool {
 		}
 		return false
 	})()
+}
+
+// Refs guardadas por versiones anteriores eran rutas absolutas del host; deben
+// resolverse bajo el STORAGE_PATH actual (p. ej. al montar el volumen en Docker).
+func TestLocalCertStorageResolvesLegacyAbsoluteRef(t *testing.T) {
+	dir := t.TempDir()
+	st, err := NewLocalCertStorage(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	ref, err := st.Put(ctx, "companies/c1/cert/x.p12.enc", []byte("data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref != "companies/c1/cert/x.p12.enc" {
+		t.Fatalf("la ref debe ser relativa, got %q", ref)
+	}
+	got, err := st.Get(ctx, "/home/otro-host/supay/storage/companies/c1/cert/x.p12.enc")
+	if err != nil || string(got) != "data" {
+		t.Fatalf("ref legada no resuelta: %q %v", got, err)
+	}
+	if _, err := st.Get(ctx, "companies/c1/cert/missing.p12.enc"); !errors.Is(err, domain.ErrCertificateUnavailable) {
+		t.Fatalf("esperaba ErrCertificateUnavailable, got %v", err)
+	}
 }

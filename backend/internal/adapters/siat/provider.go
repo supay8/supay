@@ -214,7 +214,10 @@ func (p *provider) buildServiceForCompany(ctx context.Context, companyID string)
 		if ref != "" {
 			b, err := p.loadP12Bytes(ctx, ref)
 			if err != nil {
-				slog.Warn("siat provider: no se pudo cargar P12, se intenta sin cert", "company_id", companyID, "ref", ref, "error", err)
+				// Sin el .p12 no hay firma posible: ni emisión online ni offline.
+				// Se falla aquí con una causa accionable en vez de seguir sin cert.
+				slog.Error("siat provider: no se pudo cargar P12", "company_id", companyID, "ref", ref, "error", err)
+				return nil, fmt.Errorf("siat provider: %w", domain.ErrCertificateUnavailable)
 			} else {
 				encryptedRef := strings.HasSuffix(strings.ToLower(strings.TrimSpace(ref)), ".enc")
 				if p.crypto != nil {

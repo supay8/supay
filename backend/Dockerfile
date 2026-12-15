@@ -17,8 +17,8 @@ COPY --from=builder /app/supay-email-dispatcher /app/supay-email-dispatcher
 COPY --from=builder /app/third_party /app/licenses
 # Storage dir for the self-hosted STORAGE_DRIVER=local path.
 RUN addgroup -g 10001 supay && adduser -D -u 10001 -G supay supay \
-    && mkdir -p /app/storage/pdfs /app/data/files \
-    && chown -R 10001:10001 /app/storage /app/data
+    && mkdir -p /app/storage \
+    && chown -R 10001:10001 /app/storage
 # Se mantiene root para que los bind mounts/volúmenes del compose self-hosted
 # sigan siendo escribibles en instalaciones existentes.
 ENV TZ=America/La_Paz

@@ -7,11 +7,12 @@
 **Multi-tenant · SIAT · SOAP · XML · CUIS · CUFD · Go · React · PostgreSQL · River**
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go"/>
+  <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go"/>
   <img src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React"/>
   <img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL"/>
   <img src="https://img.shields.io/badge/go--siat-v1.0.0-00ADD8?style=for-the-badge" alt="go-siat"/>
   <img src="https://img.shields.io/badge/License-SupayAPI%20v1.0-blue?style=for-the-badge" alt="SupayAPI License v1.0"/>
+  <a href="https://github.com/brandsrx/supay/actions/workflows/ci.yml"><img src="https://github.com/brandsrx/supay/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
 </p>
 
 ---
@@ -60,6 +61,8 @@ Supay no es solo un SDK. Es **una API + Dashboard + motor fiscal** pensada para 
 </td>
 </tr>
 </table>
+
+> **Estado:** todas las etapas de pruebas del proceso SIAT están completadas en el ambiente **PILOTO** (CUIS/CUFD, catálogos, emisión firmada, anulación, contingencia, paquetes y la etapa VI de 35.500 facturas). Lo único pendiente es la **homologación oficial del SIN**: hasta obtenerla, úsalo en PILOTO o bajo tu propia responsabilidad fiscal. Ver [Estado del proyecto](#-estado-del-proyecto).
 
 > **Modelo de producto:** un usuario se registra en el dashboard (self-hosted: `POST /v1/auth/signup`; cloud: Better Auth) y crea una empresa (`POST /v1/auth/companies`), desde donde genera su `X-API-Key` (`POST /v1/companies/{id}/api-keys`). Todo se aísla por empresa: sucursales, puntos de venta, certificados, clientes, productos, facturas, CUIS/CUFD, auditoría y consumo de API. Las integraciones usan `X-API-Key`; el dashboard usa `Bearer JWT` + `X-Company-ID`.
 
@@ -114,7 +117,7 @@ flowchart LR
     SIAT --- Creds
 ```
 
-**Principios clave (ver [`backend/PLAN.md`](./backend/PLAN.md)):**
+**Principios clave (ver [`backend/docs/architecture.md`](./backend/docs/architecture.md)):**
 
 * **Multi-tenancy por diseño** — el tenant se resuelve desde la credencial: `X-API-Key` para integraciones o `Bearer JWT` + membresía validada contra `X-Company-ID` para el dashboard. Toda query filtra por empresa; nunca se mezclan datos entre tenants.
 * **SIAT como adaptador externo** — el dominio no importa `go-siat`. El puerto `FiscalService` (`internal/ports/fiscal.go`) es la única frontera; el adaptador (`internal/adapters/siat`) es reemplazable y hay un `sandbox` determinístico para tests/CI.
@@ -159,7 +162,10 @@ El backend consume `github.com/supay8/go-siat v1.0.0`. Esta actualización susti
 
 * **Vite 8 + React 19 + TypeScript 6 + React Router 7 + TanStack Query**
 * **Dashboard** como paquete reutilizable `@supay/dashboard` (`packages/dashboard`) — mismo núcleo para self-hosted y cloud
-* Páginas: dashboard, facturas (listar/emitir/anular con filtros), clientes, productos, empresa/sucursales/PDV/preferencias, sectores, catálogos, certificados, conexión SIAT, contingencia, lotes, monitoreo de API, API keys y cuenta; navegación con búsqueda global
+* **Asistente de configuración** en 4 pasos: datos de la empresa → credenciales (token delegado + certificado `.p12`) → sucursal y punto de venta → conexión con el SIAT (CUIS, catálogos, CUFD). Es reanudable: reutiliza sucursal y POS ya creados si un paso falla
+* **Multiempresa** — selector de empresa en el encabezado, entrada de cuenta (`/companies`) y perfil/preferencias personales sin empresa activa
+* **Sandbox personal** — integra y prueba sin NIT, token SIAT ni certificado; datos simulados sin validez fiscal (`/sandbox`)
+* Páginas: actividad (consumo de API, latencia y estado fiscal), facturas con filtros y detalle, clientes, productos, empresa/sucursales/PDV/preferencias, sectores, catálogos, certificados, conexión SIAT, contingencia, lotes, API keys y cuenta; navegación con búsqueda global
 * UI con **shadcn + Tailwind 4 + Base UI**
 
 ### 🧪 Calidad y operación
@@ -225,7 +231,7 @@ supay/
 │
 ├── scripts/                         # run, smoke y backup self-hosted
 ├── docs/                            # runbooks de beta, self-hosted y cloud
-├── storage/                         # PDFs legacy (volumen local)
+├── storage/                         # certificados .p12 cifrados, XML y PDF (volumen local; no versionado)
 ├── docker-compose.yml               # profiles [selfhosted, cloud, storage-test]
 ├── turbo.json + pnpm-workspace.yaml # orquestación frontend/packages
 └── README.md
@@ -242,7 +248,7 @@ supay/
 ### 1️⃣ Clonar
 
 ```bash
-git clone https://github.com/tu-org/supay.git
+git clone https://github.com/brandsrx/supay.git
 cd supay
 ```
 
@@ -257,6 +263,10 @@ docker compose --profile selfhosted up -d --build
 # cloud (R2 + DB gestionada):
 # DEPLOYMENT_MODE=cloud docker compose --profile cloud up -d --build
 ```
+
+Con Docker, la web queda en <http://localhost:3000> y la API en <http://localhost:8081>. Flujo de primer uso: **registrarte → completar el asistente de empresa (sube tu `.p12`) → copiar la API key → emitir**. Para probar sin certificado ni credenciales SIAT usa el **Sandbox** del panel.
+
+> El compose fija `STORAGE_PATH=/app/storage` dentro del contenedor (bind mount `./storage`), sin importar lo que diga `backend/.env`. Ahí viven los certificados `.p12` cifrados, XML y PDF: **respalda `./storage` junto con PostgreSQL**.
 
 ### 3️⃣ Configurar entorno
 
@@ -285,7 +295,7 @@ SIAT_BASE_URL=https://pilotosiatservicios.impuestos.gob.bo/v2
 # Storage / deploy
 DEPLOYMENT_MODE=selfhosted   # selfhosted | cloud
 STORAGE_DRIVER=local         # local | r2
-STORAGE_LOCAL_PATH=./data/files
+STORAGE_PATH=./storage          # certificados .p12 cifrados, XML y PDF
 STORAGE_SIGNING_SECRET=un-secreto-aleatorio-de-al-menos-32-caracteres
 STORAGE_PRESIGN_TTL=5m
 # STORAGE_PUBLIC_URL=https://api.example.com (para enlaces locales absolutos)
@@ -298,9 +308,9 @@ AUTO_MIGRATE=true
 
 `GET /v1/invoices/{id}/xml` y `/pdf` requieren pertenecer a la empresa de la factura; una factura ajena devuelve 404. Los enlaces temporales locales apuntan a `/storage/download` y expiran por defecto en cinco minutos. R2 usa URLs prefirmadas de S3. No registre estas URLs en logs. El bucket R2 debe ser privado.
 
-En Self-Hosted, `docker-compose.yml` monta el volumen `filedata` en `/app/data/files`. Respalde el volumen junto con PostgreSQL; por ejemplo, detenga la API y copie el contenido de `filedata` a su sistema de backups antes de reanudarla. Restaurar solo la base de datos deja metadatos sin archivos. Para probar el contrato S3 localmente: `docker compose --profile storage-test up -d minio minio-init` y después `MINIO_ENDPOINT=http://localhost:9000 MINIO_ACCESS_KEY=minioadmin MINIO_SECRET_KEY=minioadmin MINIO_BUCKET=supay-test go test ./internal/storage -run TestMinIO`. MinIO no reproduce todas las particularidades de R2. La prueba real solo se activa con `R2_INTEGRATION_TEST=1` y las variables `R2_*`.
+En Self-Hosted, `docker-compose.yml` monta `./storage` en `/app/storage` y fija `STORAGE_PATH=/app/storage` dentro del contenedor (sobrescribe lo que diga `backend/.env`). Ahí viven los certificados `.p12` cifrados, XML y PDF: respalde `./storage` junto con PostgreSQL. Restaurar solo la base de datos deja metadatos sin archivos y los certificados dejan de ser legibles (la API responde `409` con `reason: CERTIFICATE_UNAVAILABLE`; vuelva a subir el certificado). Para probar el contrato S3 localmente: `docker compose --profile storage-test up -d minio minio-init` y después `MINIO_ENDPOINT=http://localhost:9000 MINIO_ACCESS_KEY=minioadmin MINIO_SECRET_KEY=minioadmin MINIO_BUCKET=supay-test go test ./internal/storage -run TestMinIO`. MinIO no reproduce todas las particularidades de R2. La prueba real solo se activa con `R2_INTEGRATION_TEST=1` y las variables `R2_*`.
 
-Con Compose, edite `backend/.env` (que define `STORAGE_LOCAL_PATH=/app/data/files`); para R2 cambie allí `STORAGE_DRIVER=r2` y complete las credenciales. El servicio `api` no reemplaza esas variables.
+Con Compose, edite `backend/.env`; para R2 cambie allí `STORAGE_DRIVER=r2` y complete las credenciales. El servicio `api` solo sobrescribe `STORAGE_PATH`, `DATABASE_URL`, `PORT`, `RUN_MODE` y `DEPLOYMENT_MODE`.
 
 > `ENCRYPTION_KEY` cifra tokens y P12 en reposo (AES-GCM). Sin ella la API arranca pero advierte y el multi-tenant seguro queda deshabilitado.
 
@@ -372,7 +382,7 @@ SMOKE_INVOICE_JSON='...' \
 POSTGRES_PASSWORD=... BACKUP_DIR=./backups/postgres ./scripts/self-hosted-backup.sh
 ```
 
-Respaldar solo la base deja metadatos sin archivos: copiar también el volumen `filedata` (o el bucket R2). Ver [`docs/SELF_HOSTED.md`](./docs/SELF_HOSTED.md).
+Respaldar solo la base deja metadatos sin archivos: copiar también `./storage` (o el bucket R2). Ver [`docs/SELF_HOSTED.md`](./docs/SELF_HOSTED.md).
 
 ---
 
@@ -468,6 +478,20 @@ buildFacturaSDK → adapter sectorial → builder go-siat → SignXML (XAdES) �
 
 ---
 
+## 🩺 Solución de problemas
+
+| Síntoma | Causa probable | Qué hacer |
+|---|---|---|
+| `409 CONFLICT` con `reason: CERTIFICATE_UNAVAILABLE` al emitir | El `.p12` está registrado pero no se puede leer de `STORAGE_PATH` (volumen mal montado, base de datos restaurada sin `./storage`, certificado subido desde otra máquina) | Sube el certificado de nuevo desde el panel y verifica que `./storage` sea el mismo volumen que usa la API |
+| `SIAT_UNAVAILABLE` / factura `OFFLINE` | Timeout o caída del SIN | No reemitas: la contingencia firma localmente y la recuperación automática la envía al volver la conexión |
+| `SIAT_REJECTED` con `details[]` | El SIN rechazó el documento | Revisa los códigos en `details[]`; la factura queda `REJECTED` para auditoría. Reporta rechazos con la [plantilla](./.github/ISSUE_TEMPLATE/siat-rejection.yml) |
+| `500 INTERNAL` | Falla local no clasificada | Conserva el `X-Request-ID`, busca ese ID en los logs de la API y consulta el estado de la factura por `invoiceId` antes de reintentar |
+| La API no arranca en Docker | `backend/.env` ausente o secretos vacíos | Copia `backend/.env.example` y define `JWT_SECRET`, `ENCRYPTION_KEY` y `STORAGE_SIGNING_SECRET` |
+
+Importante: una falla de **configuración local** (certificado, storage) no abre contingencia. La contingencia cubre caídas del SIN, no facturas que no se pueden firmar.
+
+---
+
 ## 🧪 Tests y validación
 
 ```bash
@@ -484,13 +508,15 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 node --test tests/paquetes_vi.test.mjs tests/paquetes_vi_validacion.test.mjs
 ```
 
-* La cobertura se reporta en CI (`.github/workflows/backend-ci.yml` ejecuta `go test -race`, `go vet`, verificación de SDK generado y `golangci-lint`); el objetivo sigue en `PLAN.md` (Fase 12).
+* El CI (`.github/workflows/ci.yml`) ejecuta en cada PR `go test -race`, `go vet` y `golangci-lint` para el backend, y typecheck, lint, tests y build para el frontend, además de construir las imágenes de Docker Compose.
 * El adaptador SIAT tiene **sandbox** determinístico (`internal/adapters/siat/sandbox`) para CI sin credenciales reales.
 * Las suites live crean facturas reales en PILOTO y guardan `tests/artifacts/`; ese directorio está en `.gitignore` porque contiene identificadores fiscales.
 
 ---
 
 ## 🧾 Homologación y feedback SIAT
+
+**Etapas del proceso SIAT:** completadas en PILOTO. **Pendiente:** la homologación oficial, que emite el SIN a través de un contador/representante autorizado.
 
 La etapa VI se ejecuta con `tests/stress_test_vi.mjs` (12 escenarios × 10 repeticiones, 35.500 facturas PILOTO) y `tests/stress_test_vi_validacion.mjs` (80 validaciones adicionales). Requiere backend local, PostgreSQL, empresa PILOTO con firma y credenciales SIAT reales, POS 0/1 en sucursal 0 y catálogos sincronizados. El helper `backend/cmd/homologation-vi-fixtures` prepara fixtures firmados sin enviar documentos fiscales.
 
@@ -507,7 +533,7 @@ La aceptación de la API/SIAT no equivale a la homologación oficial: el contado
 
 ## 📊 Estado del proyecto
 
-Basado en [`backend/PLAN.md`](./backend/PLAN.md) (14 fases). Resumen honesto:
+Resumen honesto:
 
 | Área | Estado | Notas |
 |---|---|---|
@@ -527,11 +553,13 @@ Basado en [`backend/PLAN.md`](./backend/PLAN.md) (14 fases). Resumen honesto:
 | Observabilidad | 🟢 | Prometheus `/metrics` + Grafana + logs JSON sin PII |
 | Storage `local`/`r2` | 🟢 | `DEPLOYMENT_MODE` + `docker-compose` profiles |
 | Dashboard React | 🟢 | `@supay/dashboard` + host `frontend` |
-| Cobertura >70% | 🟡 | Reportada en CI; objetivo en `PLAN.md` Fase 12 |
-| SDK TypeScript | 🔴 | Pendiente (Fase 13) |
-| Homologación SIN | 🔴 | Etapa VI ejecutada en PILOTO; no homologado — pendiente contador oficial |
+| Cobertura >70% | 🟡 | Objetivo; aún no se mide en CI |
+| SDK TypeScript | 🔴 | Pendiente |
+| Etapas de pruebas SIAT (hasta la VI) | 🟢 | Completadas en PILOTO: CUIS/CUFD, catálogos, emisión, anulación, contingencia, paquetes y 35.500 facturas |
+| CI | 🟢 | Backend, frontend y build de imágenes en cada PR |
+| Homologación SIN | 🟡 | **Único pendiente**: la homologación oficial del SIN, a través de contador autorizado |
 
-> ⚠️ **Importante:** Supay aún **no está homologado por el SIN**. Es software experimental en desarrollo activo.
+> ⚠️ **Importante:** todas las etapas de prueba están completadas, pero Supay aún **no está homologado por el SIN**: la aceptación en PILOTO no equivale a la homologación oficial. Úsalo en PILOTO o bajo tu propia responsabilidad fiscal hasta obtenerla.
 
 ---
 
@@ -588,13 +616,9 @@ git push origin feature/nueva-funcionalidad
 * [`backend/docs/better-auth-cloud.md`](./backend/docs/better-auth-cloud.md) — contrato Better Auth en cloud
 * [`backend/docs/observability.md`](./backend/docs/observability.md) — métricas, logs y dashboards
 * [`backend/docs/sdk-facturacion-una-factura.md`](./backend/docs/sdk-facturacion-una-factura.md) — emisión en una sola operación
-* [`backend/docs/beta-scope.md`](./backend/docs/beta-scope.md) — alcance congelado de la beta
 * [`backend/docs/homologacion-etapa-vi.md`](./backend/docs/homologacion-etapa-vi.md) — suite y evidencia de homologación
 * [`docs/SELF_HOSTED.md`](./docs/SELF_HOSTED.md) y [`docs/beta-selfhosted.md`](./docs/beta-selfhosted.md) — despliegue self-hosted
-* [`docs/beta-cloud.md`](./docs/beta-cloud.md) y [`docs/beta-launch-checklist.md`](./docs/beta-launch-checklist.md) — beta cloud y checklist de lanzamiento
-* [`docs/pilot-beta-runbook.md`](./docs/pilot-beta-runbook.md) — operación del piloto
-* [`backend/PLAN.md`](./backend/PLAN.md) — plan maestro multi-tenant y roadmap por fases
-* [`backend/ARCHITECURE.md`](./backend/ARCHITECURE.md) — análisis sectorial verificable (Supay V2)
+* [`SECURITY.md`](./SECURITY.md) y [`CONTRIBUTING.md`](./CONTRIBUTING.md) — reporte de vulnerabilidades y guía de contribución
 
 ---
 

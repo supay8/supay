@@ -62,7 +62,17 @@ interface AuthContextValue {
 
 const AuthContext = React.createContext<AuthContextValue | null>(null)
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({
+  children,
+  loginPath = "/login",
+  basename = "",
+}: {
+  children: React.ReactNode
+  /** Ruta de acceso a la que se vuelve al expirar la sesión. */
+  loginPath?: string
+  /** Prefijo de la app dentro del dominio (router basename). */
+  basename?: string
+}) {
   const host = useDashboardHost()
   const generation = React.useRef(0)
   const [sessionError, setSessionError] = React.useState<string | null>(null)
@@ -234,15 +244,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       logoutRef.current()
       if (typeof window !== "undefined") {
         const pathname = window.location.pathname
-        const isPublicRoute = pathname.startsWith("/login") || pathname.startsWith("/signup")
+        const prefix = basename.replace(/\/+$/, "")
+        const isPublicRoute =
+          pathname.startsWith(`${prefix}${loginPath}`) ||
+          pathname.startsWith(`${prefix}/signup`)
         if (!isPublicRoute) {
-          window.location.assign("/login?expired=1")
+          window.location.assign(`${prefix}${loginPath}?expired=1`)
         }
       }
     }
     window.addEventListener("supay:unauthorized", onUnauthorized)
     return () => window.removeEventListener("supay:unauthorized", onUnauthorized)
-  }, [])
+  }, [loginPath, basename])
 
   const switchCompany = React.useCallback(
     (companyId: string) => {

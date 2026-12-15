@@ -6,14 +6,27 @@ export type { SupayDashboardProps, DashboardRoute } from "./dashboard"
 export type { DashboardHost, HostError, ApiError, ErrorContext, ErrorObservation, ProductMappingInput, AuthUser, AuthResult, UserCompany, CreateMyCompanyInput, ApiKeyItem, CreateApiKeyResponse, CertificateItem, UploadCertificateInput, AuthHost, CompanyAdminHost, InvoiceHost, CatalogHost, SiatOpsHost } from "./host"
 export { ApiError as HostErrorAlias } from "./host"
 
-export type { DashboardConfig, DashboardMode } from "./config"
+export type { DashboardConfig, DashboardMode, DashboardBranding } from "./config"
 
 export type { NavSection, NavItem, ActiveNav } from "./lib/nav-config"
-export { NAV_SECTIONS, mergeNavSections, findActiveNav } from "./lib/nav-config"
+export {
+  NAV_SECTIONS,
+  ACCOUNT_NAV_SECTIONS,
+  SETTINGS_SECTIONS,
+  mergeNavSections,
+  findActiveNav,
+} from "./lib/nav-config"
+export type { DashboardRouteScope } from "./lib/route-scopes"
 
 export { DashboardHostProvider, useDashboardHost } from "./host-context"
 export { AuthProvider, useAuth } from "./auth-context"
-export { DashboardExtensionsProvider, useDashboardExtensions } from "./dashboard-context"
+export {
+  DashboardExtensionsProvider,
+  useDashboardExtensions,
+  useDashboardMode,
+  useCapability,
+} from "./dashboard-context"
+export type { DashboardExtensions, DashboardPages } from "./dashboard-context"
 export { FeedbackProvider, useFeedback, openFeedbackDialog } from "./components/feedback/feedback-provider"
 
 export { createSelfHostedHost } from "./hosts/self-hosted"

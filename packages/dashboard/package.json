@@ -9,6 +9,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./ui": {
+      "types": "./dist/ui.d.ts",
+      "default": "./dist/ui.js"
+    },
     "./styles.css": "./dist/styles.css"
   },
   "main": "./dist/index.js",
@@ -23,7 +27,8 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json && cp src/styles.css dist/styles.css",
     "lint": "eslint .",
-    "test": "node --test \"tests/validation.test.ts\" \"tests/display-names.test.ts\" \"tests/invoice-filters.test.ts\""
+    "test": "node --test \"tests/validation.test.ts\" \"tests/display-names.test.ts\" \"tests/invoice-filters.test.ts\" \"tests/extensions.test.ts\"",
+    "prepublishOnly": "pnpm typecheck && pnpm build"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5",
@@ -48,5 +53,10 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "typescript": "~6"
-  }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ]
 }

@@ -5,6 +5,7 @@ import { useAuth } from "../auth-context";
 import { HostError } from "../host";
 import { Eye, EyeOff } from "lucide-react";
 import { useTheme } from "../components/theme-provider";
+import { useDashboardExtensions } from "../dashboard-context";
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -16,6 +17,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const { theme } = useTheme();
+  const { branding } = useDashboardExtensions().config;
   const currentTheme = theme === "dark" ? "dark" : "light";
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,16 +52,18 @@ export default function LoginPage() {
       <div className="w-full max-w-sm relative z-10">
         {/* Encabezado / Logo marca */}
         <div className="flex flex-col items-center mb-8">
-          <SupayIcon
-            theme={currentTheme}
-            size={50}
-            className="shrink-0 text-primary"
-          />
+          {branding?.logo ?? (
+            <SupayIcon
+              theme={currentTheme}
+              size={50}
+              className="shrink-0 text-primary"
+            />
+          )}
           <h1 className="text-xl font-medium tracking-tight text-foreground">
-            Acceder a Supay
+            Acceder a {branding?.title ?? "Supay"}
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Infraestructura fiscal para Bolivia
+            {branding?.tagline ?? "Infraestructura fiscal para Bolivia"}
           </p>
         </div>
 
